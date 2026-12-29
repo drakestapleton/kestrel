@@ -45,6 +45,9 @@ for port in 18090 18977; do
     mock-ai $port $log $owner planted & service=$!
     n=0; until symphony ask ready > /dev/null 2>&1 || grep -q GET $log || test $n = 30; do n=$((n + 1)); sleep 0.1; done
     ask_everything "$owner-$port"
+    : > $log
+    rc=0; sym model another-model SECRET-QUESTION > /job/text 2>&1 || rc=$?
+    test $rc != 0 && ! grep -q SECRET $log || fail "$owner-$port: a question for another model was sent"
     kill $service; wait $service 2> /dev/null
     sleep 0.1
   done
