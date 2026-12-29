@@ -1,0 +1,43 @@
+Kestrel, with Symphony built in
+Copyright (c) 2026 Drake Stapleton
+License identifier: MIT
+License text: LICENSE
+
+Independent project. Not affiliated with or endorsed by Stencil Labs or the Oh My Pi authors.
+
+Kestrel and Symphony are written in Omega. No source file, picture, font or
+logo from the projects below is included. Two license texts are included
+because parts of the design and the interfaces follow these projects.
+
+1. Tern, by Stencil Labs, Inc.
+   https://github.com/stencil-hq/tern
+   MIT license, full text in licenses/tern.MIT
+
+   Kestrel's workspace model of tabs, panes and agent status follows Tern.
+   Kestrel reads the OSC 7501 status reports that Tern defined. Symphony can
+   draw its panel through Tern's terminal surface protocol, and can ask a
+   Tern-compatible window to open a guide through that program's socket.
+
+2. Oh My Pi, by Can Bölük and contributors
+   https://github.com/can1357/oh-my-pi
+   It continues Pi, by Mario Zechner: https://github.com/badlogic/pi-mono
+   MIT license, full text with all copyright holders in licenses/oh-my-pi.MIT
+
+   Symphony began as a fork of Oh My Pi and was then rewritten in Omega. Its
+   chat layout, approval steps, some commands and the text protocol used by
+   the side assistant follow Oh My Pi.
+
+Why some names remain
+   Settings such as TERN_PANE and TERN_WINDOW_SOCKET, and role names such as
+   omp.editor and omp.user, are part of those interfaces. A compatible host
+   looks for these exact names, so changing them would break compatibility.
+   They identify an interface. They do not claim any connection.
+
+3. Omega
+   https://github.com/drakestapleton/omega-mv
+   Copyright (c) 2026 Drake Stapleton, MIT license, same text as LICENSE.
+   The folder omega/ holds copies of seven Omega library files. See
+   omega/README.md for the exact revision and what differs.
+
+Tern, Oh My Pi, Pi and other names belong to their owners and are used here
+only to say where things come from.
