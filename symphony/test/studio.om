@@ -55,7 +55,7 @@ fn kat_channel q4 bool to int
   put ks_reader 0 int ks_u32 pipe 0
   put kst_writer 0 int ks_u32 pipe 4
   label = new uchar 256 0
-  if not atlas_write_all fd label 0 len label
+  if not ai_write_all fd label 0 len label
     ret 12
   end
   put kst_stop 0 0
@@ -363,41 +363,19 @@ fn kat_editor to int
   ret 0
 end
 
-text kat_u_lo4 "http://127.0.0.1:18477"
-text kat_u_loh "http://localhost:18090"
-text kat_u_lo6 "http://[::1]:18477"
-text kat_u_bad1 "https://evil.example/v1"
-text kat_u_bad2 "http://10.0.0.1:18477"
-text kat_u_bad3 "http://127.0.0.1.evil.com:80"
 text kat_p_ok1 "demo.om"
 text kat_p_ok2 "src/app.om"
 text kat_p_abs "/etc/passwd"
 text kat_p_git ".git/config"
 text kat_p_env ".env"
 text kat_p_ssh ".ssh/id_ed25519"
+text kat_p_deep "sub//.git/config"
+text kat_p_dot "./.env.local"
 text kat_p_md "README.md"
 text kat_om_good "om2\nfn main to int\nret 0\nend\n"
 text kat_om_bad "om2\nfn main to int\nnot_a_valid_stmt\nend\n"
 
-fn kat_atlas_controls to int
-  if not ac_is_loopback_url kat_u_lo4
-    ret 71
-  end
-  if not ac_is_loopback_url kat_u_loh
-    ret 72
-  end
-  if not ac_is_loopback_url kat_u_lo6
-    ret 73
-  end
-  if ac_is_loopback_url kat_u_bad1
-    ret 74
-  end
-  if ac_is_loopback_url kat_u_bad2
-    ret 75
-  end
-  if ac_is_loopback_url kat_u_bad3
-    ret 76
-  end
+fn kat_controls to int
   put ac_flags 1 1
   put ac_flags 2 1
   if not ac_path_allowed kat_p_ok1
@@ -417,6 +395,9 @@ fn kat_atlas_controls to int
   end
   if ac_path_allowed kat_p_ssh
     ret 82
+  end
+  if or ac_path_allowed kat_p_deep ac_path_allowed kat_p_dot
+    ret 71
   end
   if not ac_is_om_path kat_p_ok1
     ret 83
@@ -473,7 +454,7 @@ fn main to int
   if ne rc 0
     ret rc
   end
-  rc = kat_atlas_controls
+  rc = kat_controls
   if ne rc 0
     ret rc
   end

@@ -67,7 +67,7 @@ fn cp_pin path view uchar * create bool to int
   if or ne slot_u32 st 24 ulong geteuid ne and slot_u32 st 16 2 0
     ok = false
   end
-  note Carly can create a 0775 sessions directory under its 0700 state
+  note The side assistant can create a 0775 sessions directory under its 0700 state
   note directory. Require that private boundary for a group-writable parent.
   if and ne and slot_u32 st 16 16 0 eq get cp_private_parent 0 0
     ok = false

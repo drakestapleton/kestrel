@@ -27,12 +27,19 @@ run() { # NAME COMMAND...
   fi
 }
 script() { run "$1" sh "$ROOT/tests/$1.sh"; }
+# Scripts in tests/inside run in the same private sandbox as the full-screen
+# tests, with a simulated AI service and no network.
+inside() { run "$1" sh "$ROOT/tests/box.sh" "$ROOT/tests/inside/$1.sh" --ro-bind "$BUILD/sym" /bin/sym \
+  --ro-bind "$T/mock_ai" /bin/mock-ai --ro-bind "$T/journal" /bin/journal --ro-bind "$OMC" /bin/omc; }
 box() { program=$1; shift; run "kestrel-$program" sh "$ROOT/tests/box.sh" "$T/$program" "$@"; }
 
 script compiler
 script licenses
 script guides
 script optional
+script options
+inside paths
+inside identity
 
 # Kestrel. The first test also checks which settings reach a pane.
 run kestrel-pty env SYM_BACKEND_PORT=18099 UNRELATED_TOKEN=must-not-arrive "$T/pty"
@@ -45,9 +52,8 @@ box restore
 # Symphony.
 run symphony-chat env SYMPHONY_FMT="$BUILD/om-fmt" "$T/studio"
 run symphony-edits env SYM_HOME="$BUILD/jobs/symphony-edits/home/history" "$T/studio" --workspace-test
-run symphony-atlas "$T/atlas"
+run symphony-service "$T/service"
 run symphony-browser "$T/browser"
-run symphony-http timeout 45 "$T/opencode" --driver "$BUILD/jobs/symphony-http"
 script rpc
 script sessions
 script offline

@@ -54,14 +54,14 @@ note Never mutate the original question, retry buffer or stored user turn.
 note Insert a quoted, unprivileged context only into this worker's last turn.
 fn br_insert n ulong data view uchar * to ulong
   tmp = new uchar 32768 0
-  raw = atlas_json_esc_len view part ks_query 0 get ks_query_n 0
+  raw = ai_json_esc_len view part ks_query 0 get ks_query_n 0
   if ne get ks_isolated 0 0
     raw = long n
   end
   if or le raw 0 gt raw long n
     ret n
   end
-  k = atlas_json_escape tmp 0 data
+  k = ai_json_escape tmp 0 data
   if le k 0
     ret n
   end

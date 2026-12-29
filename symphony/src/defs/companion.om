@@ -1,6 +1,6 @@
 note SPDX-License-Identifier: MIT
 note Copyright (c) 2026 Drake Stapleton
-note Kestrel's own Carly launcher is distinct from the fork's legacy RPC CLI.
+note Kestrel's own side assistant launcher is distinct from the older RPC options.
 text cy_mode "--mode"
 text cy_none "--no-tools"
 text cy_tools_flag "--tools"

@@ -2263,7 +2263,7 @@ end
 end
 end
 note A half-closed input still has an output reader. Finish the accepted
-note Carly or ACP worker just as for a client that keeps stdin open.
+note side assistant or ACP worker just as for a client that keeps stdin open.
 while ne get ks_worker 0 0 bound 9223372036854775807
 cy_progress
 end

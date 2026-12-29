@@ -17,17 +17,17 @@ end
 fn dt_text buf edit uchar * plan view uchar * help view uchar * guide bool to ulong
   p = long 0
   if guide
-    p = atlas_put_bytes buf 0 dt_how
+    p = ai_put_bytes buf 0 dt_how
     if lt p 0
       ret 0
     end
-    p = atlas_put_bytes buf ulong p help
+    p = ai_put_bytes buf ulong p help
   else
-    p = atlas_put_bytes buf 0 dt_pre
+    p = ai_put_bytes buf 0 dt_pre
     if lt p 0
       ret 0
     end
-    p = atlas_put_bytes buf ulong p plan
+    p = ai_put_bytes buf ulong p plan
   end
   if lt p 0
     ret 0

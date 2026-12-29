@@ -22,7 +22,7 @@ endif
 
 PROGRAMS := $(B)/kestrel $(B)/symphony $(B)/sym
 KESTREL_TESTS := pty reports screen workspace layout progress reuse symphony accept restore
-SYM_TESTS := atlas browser rpc restart opencode worker ws_mock dm_mock
+SYM_TESTS := service browser rpc restart worker ws_mock dm_mock mock_ai journal
 TESTS := $(KESTREL_TESTS:%=$(B)/test/%) $(B)/test/refuse $(B)/test/studio $(SYM_TESTS:%=$(B)/test/%)
 
 .PHONY: all test pin clean
@@ -146,13 +146,17 @@ $(B)/symphony: $(B)/symphony.om | pin
 STUDIO := $(addprefix symphony/test/,studio.om assistant.om approvals.om cooperate.om)
 $(B)/test/studio.om: $(B)/symphony-core.om $(STUDIO) | $(B)/test
 	{ echo om2; $(SPLIT_DECLS) $(STUDIO); sed 1d $<; $(SPLIT_BODY) $(STUDIO); } > $@
-$(B)/test/atlas.om: symphony/src/defs/atlas.om symphony/src/atlas.om symphony/test/atlas.om | $(B)/test
+$(B)/test/service.om: symphony/src/defs/service.om symphony/src/service.om symphony/test/service.om | $(B)/test
 	{ echo om2; cat $^; } > $@
 $(B)/test/browser.om: $(FRONT) $(B)/sym-base.om symphony/test/browser_checks.om symphony/test/browser.om | $(B)/test
 	{ echo om2; cat $^; } > $@
+$(B)/test/mock_ai.om: symphony/src/defs/service.om symphony/src/service.om symphony/test/mock_ai.om | $(B)/test
+	{ echo om2; cat $^; } > $@
+$(B)/test/journal.om: $(FRONT) $(B)/sym-base.om symphony/test/journal.om | $(B)/test
+	{ echo om2; cat $^; } > $@
 $(B)/test/rpc.om: $(FRONT) $(B)/sym-base.om symphony/test/rpc.om | $(B)/test
 	{ echo om2; cat $^; } > $@
-$(B)/test/restart.om $(B)/test/opencode.om: $(B)/test/%.om: $(B)/sym.om symphony/test/%.om | $(B)/test
+$(B)/test/restart.om: $(B)/test/%.om: $(B)/sym.om symphony/test/%.om | $(B)/test
 	{ echo om2; $(SPLIT_DECLS) symphony/test/$*.om; sed -e 1d -e '/^fn main to int$$/,$$d' $<; $(SPLIT_BODY) symphony/test/$*.om; } > $@
 $(B)/test/worker.om: symphony/test/worker.om | $(B)/test
 	cp $< $@

@@ -2,7 +2,7 @@
 <!-- Copyright (c) 2026 Drake Stapleton -->
 # Omega library files
 
-These seven files are copied from the [Omega repository](https://github.com/drakestapleton/omega-mv) at commit `f8b11f31429c7b9e0b6746314becdbccfdeeaeb2`, so that Kestrel builds without a second checkout. They keep their original paths.
+These seven files are copied from the [Omega](https://omegese.com) repository, `https://omegese.com/git/omega-mv.git`, at commit `f8b11f31429c7b9e0b6746314becdbccfdeeaeb2`, so that Kestrel builds without a second checkout. They keep their original paths.
 
 | File | Used for |
 | --- | --- |

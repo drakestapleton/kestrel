@@ -141,7 +141,7 @@ end
 if eq sx_z argview sx_arg 2 0
 ret 64
 end
-put atlas_selected_arg 0 sx_arg 2
+put ai_selected_arg 0 sx_arg 2
 ret sym_answer argview sx_arg 3
 end
 if sx_equal a sr_eq_rpc
@@ -243,9 +243,6 @@ ret 0
 end
 
 fn sx_start a view uchar * to int
-if and eq get sx_skip 0 0 sx_equal a oc_cmd
-ret opencode_serve
-end
 if and eq get sx_skip 0 0 sx_equal a dt_cli
 ret dt_run
 end
@@ -413,12 +410,12 @@ end
 i = sub size len sx_agent
 while gt i 0 bound 1048576
 if sx_equal view part buf i len sx_agent sx_agent
-put atlas_turn 0 i
-put atlas_turn 1 add i len sx_agent
-put atlas_turn 2 size
-put atlas_turn 3 next
+put ai_turn 0 i
+put ai_turn 1 add i len sx_agent
+put ai_turn 2 size
+put ai_turn 3 next
 rc = sym_answer buf
-put atlas_turn 3 0
+put ai_turn 3 0
 ret rc
 end
 i = sub i 1

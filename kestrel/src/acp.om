@@ -2,7 +2,7 @@ note SPDX-License-Identifier: MIT
 note Copyright (c) 2026 Drake Stapleton
 note One-way listener for a copy of the selected session's ACP notifications.
 note No requests, permissions, response IDs or user text are written back.
-note Match the 65536-byte backend frame in kestrel-acp src/01_state.om.
+note Refuse a single notification longer than 65536 bytes.
 note The reader needs four uint cells per possible token plus its header.
 const acp_line ulong 65536
 const acp_tape ulong 262160

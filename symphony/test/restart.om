@@ -37,8 +37,8 @@ text rt_mcp_home "/mcp-home"
 text rt_sym_parent "/symparent"
 text rt_world_parent "/world"
 text rt_state_dir "/state"
-text rt_carly_dir "/state/sessions"
-text rt_carly_moved "/state/sessions-moved"
+text rt_side_dir "/state/sessions"
+text rt_side_moved "/state/sessions-moved"
 text rt_mcp_show "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}\n"
 text rt_mcp_guide "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"desktop_preview\",\"arguments\":{\"mode\":\"guide\",\"command\":\"open downloads\"}}}\n"
 text rt_mcp_drive "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"desktop_preview\",\"arguments\":{\"mode\":\"drive\",\"command\":\"open downloads\"}}}\n"
@@ -86,7 +86,7 @@ text rt_tail "data: {\"object\":\"chat.completion.chunk\",\"model\":\"blue\",\"c
 text rt_fail "Unexpected test frame: "
 text rt_suite_a "ACP: restart, role replay, provider request and project separation\n"
 text rt_suite_b "ACP: stale child, cancellation, failed stream, unrelated session\n"
-text rt_suite_c "Carly: --continue, message history, cancellation and rotation\n"
+text rt_suite_c "Side assistant: --continue, message history, cancellation and rotation\n"
 text rt_suite_d "Storage: checksums, identity, partial files, links, modes and deletion\n"
 text rt_suite_e "Offline: preview, guidance, refusal and read-only MCP\n"
 text rt_suite_f "ACP: distinct Brain permissions, local coding turn and chat identity\n"
@@ -315,8 +315,8 @@ end
 fn rt_http expected view uchar * to int
   buf = new uchar 8192 0
   host = new uchar 48 0
-  voice_copy_bytes host atlas_hdr_host
-  hn = sync_fmt_u64 get rt_port 0 host len atlas_hdr_host
+  voice_copy_bytes host ai_hdr_host
+  hn = sync_fmt_u64 get rt_port 0 host len ai_hdr_host
   put host hn 13
   put host add hn 1 10
   note waitio takes nanoseconds. Bound a missing request to five seconds.
@@ -334,13 +334,13 @@ fn rt_http expected view uchar * to int
       exit 31
     end
     pos = add pos ulong n
-    off = atlas_http_find_body buf pos
+    off = ai_http_find_body buf pos
     if lt off 0
       continue
     end
-    start = add len atlas_post_head 2
+    start = add len ai_post_head 2
     if eq len expected 0
-      start = add len atlas_get_head 2
+      start = add len ai_get_head 2
     end
     if gt add start add hn 2 ulong off
       exit 93
@@ -349,7 +349,7 @@ fn rt_http expected view uchar * to int
       exit 93
     end
     if eq len expected 0
-      if not sx_equal view part buf 0 len atlas_get_head atlas_get_head
+      if not sx_equal view part buf 0 len ai_get_head ai_get_head
         exit 32
       end
       ret fd
@@ -368,7 +368,7 @@ end
 
 fn rt_catalog_reply data view uchar * to void
   fd = rt_http cp_empty
-  if not atlas_send_all fd data len data
+  if not ai_send_all fd data len data
     exit 35
   end
   slot_close fd
@@ -382,11 +382,11 @@ fn rt_direct_checks to void
     rt_catalog_reply rt_catalog
     fd = rt_http rt_direct_body
     if eq i 0
-      if not atlas_send_all fd rt_direct_good len rt_direct_good
+      if not ai_send_all fd rt_direct_good len rt_direct_good
         exit 100
       end
     else
-      if not atlas_send_all fd rt_direct_bad len rt_direct_bad
+      if not ai_send_all fd rt_direct_bad len rt_direct_bad
         exit 101
       end
     end
@@ -414,14 +414,14 @@ fn rt_model prev ulong to int
   end
   protocols_out_slice rt_done_body
   fd = rt_http view part protocols_out 0 get protocols_outlen 0
-  if not atlas_send_all fd rt_chunk len rt_chunk
+  if not ai_send_all fd rt_chunk len rt_chunk
     exit 36
   end
   ret fd
 end
 
 fn rt_finish fd int to void
-  if not atlas_send_all fd rt_tail len rt_tail
+  if not ai_send_all fd rt_tail len rt_tail
     exit 37
   end
   slot_close fd
@@ -633,7 +633,7 @@ fn rt_acp_cases to void
   rt_close 0
 end
 
-fn rt_carly_cases to void
+fn rt_side_cases to void
   sx_write 1 rt_suite_c
   rt_open true false false
   rt_frame rt_ready
@@ -909,7 +909,7 @@ fn rt_parents root view uchar * to void
   if ne makedir a 0 na 448 0
     exit 94
   end
-  na = rt_join root rt_carly_dir a
+  na = rt_join root rt_side_dir a
   if or ne makedir a 0 na 448 0 ne chmod a 0 na 509 0
     exit 95
   end
@@ -920,7 +920,7 @@ fn rt_parents root view uchar * to void
     exit 97
   end
   cp_leave
-  nb = rt_join root rt_carly_moved b
+  nb = rt_join root rt_side_moved b
   pair = sync_pack_pair view part a 0 na view part b 0 nb pkt
   if or le pair 0 ne renames pkt 0 ulong pair 0 0
     exit 98
@@ -1147,7 +1147,7 @@ fn main to int
       if ne ks_direct rt_second ks_backend_port 65
         ret 109
       end
-      put atlas_selected_arg 0 1
+      put ai_selected_arg 0 1
       if ne ks_direct rt_second ks_backend_port 65
         ret 110
       end
@@ -1172,7 +1172,7 @@ fn main to int
   rt_listen
   rt_direct_checks
   rt_acp_cases
-  rt_carly_cases
+  rt_side_cases
   rt_storage
   slot_close get rt_server 0
   sx_write 1 rt_success_all

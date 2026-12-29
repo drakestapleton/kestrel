@@ -44,8 +44,8 @@ Report what was compiled, what was run and what was not checked.
 
 | Tool | Purpose |
 | --- | --- |
-| `read_file`, `list_dir`, `file_info`, `get_cwd` | Look at the current folder. |
+| `read_file`, `list_dir`, `file_info`, `get_cwd` | Look at the current folder. Full paths, `..`, links and hidden files are refused. |
 | `guide_list`, `guide_show`, `guide_search` | Read these guides. |
 | `desktop_preview` | Describe a desktop action in words. It never performs one. |
 
-`symphony --mode rpc` and `symphony kestrel-acp` serve chat sessions. No tool edits a file. Only a person can approve an edit, with `/apply` in the chat or `apply` in `sym fix`.
+`symphony --mode rpc` and `symphony kestrel-acp` serve chat sessions. No tool and no message can edit a file or approve an edit. A person approves with `/apply` in the chat or `apply` in `sym fix`. The shell commands `sym write` and `sym edit` change files without asking.

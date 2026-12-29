@@ -1,30 +1,22 @@
 note SPDX-License-Identifier: MIT
 note Copyright (c) 2026 Drake Stapleton
 note Operating controls for Symphony in Kestrel.
-note Supports --no-tunnel, --no-escalate, --sandbox, --omega-verify, --check-controls,
-note plus launcher flags (--url, --model, --tools, --role, --session).
+note Supports --no-tunnel, --no-escalate, --sandbox, --omega-verify and --check-controls.
+note Any other option is refused, never ignored.
 
 text ac_f_notunnel "--no-tunnel"
 text ac_f_noesc "--no-escalate"
 text ac_f_sandbox "--sandbox"
 text ac_f_verify "--omega-verify"
 text ac_f_check "--check-controls"
-text ac_f_url "--url"
-text ac_f_model "--model"
-text ac_f_tools "--tools"
-text ac_f_role "--role"
-text ac_f_session "--session"
 
-text ac_p_lo4 "http://127.0.0.1:"
-text ac_p_loh "http://localhost:"
-text ac_p_lo6 "http://[::1]:"
 text ac_suf_om ".om"
 text ac_dot_git ".git"
 text ac_dot_env ".env"
 text ac_dot_ssh ".ssh"
 
-text ac_bad_url "symphony: --no-tunnel refuses non-loopback endpoint URL\n"
-text ac_bad_flag "symphony: unsupported or invalid option\n"
+text ac_bad_flag "symphony: option not supported: "
+text ac_bad_tail "\nNothing was started. The address of the AI service is always 127.0.0.1. Set SYM_BACKEND_PORT to change its port.\n"
 text ac_verify_fail "Omega verification failed. Nothing was written."
 text ac_status_p1 "CONTROLS_OK no_tunnel="
 text ac_status_p2 " no_escalate="
@@ -44,36 +36,16 @@ fn ac_starts s view uchar * p view uchar * to bool
   ret sx_equal view part s 0 len p p
 end
 
-fn ac_is_loopback_url u view uchar * to bool
-  if ac_starts u ac_p_lo4
+note Refuse .git, .ssh and .env files in any folder, also behind "./" or "//".
+fn ac_sensitive part_name view uchar * to bool
+  if or sx_equal part_name ac_dot_git sx_equal part_name ac_dot_ssh
     ret true
   end
-  if ac_starts u ac_p_loh
-    ret true
-  end
-  if ac_starts u ac_p_lo6
-    ret true
-  end
-  ret false
-end
-
-fn ac_is_sensitive_seg path view uchar * seg view uchar * to bool
-  if not ac_starts path seg
-    ret false
-  end
-  if eq len path len seg
-    ret true
-  end
-  if eq get path len seg 47
-    ret true
-  end
-  ret false
+  ret ac_starts part_name ac_dot_env
 end
 
 fn ac_path_allowed path view uchar * to bool
-  f1 = get ac_flags 1
-  f2 = get ac_flags 2
-  if and eq f1 0 eq f2 0
+  if and eq get ac_flags 1 0 eq get ac_flags 2 0
     ret true
   end
   if eq len path 0
@@ -82,16 +54,16 @@ fn ac_path_allowed path view uchar * to bool
   if eq get path 0 47
     ret false
   end
-  if ac_is_sensitive_seg path ac_dot_git
-    ret false
+  start = ulong 0
+  for i ulong len path
+    if eq get path i 47
+      if ac_sensitive view part path start sub i start
+        ret false
+      end
+      start = add i 1
+    end
   end
-  if ac_is_sensitive_seg path ac_dot_ssh
-    ret false
-  end
-  if ac_starts path ac_dot_env
-    ret false
-  end
-  ret true
+  ret not ac_sensitive view part path start sub len path start
 end
 
 fn ac_is_om_path path view uchar * to bool
@@ -132,22 +104,6 @@ fn ac_print_status to int
   ac_write_bit get ac_flags 3
   sx_write 1 ac_status_p5
   ret 0
-end
-
-fn ac_needs_val a view uchar * to bool
-  if sx_equal a ac_f_model
-    ret true
-  end
-  if sx_equal a ac_f_tools
-    ret true
-  end
-  if sx_equal a ac_f_role
-    ret true
-  end
-  if sx_equal a ac_f_session
-    ret true
-  end
-  ret false
 end
 
 fn ac_parse_flags start ulong to int
@@ -195,27 +151,9 @@ fn ac_parse_flags start ulong to int
       i = add i 1
       continue
     end
-    if sx_equal argview i ac_f_url
-      if ge add i 1 n
-        sx_write 2 ac_bad_flag
-        ret 64
-      end
-      if not ac_is_loopback_url argview add i 1
-        sx_write 2 ac_bad_url
-        ret 64
-      end
-      i = add i 2
-      continue
-    end
-    if ac_needs_val argview i
-      if ge add i 1 n
-        sx_write 2 ac_bad_flag
-        ret 64
-      end
-      i = add i 2
-      continue
-    end
     sx_write 2 ac_bad_flag
+    sx_write 2 argview i
+    sx_write 2 ac_bad_tail
     ret 64
   end
   ret 0

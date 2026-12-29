@@ -4,7 +4,7 @@
 
 Kestrel splits one terminal window into several. Each part, called a pane, runs its own program, and you can switch between them, watch their progress and close them separately. It includes Symphony, a coding assistant that can open files, explain them and suggest edits that you approve before anything is saved.
 
-Both programs are written in [Omega](https://github.com/drakestapleton/omega-mv), a small programming language that turns source code directly into a finished program.
+Both programs are written in [Omega](https://omegese.com), a small programming language that turns source code directly into a finished program.
 
 **This is an early release.** It has been tested only on Linux on 64-bit ARM computers. It does not run on Windows, macOS or Intel and AMD computers. Expect missing features and rough edges, and keep backups of files you care about.
 
@@ -15,7 +15,7 @@ Both programs are written in [Omega](https://github.com/drakestapleton/omega-mv)
 - Opening files in Symphony with `/read FILE`, and reading its built-in guides.
 - Showing the progress of long jobs.
 
-**Chat needs an AI service running on the same computer.** Kestrel does not include one and does not download one. Without it, Symphony says "Local Omega is unavailable" and everything else keeps working. [Connect an AI service](#connect-an-ai-service) explains exactly what it looks for.
+**Chat needs an AI service running on the same computer.** Kestrel does not include one and does not download one. Without a compatible service, a question in Symphony is answered with "Local Omega is unavailable. Start your local AI service, then try again." The `sym` program shows the same sentence, and for a question it adds "Symphony could not answer. The goal is saved locally." Everything else keeps working. [Connect an AI service](#connect-an-ai-service) explains exactly what it looks for.
 
 Kestrel and Symphony send no usage reports. They contact no service on the internet by themselves. A few commands start other programs or open a web page if you ask them to, and those can use the network.
 
@@ -63,7 +63,7 @@ Press **Ctrl-B**, let go, then press one of these.
 | `/undo` | Reverses the last saved edit if the file has not changed since |
 | `/new`, `/quit` | Starts over, or closes Symphony |
 
-Nothing is written until you type `/apply`. The [Symphony manual](guides/Symphony.md) covers the rest. It is also built in: `symphony guide show Symphony.md`.
+In this chat, your files change only when you type `/apply` or `/undo`. The separate `sym` program also has direct commands, such as `sym write FILE TEXT`, that change a file as soon as you run them. The [Symphony manual](guides/Symphony.md) covers the rest. It is also built in: `symphony guide show Symphony.md`.
 
 ## Build it
 
@@ -99,7 +99,7 @@ The tests also need `bwrap` (the bubblewrap package), `tmux`, `strace`, `jq` and
 
 | Setting | Value |
 | --- | --- |
-| Compiler source | [omega-mv](https://github.com/drakestapleton/omega-mv) at commit `f8b11f31429c7b9e0b6746314becdbccfdeeaeb2`, file `seed/out/omc` |
+| Compiler source | `https://omegese.com/git/omega-mv.git` at commit `f8b11f31429c7b9e0b6746314becdbccfdeeaeb2`, file `seed/out/omc`. The download above comes from its [copy on GitHub](https://github.com/drakestapleton/omega-mv). |
 | Compiler SHA-256 | `54888ed2b5eaa2eedfc1ec85e0f753e175b8fddfdeb029adda6004f87261db9a` |
 
 Two builds with the same compiler give identical files. The project includes the few Omega library files it needs, listed in [omega/README.md](omega/README.md).
@@ -123,9 +123,11 @@ It is made for the inference engine of the Omega project. **Common local AI serv
 
 A service that cannot meet these rules needs a small adapter in front of it.
 
+Symphony asks for the list in rule 1 before every question, on every port, and sends nothing else if the answer is wrong. This protects you from reaching the wrong service by mistake. It is a check of names, not a password, so a program that copies those names would pass.
+
 ## More about Kestrel
 
-**Keep a workspace running.** Run `kestrel serve work` in one terminal and `kestrel attach work` in another. Press Ctrl-B then `D` to disconnect and attach again later. The programs keep running as long as the first terminal stays open. One viewer can attach at a time.
+**Keep a workspace running.** Run `kestrel serve work` in one terminal and `kestrel attach work` in another. Only programs of your own user account can attach. Press Ctrl-B then `D` to disconnect and attach again later. The programs keep running as long as the first terminal stays open. One viewer can attach at a time.
 
 **Reopen a layout.** `kestrel --layout /private/folder/work.jsonl` remembers tabs, splits and folders. Opening it again starts fresh programs in the same places. The file never contains commands or screen contents. Keep it in a folder only you can write to.
 
@@ -142,7 +144,10 @@ Run `kestrel --help` for every option.
 ## Privacy and safety
 
 - A chat in a Kestrel pane is kept in memory only and is gone when you close it. Copies of edited files, used for undo, are saved in a `.sym` folder in your project. The `sym` program keeps its history in `~/.symphony`. Other windows that connect to Symphony may store chats in `.symphony-sessions` in your project. All of it is ordinary unencrypted text. Leave these folders out of anything you publish.
-- Symphony refuses links and paths that lead out of your project. This is a set of checks, not a sandbox. Use it in folders you trust.
+- File commands in Symphony and `sym` accept only names inside the current folder. They refuse full paths, `..` and symbolic links, also when undoing an edit. Settings where you choose a place yourself, such as `--layout FILE` or `sym guide export FOLDER`, can point anywhere. The [manual](guides/Symphony.md#names-and-full-paths) lists them all.
+- This is a set of checks, not a sandbox. Use Symphony in folders you trust.
+- The AI and connected programs can send and receive text. They cannot run a file command or approve an edit.
+- Kestrel and Symphony open no network ports.
 - An AI can be wrong. Read a proposed edit before you apply it.
 - Project notes, which need a separate notes service, are off unless you set them up. The [manual](guides/Symphony.md) explains how.
 

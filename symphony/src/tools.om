@@ -742,8 +742,13 @@ end
 ret true
 end
 
+note Every file command names a path inside the project folder. A leading
+note slash is refused even when the path would lead back into the project.
 fn tools_check_path_syntax plen ulong is_dir ulong forbid_sym ulong to bool
 if eq plen 0
+ret false
+end
+if eq get tools_path 0 47
 ret false
 end
 if ge plen 4095
@@ -1241,8 +1246,13 @@ put tools_lens 3 total
 ret true
 end
 
+note Check the whole path again right before it is opened, so a caller cannot
+note forget to and a folder swapped for a link in the meantime is refused.
 fn tools_open_checked_reg flags int to long
 plen = get tools_lens 0
+if not tools_validate_path plen 0 0
+ret neg long 22
+end
 r = lstat tools_path 0 plen tools_st 0 128
 if ne r 0
 ret r
@@ -1871,7 +1881,12 @@ end
 ret 0
 end
 
+note All writes pass through here, after any pause for approval.
 fn tools_commit_write src_kind ulong post_len ulong to int
+if not tools_validate_path get tools_lens 0 0 1
+tools_write_err_path
+ret 1
+end
 if not tools_check_sym_dir 1
 tools_write_err_sym
 ret 1

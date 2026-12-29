@@ -120,7 +120,7 @@ end
 
 fn ui_number n ulong to void
   digits = new uchar 21 0
-  k = atlas_put_ulong digits 0 n
+  k = ai_put_ulong digits 0 n
   if gt k 0
     sx_write 1 view part digits 0 ulong k
   end

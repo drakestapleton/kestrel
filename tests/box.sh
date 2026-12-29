@@ -7,7 +7,7 @@
 set -eu
 program=$1; shift
 mkdir -p home tmp
-for tool in dash tmux stty tty cat chmod env false true grep wc ls cmp printf head tr sort timeout test sha256sum basename pwd mkdir mv rm tail sleep strace time; do
+for tool in dash tmux ln rmdir stty tty cat chmod env false true grep wc ls cmp printf head tr sort timeout test sha256sum basename pwd mkdir mv rm tail sleep strace time; do
   path=/usr/bin/$tool
   test -x "$path" || { echo "This test needs $path." >&2; exit 1; }
   set -- "$@" --ro-bind "$path" "/bin/$tool"

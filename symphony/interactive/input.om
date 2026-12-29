@@ -37,7 +37,7 @@ fn ui_object_text to long
     ret -1
   end
   buf = new uchar 65536 0
-  n = atlas_json_decode_str protocols_line start limit buf
+  n = ai_json_decode_str protocols_line start limit buf
   if lt n 0
     ret -1
   end
@@ -127,7 +127,7 @@ fn ui_handle_event to void
     end
     ret
   end
-  if not ui_match atlas_k_id ui_input
+  if not ui_match ai_k_id ui_input
     ret
   end
   if ui_match ui_ev ui_send

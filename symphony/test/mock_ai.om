@@ -1,0 +1,145 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+note A simulated local AI service for the tests. It listens on 127.0.0.1 only,
+note appends every request it receives to a file and always gives one answer.
+note Usage: mock_ai PORT LOG OWNER ANSWER
+text mk_get "GET "
+text mk_live "\"stream\":true"
+text mk_length "Content-Length: "
+text mk_json "HTTP/1.1 200 OK\nContent-Type: application/json\nConnection: close\n\n"
+text mk_events "HTTP/1.1 200 OK\nContent-Type: text/event-stream\nConnection: close\n\n"
+text mk_list "{\"object\":\"list\",\"data\":[{\"id\":\"demo\",\"owned_by\":\""
+text mk_list_end "\"}]}"
+text mk_reply "{\"model\":\"demo\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\""
+text mk_reply_end "\"},\"finish_reason\":\"stop\"}]}"
+text mk_chunk "data: {\"id\":\"x\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"demo\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\""
+text mk_chunk_end "\"},\"finish_reason\":null}]}\n\n"
+text mk_last "data: {\"id\":\"x\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"demo\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+
+fn mk_find b view uchar * n ulong word view uchar * to long
+  if gt len word n
+    ret -1
+  end
+  for i ulong add 1 sub n len word
+    same = true
+    for j ulong len word
+      if ne get b add i j get word j
+        same = false
+        break
+      end
+    end
+    if same
+      ret long i
+    end
+  end
+  ret -1
+end
+
+fn mk_number b view uchar * start ulong to ulong
+  v = ulong 0
+  i = start
+  while lt i len b bound 262144
+    c = get b i
+    if or lt c 48 gt c 57
+      break
+    end
+    v = add mul v 10 ulong sub c 48
+    i = add i 1
+  end
+  ret v
+end
+
+fn mk_say fd int s view uchar * to void
+  ok = ai_send_all fd s len s
+end
+
+fn mk_escaped fd int s view uchar * to void
+  buf = new uchar 65536 0
+  n = ai_json_escape buf 0 s
+  if ge n 0
+    ok = ai_send_all fd buf ulong n
+  end
+end
+
+fn mk_serve fd int log int to void
+  b = new uchar 262144 0
+  n = ulong 0
+  want = ulong 0xffffffff
+  while lt n len b bound 262144
+    r = recv fd b n sub len b n 0
+    if le r 0
+      break
+    end
+    n = add n ulong r
+    body = ai_http_find_body b n
+    if ge body 0
+      spot = mk_find b n mk_length
+      want = ulong body
+      if ge spot 0
+        want = add want mk_number b add ulong spot len mk_length
+      end
+      if ge n want
+        break
+      end
+    end
+  end
+  w = write log b 0 n
+  if eq mk_find b n mk_get 0
+    mk_say fd mk_json
+    mk_say fd mk_list
+    mk_escaped fd argview 3
+    mk_say fd mk_list_end
+    ret
+  end
+  if ge mk_find b n mk_live 0
+    mk_say fd mk_events
+    mk_say fd mk_chunk
+    mk_escaped fd argview 4
+    mk_say fd mk_chunk_end
+    mk_say fd mk_last
+    ret
+  end
+  mk_say fd mk_json
+  mk_say fd mk_reply
+  mk_escaped fd argview 4
+  mk_say fd mk_reply_end
+end
+
+fn mk_log path view uchar * to int
+  ret int fopen path 0 len path 1089 384
+end
+
+fn main to int
+  if ne argcnt 5
+    ret 64
+  end
+  port = mk_number argview 1 0
+  log = mk_log argview 2
+  addr = new uchar 16 0
+  put addr 0 2
+  put addr 2 uchar shr port 8
+  put addr 3 uchar and port 255
+  put addr 4 127
+  put addr 7 1
+  one = new uchar 4 0
+  put one 0 1
+  fd = int socknew 2 524289 0
+  if or lt log 0 lt fd 0
+    ret 74
+  end
+  z = sockopt fd 1 2 one 0 4
+  if ne bind fd addr 0 16 0
+    ret 75
+  end
+  if ne listen fd 16 0
+    ret 76
+  end
+  while true bound 9223372036854775807
+    c = int accept fd 0
+    if ge c 0
+      mk_serve c log
+      z = fclose c
+    end
+  end
+  ret 0
+end

@@ -24,13 +24,15 @@ Type a question and press Enter. Escape stops a reply. The Up key brings back yo
 | `/session` | Local. Show whether and where this chat is stored. |
 | `/new`, `/retry`, `/quit` | Start over, send the last question again, or leave. |
 
-A proposal is only shown until you type `/apply`. File names are relative to the project and contain no spaces. Links and paths that leave the project are refused. Avoid changing a file in another program while you review a proposal for it.
+A proposal is only shown until you type `/apply`. File names contain no spaces and follow the rules in [Names and full paths](#names-and-full-paths). Avoid changing a file in another program while you review a proposal for it.
 
 `symphony ask 'QUESTION'` answers one question and exits. `symphony ask-stdin` reads the question from its input.
 
 ## The AI service
 
 Symphony connects to `http://127.0.0.1:18090`. Set `SYM_BACKEND_PORT` to use another port. The address itself cannot be changed. The project README lists what a compatible service must do.
+
+Before every question, `symphony` and `sym` ask the service which model it runs. If the answer is not one of the expected names, no question and no file is sent and you see "Local Omega is unavailable." The check compares names. It cannot recognize a program that imitates them.
 
 ## Where chats are kept
 
@@ -72,7 +74,7 @@ The writer is expected on port 18093 (`SYM_14B_PORT`) and the reviewer on port 1
 
 ## Files with sym
 
-These commands are local. Those that change a file do it immediately.
+These commands are local. `sym write`, `sym edit` and `sym undo` change the file as soon as you run them, without asking again. They work only as commands that you or your own scripts run. The AI, a chat message or a connected program cannot trigger them.
 
 ```sh
 sym ls                       # list files
@@ -86,6 +88,31 @@ sym todo add TEXT            # also: list, done NUMBER
 ```
 
 `sym fix FILE GOAL` asks the AI for an edit, shows it, and saves it only if you type `apply`.
+
+### Names and full paths
+
+All file commands take a name inside the current folder, such as `notes.txt` or `src/main.om`. This applies to `/read`, `/ask`, `/fix`, `/create`, `/check`, `/apply` and `/undo` in the chat, to `sym ls`, `read`, `grep`, `glob`, `write`, `edit`, `fix` and `undo`, and to the file tools of `symphony mcp`. They refuse:
+
+- a name that starts with `/`, even if it leads back into the folder
+- a name with `..` in it
+- a symbolic link, or a folder on the way that is one
+
+`./` and doubled slashes inside a name are fine, except in `symphony mcp`, which also refuses hidden files.
+
+A few commands work with a place or a program that you name yourself. These may be anywhere on your computer:
+
+| Where | What it does there |
+| --- | --- |
+| `kestrel --layout FILE`, `--snapshot FILE` | Reads and saves the layout, or saves the status |
+| `kestrel -e /full/path/program` | Runs the program |
+| `sym guide export FOLDER`, `sym guide open FOLDER` | Writes a copy of the guides. A name with `..` is refused. |
+| `sym enroll FOLDER` | Copies your history to and from the folder |
+| `SYM_HOME`, `SYM_SESSION_DIR`, `--session-dir FOLDER` | Stores history or chats. Must be a full path to a private folder. |
+| `sym convert --lang-spec FILE` | Reads a language description |
+| `sym compare`, `sym lsp`, `sym debug`, `sym adapter`, `sym hive ... --adapter` and `--calibrate` | Run the programs you name. `--calibrate` also reads the example files you name. |
+| `OMC`, `SYM_OMC`, `SYMPHONY_FMT`, `SYM_STT`, `SYM_EXTENSIONS` | Name the compiler, the formatter, the speech recognizer or the extensions folder |
+
+These checks are not a sandbox. Another program running under your account can still change files at the same moment.
 
 Undo copies are in the `.sym` folder of the project. Undo refuses a file that changed after the edit. An interrupted write can leave a damaged file, so keep your own backups.
 

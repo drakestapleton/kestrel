@@ -28,12 +28,12 @@ fn br_in s view uchar * words view uchar * partial bool to bool
     n = sub i start
     if partial
       for j ulong len s
-        if atlas_match_ci s j len s view part words start n
+        if ai_match_ci s j len s view part words start n
           ret true
         end
       end
     else
-      if and eq n len s atlas_match_ci s 0 len s view part words start n
+      if and eq n len s ai_match_ci s 0 len s view part words start n
         ret true
       end
     end
@@ -52,7 +52,7 @@ fn br_sensitive s view uchar * to bool
         continue
       end
     end
-    if atlas_match_ci s i len s br_api_prefix
+    if ai_match_ci s i len s br_api_prefix
       ret true
     end
   end
@@ -181,7 +181,7 @@ end
 
 fn br_number v ulong to void
   digits = new uchar 24 0
-  n = atlas_put_ulong digits 0 v
+  n = ai_put_ulong digits 0 v
   br_emit view part digits 0 ulong n
 end
 
@@ -309,7 +309,7 @@ fn br_has s view uchar * needle view uchar * to bool
         continue
       end
     end
-    if atlas_match_ci s i len s needle
+    if ai_match_ci s i len s needle
       pos = add i len needle
       if eq pos len s
         ret true
@@ -349,7 +349,7 @@ fn br_score q view uchar * automatic bool to ulong
       continue
     end
     for j ulong n
-      put word j atlas_ascii_lower get q add s j
+      put word j ai_ascii_lower get q add s j
     end
     if br_has view part br_key 0 get br_key_n 0 view part word 0 n
       score = add score 8

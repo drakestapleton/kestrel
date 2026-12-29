@@ -12,14 +12,14 @@ fn kst_live to bool
 end
 
 fn kst_headers src view uchar * to bool
-  stop = atlas_http_find_body src len src
+  stop = ai_http_find_body src len src
   if ne stop long len src
     ret false
   end
-  if ne atlas_http_status src len src 200
+  if ne ai_http_status src len src 200
     ret false
   end
-  if atlas_http_is_chunked src len src
+  if ai_http_is_chunked src len src
     ret false
   end
   found = false
@@ -33,7 +33,7 @@ fn kst_headers src view uchar * to bool
         end
       end
       if eq sub e pos len kst_mime
-        if atlas_match_ci src pos e kst_mime
+        if ai_match_ci src pos e kst_mime
           if found
             ret false
           end
@@ -63,14 +63,14 @@ fn kst_publish kst_emit view uchar * n ulong to int
     end
   end
   put kst_size 0 total
-  if not atlas_write_all get ks_file 0 kst_emit 0 n
+  if not ai_write_all get ks_file 0 kst_emit 0 n
     ret 74
   end
   buf = new uchar 4 0
   for i ulong 4
     put buf i uchar and 255 shr total mul 8 i
   end
-  if not atlas_write_all get kst_writer 0 buf 0 4
+  if not ai_write_all get kst_writer 0 buf 0 4
     ret 74
   end
   ret 0
@@ -93,7 +93,7 @@ fn kst_frame b view uchar * to int
   if not ks_matches b t ks_member b t 0 kst_type kst_object
     ret 65
   end
-  choices = ks_member b t 0 atlas_k_choices
+  choices = ks_member b t 0 ai_k_choices
   if or ne js_type t choices jsarr ne js_nkids t choices 1
     ret 65
   end
@@ -120,7 +120,7 @@ fn kst_frame b view uchar * to int
   if or ne js_type t reason jsnull ne js_nkids t kst_msg 1
     ret 65
   end
-  content = ks_member b t kst_msg atlas_k_content
+  content = ks_member b t kst_msg ai_k_content
   if ne js_type t content jsstr
     ret 65
   end

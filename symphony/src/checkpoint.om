@@ -250,7 +250,7 @@ fn cp_restore key view uchar * rows ulong replay bool to bool
   note Preallocate before replacing the live transcript. A refusal leaves
   note the old session usable. Framing adds at most 63 bytes per pair.
   if gt rows 0
-    room = add get cp_size 0 mul rows add len atlas_reply len atlas_next
+    room = add get cp_size 0 mul rows add len ai_reply len ai_next
     if not ks_space room sub rows 1
       ret false
     end

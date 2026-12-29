@@ -90,7 +90,7 @@ protocols_out_slice protocols_t_omp_ok_noid
 end
 end
 
-note Carly sends an unqualified reset. Refuse unsupported session options before discarding history.
+note The side assistant sends an unqualified reset. Refuse unsupported session options before discarding history.
 fn sr_new_session os ulong oe ulong to void
 if or ne protocols_obj_find os oe sr_parent 0 ne protocols_obj_find os oe protocols_t_session_id 0
 protocols_emit_omp_err protocols_t_err_params

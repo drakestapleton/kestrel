@@ -1,0 +1,61 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+note Forge an undo journal for the tests. Its checksums, sizes, times and file
+note identity are all correct. Only the path is hostile. The next "sym undo"
+note must refuse it, whether the entry says "restore" or "remove".
+note Usage: journal replace|created PATH
+text jr_created "created"
+text jr_planted "planted\n"
+
+fn main to int
+  if ne argcnt 3
+    ret 64
+  end
+  put tools_lock_fd 0 -1
+  existed = ulong 1
+  if sx_equal argview 1 jr_created
+    existed = 0
+  end
+  n = argread 2 tools_path 0 len tools_path
+  if or le n 0 not tools_check_sym_dir 1
+    ret 65
+  end
+  put tools_lens 0 ulong n
+  note Record the target exactly as undo will find it.
+  fd = int fopen tools_path 0 ulong n 0 0
+  if lt fd 0
+    ret 66
+  end
+  if not tools_read_fd_to_orig fd
+    ret 67
+  end
+  size = get tools_lens 3
+  tools_sha_of_orig size
+  tools_sha_save_post
+  room = enlarge tools_orig 4096
+  old = ulong 0
+  if ne existed 0
+    old = len jr_planted
+  end
+  for i ulong old
+    put tools_orig i get jr_planted i
+  end
+  tools_sha_of_orig old
+  tools_sha_save_orig
+  if ne existed 0
+    if not tools_write_backup 1 old
+      ret 68
+    end
+  end
+  if ne fstat fd tools_st 0 128 0
+    ret 69
+  end
+  total = tools_pack_meta 1 0 existed old size
+  if not tools_write_meta 1 total
+    ret 70
+  end
+  if not tools_write_head 1
+    ret 71
+  end
+  ret 0
+end

@@ -50,7 +50,7 @@ end
 fn oi_format input int output int errors int lower bool to bool
   hint = new uchar 512 0
   src = new uchar 65536 0
-  if not atlas_write_all input view part ks_result 0 get ks_result_n 0 0 get ks_result_n 0
+  if not ai_write_all input view part ks_result 0 get ks_result_n 0 0 get ks_result_n 0
     ret false
   end
   if ne fseek input 0 0 0

@@ -1,0 +1,25 @@
+note SPDX-License-Identifier: MIT
+const ai_model_wait long 120000000000
+text ai_post_head "POST /v1/chat/completions HTTP/1.1"
+text ai_get_head "GET /v1/models HTTP/1.1"
+text ai_hdr_host "Host: 127.0.0.1:"
+text ai_hdr_ct "Content-Type: application/json"
+text ai_hdr_close "Connection: close"
+text ai_hdr_cl "Content-Length: "
+text ai_req_pre "{\"model\":\""
+text ai_default "default"
+text ai_user "\",\"stream\":false,\"messages\":[{\"role\":\"user\",\"content\":\""
+global ai_selected_arg ulong 1
+text ai_req_suf "\"}]}"
+text ai_hex "0123456789abcdef"
+text ai_http_pfx "HTTP/1."
+text ai_te_key "transfer-encoding:"
+text ai_chunked_val "chunked"
+text ai_k_choices "choices"
+text ai_k_message "message"
+text ai_k_content "content"
+text ai_k_data "data"
+text ai_k_id "id"
+text ai_reply "\"},{\"role\":\"assistant\",\"content\":\""
+text ai_next "\"},{\"role\":\"user\",\"content\":\""
+global ai_turn ulong 4

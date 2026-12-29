@@ -7,10 +7,10 @@ global br_free_page ulong 1
 
 fn br_set_space page ulong to void
   b = new uchar 128 0
-  n = atlas_put_bytes b 0 br_prefix
-  n = atlas_put_bytes b ulong n view part br_hash 0 64
-  n = atlas_put_bytes b ulong n br_dash
-  n = atlas_put_ulong b ulong n page
+  n = ai_put_bytes b 0 br_prefix
+  n = ai_put_bytes b ulong n view part br_hash 0 64
+  n = ai_put_bytes b ulong n br_dash
+  n = ai_put_ulong b ulong n page
   for i ulong ulong n
     put br_space_name i get b i
   end
@@ -219,31 +219,31 @@ end
 note A same-key update is one atomic revision. Never supersede an id with
 note itself: Cortex then hides even the new revision from default search.
 fn br_record_json dst edit uchar * deleting bool exporting bool to ulong
-  p = atlas_put_bytes dst 0 br_j_id
-  p = atlas_put_bytes dst ulong p view part br_id 0 len br_id
-  p = atlas_put_bytes dst ulong p br_j_space
-  p = atlas_put_bytes dst ulong p view part br_space_name 0 get br_space_n 0
+  p = ai_put_bytes dst 0 br_j_id
+  p = ai_put_bytes dst ulong p view part br_id 0 len br_id
+  p = ai_put_bytes dst ulong p br_j_space
+  p = ai_put_bytes dst ulong p view part br_space_name 0 get br_space_n 0
   if deleting
-    ret ulong atlas_put_bytes dst ulong p cx_j_wr_end
+    ret ulong ai_put_bytes dst ulong p cx_j_wr_end
   end
-  p = atlas_put_bytes dst ulong p br_j_type
+  p = ai_put_bytes dst ulong p br_j_type
   if ne get br_star 0 0
-    p = atlas_put_bytes dst ulong p br_pin_type
+    p = ai_put_bytes dst ulong p br_pin_type
   else
-    p = atlas_put_bytes dst ulong p br_note_type
+    p = ai_put_bytes dst ulong p br_note_type
   end
-  p = atlas_put_bytes dst ulong p br_j_name
-  p = atlas_put_bytes dst ulong p view part br_key 0 get br_key_n 0
-  p = atlas_put_bytes dst ulong p br_j_body
-  p = atlas_json_escape dst ulong p view part br_value 0 get br_value_n 0
+  p = ai_put_bytes dst ulong p br_j_name
+  p = ai_put_bytes dst ulong p view part br_key 0 get br_key_n 0
+  p = ai_put_bytes dst ulong p br_j_body
+  p = ai_json_escape dst ulong p view part br_value 0 get br_value_n 0
   if not exporting
-    ret ulong atlas_put_bytes dst ulong p cx_j_wr_end
+    ret ulong ai_put_bytes dst ulong p cx_j_wr_end
   end
-  p = atlas_put_bytes dst ulong p br_j_date
-  p = atlas_put_bytes dst ulong p view part br_stamp 0 get br_stamp_n 0
-  p = atlas_put_bytes dst ulong p br_j_rev
-  p = atlas_put_ulong dst ulong p get br_revision 0
-  ret ulong atlas_put_bytes dst ulong p br_j_last
+  p = ai_put_bytes dst ulong p br_j_date
+  p = ai_put_bytes dst ulong p view part br_stamp 0 get br_stamp_n 0
+  p = ai_put_bytes dst ulong p br_j_rev
+  p = ai_put_ulong dst ulong p get br_revision 0
+  ret ulong ai_put_bytes dst ulong p br_j_last
 end
 
 fn br_verify_receipt b view uchar * deleting bool to bool

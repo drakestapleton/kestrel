@@ -21,7 +21,7 @@ end
 
 fn oc_digits n ulong to void
   buf = new uchar 24 0
-  p = atlas_put_ulong buf 0 n
+  p = ai_put_ulong buf 0 n
   oc_message view part buf 0 ulong p
 end
 
@@ -82,10 +82,10 @@ fn oc_pin_compiler to bool
 end
 
 fn oc_fd_path parent long fd int path edit uchar * to ulong
-  n = atlas_put_bytes path 0 oc_proc
-  n = atlas_put_ulong path ulong n ulong parent
-  n = atlas_put_bytes path ulong n oc_fd
-  ret ulong atlas_put_ulong path ulong n ulong fd
+  n = ai_put_bytes path 0 oc_proc
+  n = ai_put_ulong path ulong n ulong parent
+  n = ai_put_bytes path ulong n oc_fd
+  ret ulong ai_put_ulong path ulong n ulong fd
 end
 
 fn oc_dup input int output int errors int to void
@@ -115,7 +115,7 @@ fn oc_invoke input int output int errors int explain int to int
     put pkt 0 4
     p = hv_add pkt p oc_agent
     p = hv_add pkt p oc_explain
-    digits = atlas_put_ulong num 0 ulong explain
+    digits = ai_put_ulong num 0 ulong explain
     p = hv_add pkt p view part num 0 ulong digits
   end
   put env 0 1
@@ -257,7 +257,7 @@ fn oc_run exe int input int errors int output int to int
   if or ne ftrunc input 0 0 ne fseek input 0 0 0
     ret oc_fail oc_io 69
   end
-  if not atlas_write_all input view part oc_input 0 get oc_input_n 0 0 get oc_input_n 0
+  if not ai_write_all input view part oc_input 0 get oc_input_n 0 0 get oc_input_n 0
     ret oc_fail oc_io 69
   end
   if or ne fseek input 0 0 0 ne fchmod exe 448 0
@@ -354,7 +354,7 @@ fn oc_verify_once source view uchar * to int
   errors = int memfd oc_name 0 len oc_name 1
   rc = int 69
   if and ge input 3 and ge exe 3 ge errors 3
-    if atlas_write_all input source 0 len source
+    if ai_write_all input source 0 len source
       if eq fseek input 0 0 0
         rc = oc_compile input exe errors
         if and eq rc 0 ne get oc_test 0 0

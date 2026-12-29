@@ -53,7 +53,7 @@ fn pick_hide refresh bool to void
 end
 
 fn pick_event to void
-  if not ui_match atlas_k_id pick_id
+  if not ui_match ai_k_id pick_id
     ret
   end
   if ui_match ui_ev pick_activate

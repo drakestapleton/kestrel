@@ -94,9 +94,6 @@ fn main to int
   if or sx_equal argview 1 oc_check or sx_equal argview 1 oc_code sx_equal argview 1 oc_repair
     ret oc_cli argview 1
   end
-  if sx_equal argview 1 oc_cmd
-    ret opencode_serve
-  end
   if sx_equal argview 1 cp_commands
     ret cp_admin
   end

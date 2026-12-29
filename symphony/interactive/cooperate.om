@@ -54,7 +54,7 @@ end
 
 fn co_metric label view uchar * v ulong to void
   buf = new uchar 24 0
-  n = atlas_put_ulong buf 0 v
+  n = ai_put_ulong buf 0 v
   sx_write 2 label
   sx_write 2 view part buf 0 ulong n
 end
@@ -98,7 +98,7 @@ fn co_probe port ulong large bool to int
   if le r 0
     ret 65
   end
-  if ne atlas_http_parse_ok image ulong r meta 0
+  if ne ai_http_parse_ok image ulong r meta 0
     ret 65
   end
   if not co_health view part image get meta 0 get meta 1 large
@@ -114,7 +114,7 @@ end
 
 fn co_response image edit uchar * n ulong to int
   meta = new ulong 2 0
-  if ne atlas_http_parse_ok image n meta 0
+  if ne ai_http_parse_ok image n meta 0
     ret 65
   end
   ret co_payload view part image get meta 0 get meta 1
@@ -152,7 +152,7 @@ fn co_request large bool stage view uchar * encoded long to int
   sx_write 2 stage
   rc = co_probe port large
   if eq rc 0
-    fd = int atlas_connect_loopback port
+    fd = int ai_connect_loopback port
     if lt fd 0
       rc = int 69
     else
@@ -308,7 +308,7 @@ fn co_program solo bool large bool repair bool allow bool to int
     end
     if eq rc 0
       oc_status
-      if not atlas_write_all 1 ks_result 0 get ks_result_n 0
+      if not ai_write_all 1 ks_result 0 get ks_result_n 0
         ret 74
       end
       ret 0

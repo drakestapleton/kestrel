@@ -189,7 +189,12 @@ fn oc_candidate repair bool to int
   if eq port 0
     ret oc_fail oc_decline 69
   end
-  fd = int atlas_connect_loopback port
+  if repair
+    if ne ks_recheck 0
+      ret oc_fail oc_decline 69
+    end
+  end
+  fd = int ai_connect_loopback port
   if lt fd 0
     ret oc_fail oc_decline 69
   end
@@ -328,7 +333,7 @@ end
 fn oc_failure to int
   n = ks_result_put 0 oc_stop
   n = ks_result_put n view part oc_diag 0 get oc_diag_n 0
-  if not atlas_write_all get ks_file 0 ks_result 0 n
+  if not ai_write_all get ks_file 0 ks_result 0 n
     ret 74
   end
   ret 68
@@ -363,7 +368,7 @@ fn oc_network to int
       end
     end
     if eq rc 0
-      if not atlas_write_all get ks_file 0 ks_result 0 get ks_result_n 0
+      if not ai_write_all get ks_file 0 ks_result 0 get ks_result_n 0
         ret 74
       end
       ret 0

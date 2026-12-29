@@ -6,4 +6,4 @@ text sx_confirm "\n\nType apply to replace this file, or press Enter to keep it 
 text sx_apply "apply\n"
 text sx_kept "No change made.\n"
 text sx_done "Saved. Use sym undo to restore the original.\n"
-text sx_fix_error "No usable replacement. Check the local router, file type and size.\n"
+text sx_fix_error "No usable replacement. Check the file type and size, then try again.\n"

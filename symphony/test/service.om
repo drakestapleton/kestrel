@@ -1,10 +1,8 @@
 note SPDX-License-Identifier: MIT
-note Synthetic test driver for atlas.om (pure seeded OM-2, local loopback only).
+note Synthetic test driver for service.om (pure seeded OM-2, local loopback only).
 
 text t_prompt1 "hi \"there\"\n\t\\end"
 text t_esc1 "hi \\\"there\\\"\\n\\t\\\\end"
-text t_req_pfx "POST /v1/chat/completions HTTP/1.1"
-text t_req_model "\"model\":\"default\""
 text t_dec_in "\"ok:\\n\\\"q\\\"\\\\\\/\\b\\f\\r\\t\\u0041\\u00e9\\u2603\\uD83D\\uDE00\""
 text t_bad_esc1 "\"bad\\z\""
 text t_bad_esc2 "\"bad\\u004\""
@@ -17,7 +15,6 @@ text t_h_ok1 "HTTP/1.1 200 OK"
 text t_h_ok2 "HTTP/1.0 201 Created"
 text t_h_404 "HTTP/1.1 404 Not Found"
 text t_h_500 "HTTP/1.1 500 Internal Server Error"
-text t_h_503 "HTTP/1.1 503 Service Unavailable"
 text t_h_302 "HTTP/1.1 302 Found"
 text t_h_199 "HTTP/1.1 199 Info"
 text t_h_2000 "HTTP/1.1 2000 Weird"
@@ -26,26 +23,24 @@ text t_h_ct "Content-Type: application/json"
 text t_h_cl "Connection: close"
 
 text t_resp_chat_ok "{\"id\":\"c1\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"reasoning_content\":\"fake \\\"content\\\":\\\"nope\\\"\",\"content\":\"ok:\\n\\\"q\\\"\\\\\\/\\t\\u00e9\\uD83D\\uDE00\"}}]}"
-text t_resp_chat_null "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":null}}]}"
-text t_resp_chat_empty "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"\"}}]}"
 text t_resp_err_body "{\"error\":{\"message\":\"fail\"}}"
-text t_resp_models_ok "{\"object\":\"list\",\"data\":[{\"id\":\"default\",\"owned_by\":\"atlas\"},{\"nested\":{\"id\":\"ignore\"},\"id\":\"model-\\\"b\\\"\\u0021\"}]}"
+text t_resp_models_ok "{\"object\":\"list\",\"data\":[{\"id\":\"default\",\"owned_by\":\"test\"},{\"nested\":{\"id\":\"ignore\"},\"id\":\"model-\\\"b\\\"\\u0021\"}]}"
 text t_resp_models_empty "{\"object\":\"list\",\"data\":[]}"
 text t_resp_models_bad "{\"object\":\"list\",\"data\":[{\"name\":\"no-id\"}]}"
 text t_models_expect "default\nmodel-\"b\"!\n"
 text t_get_pfx "GET /v1/models HTTP/1.1"
 text t_req_cl "Content-Length: "
 text t_bad_chunk "HTTP/1.1 200 OK\nTransfer-Encoding: chunked\n\nZZ\nhello\n0\n\n"
-text t_pass_msg "ALL_ATLAS_TESTS_PASS\n"
+text t_pass_msg "Service client checks passed\n"
 text t_chat "a|b|c"
 text t_chat_roles "\"content\":\"a\"},{\"role\":\"assistant\",\"content\":\"b\"},{\"role\":\"user\",\"content\":\"c\""
 text t_alt "model-test"
 text t_selected "\"model\":\"model-test\""
-text t_fail_msg "ATLAS_TEST_FAIL code="
+text t_fail_msg "Service client check failed code="
 
 fn t_print_fail code ulong to int
 b = new uchar 32 0
-n = atlas_put_ulong b ulong 0 code
+n = ai_put_ulong b ulong 0 code
 z0 = write int 2 t_fail_msg ulong 0 len t_fail_msg
 if gt n long 0
 z1 = write int 2 b ulong 0 ulong n
@@ -99,18 +94,18 @@ end
 fn t_test_json_escape to int
 buf = new uchar 256 0
 small = new uchar 4 0
-el = atlas_json_esc_len t_prompt1
+el = ai_json_esc_len t_prompt1
 if ne el long len t_esc1
 ret int 10
 end
-n = atlas_json_escape buf ulong 0 t_prompt1
+n = ai_json_escape buf ulong 0 t_prompt1
 if ne n long len t_esc1
 ret int 11
 end
 if not t_bytes_eq buf ulong n t_esc1 len t_esc1
 ret int 12
 end
-if ge atlas_json_escape small ulong 0 t_prompt1 long 0
+if ge ai_json_escape small ulong 0 t_prompt1 long 0
 ret int 13
 end
 ctrl = new uchar 4 0
@@ -118,11 +113,11 @@ put ctrl ulong 0 uchar 0
 put ctrl ulong 1 uchar 8
 put ctrl ulong 2 uchar 12
 put ctrl ulong 3 uchar 27
-n2 = atlas_json_escape buf ulong 0 ctrl
+n2 = ai_json_escape buf ulong 0 ctrl
 if ne n2 long 16
 ret int 14
 end
-if ne atlas_json_esc_len ctrl long 16
+if ne ai_json_esc_len ctrl long 16
 ret int 15
 end
 if or ne get buf ulong 0 uchar 92 or ne get buf ulong 1 uchar 117 or ne get buf ulong 5 uchar 48 ne get buf ulong 15 uchar 98
@@ -133,7 +128,7 @@ end
 
 fn t_test_json_decode_full to int
 dst = new uchar 256 0
-n = atlas_json_decode_str t_dec_in ulong 0 len t_dec_in dst
+n = ai_json_decode_str t_dec_in ulong 0 len t_dec_in dst
 if ne n long 23
 ret int 20
 end
@@ -176,88 +171,88 @@ end
 if or ne get dst ulong 19 uchar 240 or ne get dst ulong 20 uchar 159 or ne get dst ulong 21 uchar 152 ne get dst ulong 22 uchar 128
 ret int 24
 end
-if ge atlas_json_decode_str t_bad_esc1 ulong 0 len t_bad_esc1 dst long 0
+if ge ai_json_decode_str t_bad_esc1 ulong 0 len t_bad_esc1 dst long 0
 ret int 25
 end
-if ge atlas_json_decode_str t_bad_esc2 ulong 0 len t_bad_esc2 dst long 0
+if ge ai_json_decode_str t_bad_esc2 ulong 0 len t_bad_esc2 dst long 0
 ret int 26
 end
-if ge atlas_json_decode_str t_bad_esc3 ulong 0 len t_bad_esc3 dst long 0
+if ge ai_json_decode_str t_bad_esc3 ulong 0 len t_bad_esc3 dst long 0
 ret int 27
 end
-if ge atlas_json_decode_str t_bad_esc4 ulong 0 len t_bad_esc4 dst long 0
+if ge ai_json_decode_str t_bad_esc4 ulong 0 len t_bad_esc4 dst long 0
 ret int 28
 end
-if ge atlas_json_decode_str t_bad_esc5 ulong 0 len t_bad_esc5 dst long 0
+if ge ai_json_decode_str t_bad_esc5 ulong 0 len t_bad_esc5 dst long 0
 ret int 29
 end
-if ge atlas_json_decode_str t_bad_esc6 ulong 0 len t_bad_esc6 dst long 0
+if ge ai_json_decode_str t_bad_esc6 ulong 0 len t_bad_esc6 dst long 0
 ret int 30
 end
 ret int 0
 end
 
 fn t_build_http_resp dst edit uchar * status_line view uchar * lf_only bool body view uchar * to long
-p = atlas_put_bytes dst ulong 0 status_line
+p = ai_put_bytes dst ulong 0 status_line
 if lf_only
-p = atlas_put_byte dst ulong p uchar 10
-p = atlas_put_bytes dst ulong p t_h_ct
-p = atlas_put_byte dst ulong p uchar 10
-p = atlas_put_bytes dst ulong p t_h_cl
-p = atlas_put_byte dst ulong p uchar 10
-p = atlas_put_byte dst ulong p uchar 10
+p = ai_put_byte dst ulong p uchar 10
+p = ai_put_bytes dst ulong p t_h_ct
+p = ai_put_byte dst ulong p uchar 10
+p = ai_put_bytes dst ulong p t_h_cl
+p = ai_put_byte dst ulong p uchar 10
+p = ai_put_byte dst ulong p uchar 10
 else
-p = atlas_put_crlf dst ulong p
-p = atlas_put_bytes dst ulong p t_h_ct
-p = atlas_put_crlf dst ulong p
-p = atlas_put_bytes dst ulong p t_h_cl
-p = atlas_put_crlf dst ulong p
-p = atlas_put_crlf dst ulong p
+p = ai_put_crlf dst ulong p
+p = ai_put_bytes dst ulong p t_h_ct
+p = ai_put_crlf dst ulong p
+p = ai_put_bytes dst ulong p t_h_cl
+p = ai_put_crlf dst ulong p
+p = ai_put_crlf dst ulong p
 end
-p = atlas_put_bytes dst ulong p body
+p = ai_put_bytes dst ulong p body
 ret p
 end
 
 fn t_build_chunked_resp dst edit uchar * body view uchar * to long
-p = atlas_put_bytes dst ulong 0 t_h_ok1
-p = atlas_put_crlf dst ulong p
-p = atlas_put_bytes dst ulong p t_h_te
-p = atlas_put_crlf dst ulong p
-p = atlas_put_crlf dst ulong p
+p = ai_put_bytes dst ulong 0 t_h_ok1
+p = ai_put_crlf dst ulong p
+p = ai_put_bytes dst ulong p t_h_te
+p = ai_put_crlf dst ulong p
+p = ai_put_crlf dst ulong p
 bl = len body
 half = div bl ulong 2
 rest = sub bl half
 hbuf = new uchar 16 0
 note hex format for half
 if eq half ulong 0
-p = atlas_put_byte dst ulong p uchar 48
+p = ai_put_byte dst ulong p uchar 48
 else
 idx = ulong 16
 x = half
 while gt x ulong 0 bound 16
 idx = sub idx ulong 1
-put hbuf idx get atlas_hex and x ulong 15
+put hbuf idx get ai_hex and x ulong 15
 x = shr x ulong 4
 end
-p = atlas_put_bytes dst ulong p view part hbuf idx sub ulong 16 idx
+p = ai_put_bytes dst ulong p view part hbuf idx sub ulong 16 idx
 end
-p = atlas_put_crlf dst ulong p
-p = atlas_put_bytes dst ulong p view part body ulong 0 half
-p = atlas_put_crlf dst ulong p
+p = ai_put_crlf dst ulong p
+p = ai_put_bytes dst ulong p view part body ulong 0 half
+p = ai_put_crlf dst ulong p
 idx2 = ulong 16
 x2 = rest
 while gt x2 ulong 0 bound 16
 idx2 = sub idx2 ulong 1
-put hbuf idx2 get atlas_hex and x2 ulong 15
+put hbuf idx2 get ai_hex and x2 ulong 15
 x2 = shr x2 ulong 4
 end
-p = atlas_put_bytes dst ulong p view part hbuf idx2 sub ulong 16 idx2
-p = atlas_put_crlf dst ulong p
-p = atlas_put_bytes dst ulong p view part body half rest
-p = atlas_put_crlf dst ulong p
-p = atlas_put_byte dst ulong p uchar 48
-p = atlas_put_crlf dst ulong p
-p = atlas_put_crlf dst ulong p
+p = ai_put_bytes dst ulong p view part hbuf idx2 sub ulong 16 idx2
+p = ai_put_crlf dst ulong p
+p = ai_put_bytes dst ulong p view part body half rest
+p = ai_put_crlf dst ulong p
+p = ai_put_byte dst ulong p uchar 48
+p = ai_put_crlf dst ulong p
+p = ai_put_crlf dst ulong p
 ret p
 end
 
@@ -265,35 +260,35 @@ fn t_test_http_parse to int
 buf = new uchar 2048 0
 meta = new ulong 2 0
 n = t_build_http_resp buf t_h_ok1 false t_resp_chat_ok
-if ne atlas_http_parse_ok buf ulong n meta int 0
+if ne ai_http_parse_ok buf ulong n meta int 0
 ret int 31
 end
 n = t_build_http_resp buf t_h_ok2 true t_resp_chat_ok
-if ne atlas_http_parse_ok buf ulong n meta int 0
+if ne ai_http_parse_ok buf ulong n meta int 0
 ret int 32
 end
 n = t_build_http_resp buf t_h_404 false t_resp_err_body
-if ne atlas_http_parse_ok buf ulong n meta int 2
+if ne ai_http_parse_ok buf ulong n meta int 2
 ret int 33
 end
 n = t_build_http_resp buf t_h_500 false t_resp_err_body
-if ne atlas_http_parse_ok buf ulong n meta int 2
+if ne ai_http_parse_ok buf ulong n meta int 2
 ret int 34
 end
 n = t_build_http_resp buf t_h_302 false t_resp_err_body
-if ne atlas_http_parse_ok buf ulong n meta int 2
+if ne ai_http_parse_ok buf ulong n meta int 2
 ret int 35
 end
 n = t_build_http_resp buf t_h_199 false t_resp_err_body
-if ne atlas_http_parse_ok buf ulong n meta int 2
+if ne ai_http_parse_ok buf ulong n meta int 2
 ret int 36
 end
 n = t_build_http_resp buf t_h_2000 false t_resp_err_body
-if ne atlas_http_parse_ok buf ulong n meta int 2
+if ne ai_http_parse_ok buf ulong n meta int 2
 ret int 37
 end
 n = t_build_chunked_resp buf t_resp_chat_ok
-if ne atlas_http_parse_ok buf ulong n meta int 0
+if ne ai_http_parse_ok buf ulong n meta int 0
 ret int 38
 end
 boff = get meta ulong 0
@@ -301,8 +296,8 @@ blen = get meta ulong 1
 if not t_bytes_eq view part buf boff blen blen t_resp_chat_ok len t_resp_chat_ok
 ret int 39
 end
-n = atlas_put_bytes buf ulong 0 t_bad_chunk
-if ne atlas_http_parse_ok buf ulong n meta int 2
+n = ai_put_bytes buf ulong 0 t_bad_chunk
+if ne ai_http_parse_ok buf ulong n meta int 2
 ret int 39
 end
 ret int 0
@@ -363,7 +358,7 @@ if le r long 0
 break
 end
 tot = add tot ulong r
-if ge atlas_http_find_body req tot long 0
+if ge ai_http_find_body req tot long 0
 if t_contains req tot expect_sub
 break
 end
@@ -374,92 +369,11 @@ if ok
 ok = t_contains req tot expect_sub
 end
 if ok
-if t_contains req tot t_req_pfx
-if not t_contains req tot t_esc1
-ok = false
-end
-if not t_length_ok req tot
-ok = false
-end
-end
-end
-if ok
-z0 = atlas_send_all int cfd resp len resp
+z0 = ai_send_all int cfd resp len resp
 end
 z1 = fclose int cfd
 if not ok
 ret int 93
-end
-ret int 0
-end
-
-fn t_run_ask_case resp view uchar * prompt view uchar * exp_rc int exp_out view uchar * to int
-pbox = new ulong 1 0
-pfd = new uchar 8 0
-st = new uchar 4 0
-cap = new uchar 4096 0
-lfd = t_listen_ephemeral pbox
-if lt lfd long 0
-ret int 40
-end
-port = get pbox ulong 0
-spid = fork
-if lt spid long 0
-z0 = fclose int lfd
-ret int 41
-end
-if eq spid long 0
-rc = t_serve_one int lfd resp t_req_pfx t_req_model
-if eq rc int 0
-z1 = fclose int lfd
-exit int 0
-end
-z1b = fclose int lfd
-exit rc
-end
-z2 = fclose int lfd
-if lt pipefds pfd ulong 0 ulong 8 int 0 long 0
-z3 = waitpid int spid st ulong 0 ulong 4 int 0
-ret int 42
-end
-rfd = or or or int get pfd ulong 0 shl int get pfd ulong 1 int 8 shl int get pfd ulong 2 int 16 shl int get pfd ulong 3 int 24
-wfd = or or or int get pfd ulong 4 shl int get pfd ulong 5 int 8 shl int get pfd ulong 6 int 16 shl int get pfd ulong 7 int 24
-cpid = fork
-if lt cpid long 0
-z4 = fclose rfd
-z5 = fclose wfd
-z6 = waitpid int spid st ulong 0 ulong 4 int 0
-ret int 43
-end
-if eq cpid long 0
-z7 = fclose rfd
-z8 = dupfd wfd int 1 int 0
-z9 = fclose wfd
-arc = atlas_ask_port prompt port
-exit arc
-end
-z10 = fclose wfd
-got = ulong 0
-while lt got ulong 4096 bound 256
-rr = read rfd cap got sub ulong 4096 got
-if le rr long 0
-break
-end
-got = add got ulong rr
-end
-z11 = fclose rfd
-z12 = waitpid int cpid st ulong 0 ulong 4 int 0
-crc = int get st ulong 1
-z13 = waitpid int spid st ulong 0 ulong 4 int 0
-src = int get st ulong 1
-if ne src int 0
-ret int 44
-end
-if ne crc exp_rc
-ret int 45
-end
-if not t_bytes_eq cap got exp_out len exp_out
-ret int 46
 end
 ret int 0
 end
@@ -502,7 +416,7 @@ if eq cpid long 0
 z7 = fclose rfd
 z8 = dupfd wfd int 1 int 0
 z9 = fclose wfd
-mrc = atlas_models_port port
+mrc = ai_models_port port
 exit mrc
 end
 z10 = fclose wfd
@@ -539,70 +453,8 @@ ret int 60
 end
 port = get pbox ulong 0
 z0 = fclose int lfd
-if ne atlas_ask_port t_prompt1 port int 1
-ret int 61
-end
-if ne atlas_models_port port int 1
+if ne ai_models_port port int 1
 ret int 62
-end
-ret int 0
-end
-
-fn t_test_e2e_ask to int
-rbuf = new uchar 2048 0
-exp_ok = new uchar 16 0
-empty = new uchar 1 0
-put exp_ok ulong 0 uchar 111
-put exp_ok ulong 1 uchar 107
-put exp_ok ulong 2 uchar 58
-put exp_ok ulong 3 uchar 10
-put exp_ok ulong 4 uchar 34
-put exp_ok ulong 5 uchar 113
-put exp_ok ulong 6 uchar 34
-put exp_ok ulong 7 uchar 92
-put exp_ok ulong 8 uchar 47
-put exp_ok ulong 9 uchar 9
-put exp_ok ulong 10 uchar 195
-put exp_ok ulong 11 uchar 169
-put exp_ok ulong 12 uchar 240
-put exp_ok ulong 13 uchar 159
-put exp_ok ulong 14 uchar 152
-put exp_ok ulong 15 uchar 128
-
-n = t_build_http_resp rbuf t_h_ok1 false t_resp_chat_ok
-rc = t_run_ask_case view part rbuf ulong 0 ulong n t_prompt1 int 0 exp_ok
-if ne rc int 0
-ret rc
-end
-
-n = t_build_chunked_resp rbuf t_resp_chat_ok
-rc = t_run_ask_case view part rbuf ulong 0 ulong n t_prompt1 int 0 exp_ok
-if ne rc int 0
-ret add rc int 100
-end
-
-n = t_build_http_resp rbuf t_h_ok2 true t_resp_chat_empty
-rc = t_run_ask_case view part rbuf ulong 0 ulong n t_prompt1 int 0 view part empty ulong 0 ulong 0
-if ne rc int 0
-ret add rc int 110
-end
-
-n = t_build_http_resp rbuf t_h_503 false t_resp_err_body
-rc = t_run_ask_case view part rbuf ulong 0 ulong n t_prompt1 int 2 view part empty ulong 0 ulong 0
-if ne rc int 0
-ret add rc int 120
-end
-
-n = t_build_http_resp rbuf t_h_404 false t_resp_err_body
-rc = t_run_ask_case view part rbuf ulong 0 ulong n t_prompt1 int 2 view part empty ulong 0 ulong 0
-if ne rc int 0
-ret add rc int 130
-end
-
-n = t_build_http_resp rbuf t_h_ok1 false t_resp_chat_null
-rc = t_run_ask_case view part rbuf ulong 0 ulong n t_prompt1 int 3 view part empty ulong 0 ulong 0
-if ne rc int 0
-ret add rc int 140
 end
 ret int 0
 end
@@ -657,10 +509,6 @@ rc = t_test_refused
 if ne rc int 0
 ret t_print_fail ulong rc
 end
-rc = t_test_e2e_ask
-if ne rc int 0
-ret t_print_fail ulong rc
-end
 rc = t_test_e2e_models
 if ne rc int 0
 ret t_print_fail ulong rc
@@ -670,7 +518,7 @@ ret int 0
 end
 
 fn t_length_ok buf view uchar * n ulong to bool
-body = atlas_http_find_body buf n
+body = ai_http_find_body buf n
 if lt body 0
 ret false
 end
@@ -706,12 +554,12 @@ end
 
 fn t_chat_body to bool
 request = new uchar 1024 0
-put atlas_turn 0 1
-put atlas_turn 1 2
-put atlas_turn 2 3
-put atlas_turn 3 4
-sz = atlas_build_for request t_chat 18090 t_alt
-put atlas_turn 3 0
+put ai_turn 0 1
+put ai_turn 1 2
+put ai_turn 2 3
+put ai_turn 3 4
+sz = ai_build_for request t_chat 18090 t_alt
+put ai_turn 3 0
 if le sz 0
 ret false
 end

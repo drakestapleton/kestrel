@@ -62,7 +62,7 @@ end
 
 fn br_json_note to void
   buf = new uchar 4096 0
-  n = atlas_json_escape buf 0 view part br_value 0 get br_value_n 0
+  n = ai_json_escape buf 0 view part br_value 0 get br_value_n 0
   if lt n 0
     exit 65
   end
@@ -324,8 +324,8 @@ note Serialise competing writers with a local, automatically released lock.
 fn br_lock to int
   addr = new uchar 108 0
   put addr 0 1
-  n = atlas_put_bytes addr 3 br_lockname
-  n = atlas_put_bytes addr ulong n view part br_hash 0 64
+  n = ai_put_bytes addr 3 br_lockname
+  n = ai_put_bytes addr ulong n view part br_hash 0 64
   fd = int socknew boxlock_af_unix boxlock_sock_stream_cloexec 0
   if lt fd 0
     ret -1

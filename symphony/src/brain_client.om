@@ -86,10 +86,10 @@ fn br_wait pid int budget ulong to int
 end
 
 fn br_request input int output int line view uchar * quick bool to int
-  if not atlas_write_all input view part br_hash 0 64 0 64
+  if not ai_write_all input view part br_hash 0 64 0 64
     ret 74
   end
-  if not atlas_write_all input line 0 len line
+  if not ai_write_all input line 0 len line
     ret 74
   end
   if ne fseek input 0 0 0

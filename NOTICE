@@ -20,7 +20,8 @@ because parts of the design and the interfaces follow these projects.
 
 2. Oh My Pi, by Can Bölük and contributors
    https://github.com/can1357/oh-my-pi
-   It continues Pi, by Mario Zechner: https://github.com/badlogic/pi-mono
+   It continues Pi, by Mario Zechner, from https://github.com/badlogic/pi-mono
+   That address now leads to https://github.com/earendil-works/pi
    MIT license, full text with all copyright holders in licenses/oh-my-pi.MIT
 
    Symphony began as a fork of Oh My Pi and was then rewritten in Omega. Its
@@ -34,7 +35,7 @@ Why some names remain
    They identify an interface. They do not claim any connection.
 
 3. Omega
-   https://github.com/drakestapleton/omega-mv
+   https://omegese.com, code at https://omegese.com/git/omega-mv.git
    Copyright (c) 2026 Drake Stapleton, MIT license, same text as LICENSE.
    The folder omega/ holds copies of seven Omega library files. See
    omega/README.md for the exact revision and what differs.
