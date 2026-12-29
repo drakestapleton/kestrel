@@ -1,0 +1,223 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+note Emit measured progress for a count of completed tasks. Repeated
+note addition modulo total keeps the computation exact for 63-bit counters.
+text run_word "run"
+text report_word "report"
+text runner_flag "-c"
+text status_header "]7501;state="
+text status_app ":app="
+text status_pct ":progress="
+text step_banner "Kestrel · step "
+text success_banner "Kestrel · plan complete\n"
+text failure_banner "Kestrel · command failed with exit "
+text step_slash " of "
+text runner_usage "Usage: kestrel run NAME 'command' ...\n       kestrel report NAME working|blocked|idle|done|error|clear [COMPLETED TOTAL]\n"
+
+fn measured completed ulong total ulong to long
+  if or eq total 0 gt completed total
+    ret -1
+  end
+  whole = long 0
+  partial = div total 2
+  delta = sub total completed
+  for i ulong 100
+    if ge partial delta
+      partial = sub partial delta
+      whole = add whole 1
+    else
+      partial = add partial completed
+    end
+  end
+  ret whole
+end
+
+fn runner_name app view uchar * n ulong to bool
+  if or eq n 0 gt n 32
+    ret false
+  end
+  for j ulong n
+    if not name_char get app j
+      ret false
+    end
+  end
+  ret true
+end
+
+fn report_event app view uchar * n ulong state ulong pct long to bool
+  begin_output
+  byte_out 27
+  say status_header
+  if eq state st_clear
+    say clear_word
+  else
+    state_out state
+  end
+  say status_app
+  out_n app n
+  if and under_way state ge pct 0
+    say status_pct
+    number_out ulong pct
+  end
+  plan_meta
+  byte_out 7
+  ret finish_output 1
+end
+
+fn counter_argument index ulong to long
+  buf = new uchar 32 0
+  n = argread index buf 0 len buf
+  if le n 0
+    ret -1
+  end
+  ret parse_uint buf 0 ulong n 9223372036854775807
+end
+
+fn run_report app view uchar * size ulong to int
+  state_text = new uchar 32 0
+  n = argread 3 state_text 0 len state_text
+  if le n 0
+    ret 64
+  end
+  state = status_parse state_text ulong n
+  if eq state 0
+    ret 64
+  end
+  pct = long -1
+  if eq argcnt 6
+    if not under_way state
+      ret 64
+    end
+    completed = counter_argument 4
+    total = counter_argument 5
+    if or lt completed 0 le total 0
+      ret 64
+    end
+    pct = measured ulong completed ulong total
+    if lt pct 0
+      ret 64
+    end
+  else
+    if ne argcnt 4
+      ret 64
+    end
+  end
+  if not report_event app size state pct
+    ret 74
+  end
+  ret 0
+end
+
+fn step_packet index ulong to bool
+  argv = new uchar 65536 0
+  arg = new uchar 65536 0
+  n = argread index arg 0 len arg
+  if lt n 1
+    ret false
+  end
+  pos = packet_text argv 2 shell_path
+  pos = packet_text argv pos runner_flag
+  pos = packet_add argv pos arg ulong n
+  if eq pos 0
+    ret false
+  end
+  save_command argv pos
+  ret true
+end
+
+fn execute_step to int
+  environment = new uchar 4096 0
+  e = prepare_env environment 0
+  if eq e 0
+    ret 125
+  end
+  pid = fork
+  if lt pid 0
+    ret 125
+  end
+  if eq pid 0
+    err = execenv child_args 0 get arg_bytes 0 environment 0 e
+    diagnostic exec_error
+    exit 127
+  end
+  result = child_status pid true
+  while eq result -1 bound 9223372036854775807
+    result = child_status pid true
+  end
+  ret result
+end
+
+fn run_steps app view uchar * n ulong to int
+  total = sub ulong argcnt 3
+  note Validate every command before executing the first. The user's command
+  note arguments are the only strings on this path that become shell input.
+  for i ulong total
+    if not step_packet add i 3
+      ret 64
+    end
+  end
+  for j ulong total
+    if not report_event app n st_work measured j total
+      ret 74
+    end
+    begin_output
+    say step_banner
+    number_out add j 1
+    say step_slash
+    number_out total
+    byte_out 10
+    if not finish_output 1
+      ret 74
+    end
+    if not step_packet add j 3
+      ret 64
+    end
+    code = execute_step
+    if ne code 0
+      ok = report_event app n st_error -1
+      begin_output
+      say failure_banner
+      number_out ulong code
+      byte_out 10
+      ok = finish_output 2
+      ret code
+    end
+  end
+  if not report_event app n st_done -1
+    ret 74
+  end
+  ok = send_bytes 1 success_banner len success_banner
+  ret 0
+end
+
+fn agent_command to int
+  arg = new uchar 32 0
+  if lt argcnt 2
+    ret -1
+  end
+  n = argread 1 arg 0 len arg
+  if le n 0
+    ret -1
+  end
+  if equal_n arg ulong n acp_cmd
+    ret acp_run
+  end
+  steps = equal_n arg ulong n run_word
+  if not or steps equal_n arg ulong n report_word
+    ret -1
+  end
+  if lt argcnt 4
+    ret 64
+  end
+  n = argread 2 arg 0 len arg
+  if le n 0
+    ret 64
+  end
+  if not runner_name arg ulong n
+    ret 64
+  end
+  if steps
+    ret run_steps arg ulong n
+  end
+  ret run_report arg ulong n
+end

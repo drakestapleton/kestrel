@@ -1,0 +1,95 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+text start_osc "7501;state=working:app=terraform:progress=25"
+text pct_max "7501;state=working:progress=100"
+text wrong "7501;state=working:progress=101"
+text no_pct "7501;state=working:app=terraform"
+text blocked "7501;state=blocked:kind=question:app=terraform:progress=75:msg=QWxsb3cgcnVuPw=="
+text job "7501;state=blocked:id=build/test:title=VGVzdHM=:msg=UmV0cnk/"
+text cleared "7501;state=clear:id=build"
+text bad_child "7501;state=error:id=../../malformed//"
+text bad_control "7501;state=error:msg=Gw=="
+text bad_encoding "7501;state=error:msg=@@@@"
+text success_osc "7501;state=done:app=terraform:msg=UmVhZHk="
+text clear_all "7501;state=clear"
+text legacy "9;4;1;95"
+text indirect "9;4;3"
+text paused "9;4;4;84"
+text cleared_old "9;4;0;"
+text retry_text "Retry?"
+text question_text "Allow run?"
+text pass_agents "PASS measured, unknown, blocked, child attention, subtree clear, invalid controls, done, legacy, isolation and prompt reset\n"
+
+fn ck ok bool code int to void
+  if not ok
+    exit code
+  end
+end
+
+fn check_row p ulong expected ulong pct long code int to void
+  r = get record_current p
+  if eq expected 0
+    ck eq r 0 code
+    ret
+  end
+  ck gt r 0 code
+  ck eq get record_state r expected code
+  ck eq get record_pct r pct code
+end
+
+fn detail s view uchar * code int to void
+  r = get record_current 1
+  ck eq record_len r field_msg len s code
+  for i ulong len s
+    ck eq record_byte r field_msg i get s i code
+  end
+end
+
+fn main to int
+  grow_agents 3
+  ck report_legacy 1 legacy len legacy 10
+  check_row 1 st_work 95 11
+  ck report_status 1 start_osc len start_osc 12
+  ck report_legacy 1 legacy len legacy 13
+  check_row 1 st_work 25 14
+  ck report_status 1 no_pct len no_pct 15
+  check_row 1 st_work -1 16
+  ck report_status 1 blocked len blocked 17
+  check_row 1 st_block 75 18
+  detail question_text 19
+  ck report_status 1 job len job 20
+  ck eq get record_subs 1 1 21
+  detail retry_text 22
+  ck eq record_len app_owner get record_current 1 field_app 9 23
+  ck report_status 1 cleared len cleared 24
+  ck eq get record_subs 1 0 25
+  detail question_text 26
+  ck not report_status 1 bad_child len bad_child 27
+  ck not report_status 1 bad_control len bad_control 28
+  ck not report_status 1 bad_encoding len bad_encoding 29
+  check_row 1 st_block 75 30
+  ck report_legacy 2 indirect len indirect 31
+  check_row 2 st_work -1 32
+  ck report_legacy 2 paused len paused 33
+  check_row 2 st_block 84 34
+  ck report_status 1 success_osc len success_osc 35
+  check_row 1 st_done -1 36
+  reset_agents 1 true
+  check_row 1 st_done -1 37
+  ck report_status 1 pct_max len pct_max 38
+  check_row 1 st_work 100 39
+  ck report_status 1 wrong len wrong 40
+  check_row 1 st_work -1 41
+  ck report_status 1 clear_all len clear_all 42
+  ck report_legacy 1 legacy len legacy 43
+  check_row 1 0 -1 44
+  reset_agents 1 true
+  ck report_legacy 1 legacy len legacy 45
+  check_row 1 st_work 95 46
+  ck report_legacy 2 cleared_old len cleared_old 47
+  check_row 2 0 -1 48
+  reset_agents 1 true
+  check_row 1 0 -1 49
+  diagnostic pass_agents
+  ret 0
+end

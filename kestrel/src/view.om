@@ -1,0 +1,496 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+note The host frame is independent of the pane grids. All text, including
+note remote titles, is clipped to cells and rendered as data.
+global frame_pos ulong 1
+global prev_frame ulong 1
+global frame_rows ulong 1
+global frame_cols ulong 1
+global full_redraw ulong 1
+global display_cursor ulong 1
+global cursor_row ulong 1
+global cursor_col ulong 1
+text brand " Kestrel Ω "
+text tab_label " Tab "
+text pane_label "  Pane "
+text source_label "  "
+text hidden_label "  zoom"
+text compact_label "  focused"
+text agent_title " Agents    j / k choose     Enter focus     Esc close"
+text row_help " Ctrl-B   t tab   c shell   v split   n next   g agents   ? keys   q quit"
+text row_short " Ctrl-B   v split   n next   ? keys"
+text pending_help " Ctrl-B   a Symphony   v / s split   c shell   [ / ] tabs   g agents   ? keys"
+text recover_help " Exited    Ctrl-B r restart    Ctrl-B e new shell    Ctrl-B x close"
+text ask_close " Close the selected pane?  y confirm    any other key cancel"
+text ask_quit " Close this workspace and its panes?  y confirm    any other key cancel"
+text help_caption " Kestrel   Keyboard shortcuts"
+text help_one " Ctrl-B then a key. Press Ctrl-B twice to send it to the program."
+text help_two " v   split side by side          s   stack vertically"
+text help_three " n   next pane                   p   previous pane"
+text help_four " t   new tab    a   Symphony    c   shell    [ ] cycle tabs"
+text symphony_label "Symphony"
+text help_five " + - adjust split                z   zoom or restore"
+text help_six " u d scroll half a page          0   live output, D detach viewer"
+text help_seven " g   agent progress              1-9 jump to pane number"
+text help_eight " r   restart exited pane         e   replace exited pane with shell"
+text help_nine " x   close selected pane         q   close workspace"
+text help_ten " Esc   return to terminal        w   retry saving"
+text small_screen " Window too small"
+text exit_code " exit "
+text scroll_word "  ↑ "
+text revived_word "  run "
+text app_sep " / "
+text done_mark "done"
+text task_label "   active children "
+text spare_dash "—"
+text wait_measure "  —"
+text bar_fill "━"
+text bar_empty "─"
+text view_placeholder "shell"
+text term_fault "  PTY error"
+text ttl_gap "   "
+text tab_dot " · "
+
+fn ui_style fg ulong bg ulong strong bool to ulong
+  style = or add ansi_base fg shl add ansi_base bg 25
+  if strong
+    style = or style bold_flag
+  end
+  ret style
+end
+
+fn ui_accent p ulong to ulong
+  s = pane_state p
+  if or eq s st_failed eq s st_error
+    ret 210
+  end
+  if eq s st_done
+    ret 222
+  end
+  if eq s st_block
+    ret 215
+  end
+  if eq s st_work
+    ret 115
+  end
+  if eq p get focus_pane 0
+    ret 117
+  end
+  ret 250
+end
+
+fn begin_frame to void
+  w = get term_cols 0
+  h = get term_rows 0
+  if or ne get frame_cols 0 w ne get frame_rows 0 h
+    discard_block get frame_pos 0
+    discard_block get prev_frame 0
+    put frame_cols 0 w
+    put frame_rows 0 h
+    put frame_pos 0 cell_block mul w h
+    put prev_frame 0 cell_block mul w h
+    put full_redraw 0 1
+  else
+    blank_cells get frame_pos 0 mul w h 0
+  end
+  put display_cursor 0 0
+end
+
+fn frame_xy x ulong y ulong to ulong
+  ret add get frame_pos 0 add x mul y get frame_cols 0
+end
+
+fn fill_row x ulong y ulong w ulong style ulong to void
+  if or ge x get frame_cols 0 ge y get frame_rows 0
+    ret
+  end
+  n = smaller w sub get frame_cols 0 x
+  blank_cells frame_xy x y n style
+end
+
+fn draw_buffer x ulong y ulong w ulong style ulong to ulong
+  if or ge x get frame_cols 0 ge y get frame_rows 0
+    ret x
+  end
+  endpos = smaller add x w get frame_cols 0
+  i = ulong 0
+  while and lt i get out_len 0 lt x endpos bound 9223372036854775807
+    ch = get out_data i
+    count = utf_start ch
+    if or eq count 0 gt add i count get out_len 0
+      break
+    end
+    v = utf_lead ch count
+    for j ulong sub count 1
+      v = or shl v 6 and ulong get out_data add add i 1 j 63
+    end
+    i = add i count
+    if utf_ok v count
+      size = width_of v
+      if gt add x size endpos
+        break
+      end
+      if gt size 0
+        pos = frame_xy x y
+        put glyph pos v
+        put paint pos style
+        if eq size 2
+          put glyph add pos 1 wide_tail
+          put paint add pos 1 style
+        end
+        x = add x size
+      end
+    end
+  end
+  ret x
+end
+
+fn banner y ulong s view uchar * style ulong to void
+  w = get frame_cols 0
+  fill_row 0 y w style
+  begin_output
+  say s
+  x = draw_buffer 0 y w style
+end
+
+fn title_out p ulong to void
+  for i ulong tv p v_title_len
+    byte_out get vt_title add mul p status_bytes i
+  end
+end
+
+fn display_field r ulong f ulong to void
+  for i ulong record_len r f
+    byte_out record_byte r f i
+  end
+end
+
+fn display_app p ulong to void
+  r = get record_current p
+  owner = app_owner r
+  if ne owner 0
+    display_field owner field_app
+  else
+    if eq get pane_exec p program_symphony
+      say symphony_label
+      ret
+    end
+    if eq get pane_exec p program_explicit
+      word = ulong get child_args 2
+      word = add word shl ulong get child_args 3 8
+      pos = ulong 0
+      for i ulong word
+        if eq get child_args add i 4 47
+          pos = add i 1
+        end
+      end
+      for i ulong sub word pos
+        c = get child_args add add pos i 4
+        if between ulong c 32 126
+          byte_out c
+        end
+      end
+    else
+      say view_placeholder
+    end
+  end
+end
+
+fn display_bar p ulong width ulong to void
+  pct = pane_percent p
+  if lt pct 0
+    if under_way pane_state p
+      say wait_measure
+    end
+    ret
+  end
+  byte_out 32
+  if gt width 0
+    filled = div mul width ulong pct 100
+    for i ulong width
+      if lt i filled
+        say bar_fill
+      else
+        say bar_empty
+      end
+    end
+    byte_out 32
+  end
+  number_out ulong pct
+  byte_out 37
+end
+
+fn display_status p ulong width ulong to void
+  s = pane_state p
+  if ne s 0
+    say source_label
+    state_out s
+    display_bar p width
+  end
+  if ge get pane_exit p 0
+    say exit_code
+    number_out ulong get pane_exit p
+  else
+    if ne get pane_failed p 0
+      say term_fault
+    end
+  end
+end
+
+fn draw_header p ulong to void
+  x = get node_x p
+  y = get node_y p
+  w = get node_w p
+  chosen = eq p get focus_pane 0
+  style = ui_style ui_accent p 235 chosen
+  if chosen
+    style = ui_style 233 ui_accent p true
+  end
+  fill_row x y w style
+  begin_output
+  if chosen
+    byte_out 62
+  else
+    byte_out 32
+  end
+  number_out get pane_number p
+  byte_out 32
+  display_app p
+  span = ulong 0
+  if ge w 44
+    span = smaller 18 div w 5
+  end
+  display_status p span
+  if gt tv p v_offset 0
+    say scroll_word
+    number_out tv p v_offset
+  end
+  if gt get pane_round p 1
+    say revived_word
+    number_out get pane_round p
+  end
+  if gt tv p v_title_len 0
+    say tab_dot
+    title_out p
+  end
+  after = draw_buffer x y w style
+end
+
+fn draw_pane p ulong to void
+  x = get node_x p
+  y = add get node_y p 1
+  w = get node_w p
+  h = sub get node_h p 1
+  draw_header p
+  if gt x 0
+    for i ulong add h 1
+      divider = frame_xy sub x 1 add sub y 1 i
+      put glyph divider 9474
+      put paint divider ui_style 240 234 false
+    end
+  end
+  offset = tv p v_offset
+  history = history_line p offset
+  for j ulong h
+    dest = frame_xy x add y j
+    if lt j offset
+      if ne history 0
+        used = get glyph add history 1
+        copy_cells dest add history 2 smaller used w
+        history = get paint history
+      end
+    else
+      copy_cells dest row_start p sub j offset w
+    end
+    tidy_edges dest w
+  end
+  if and eq p get focus_pane 0 and eq offset 0 eq tv p v_hide 0
+    if live_pane p
+      put display_cursor 0 1
+      put cursor_col 0 add x tv p v_x
+      put cursor_row 0 add y tv p v_y
+    end
+  end
+end
+
+fn top_bar to void
+  width = get frame_cols 0
+  style = ui_style 251 234 false
+  fill_row 0 0 width style
+  begin_output
+  say brand
+  x = draw_buffer 0 0 width ui_style 117 234 true
+  for i ulong get last_node 0
+    t = add i 1
+    if eq get node_kind t node_tab
+      begin_output
+      say tab_label
+      number_out get node_tab_id t
+      byte_out 32
+      tone = style
+      if eq t get active_tab 0
+        tone = ui_style 231 238 true
+      end
+      x = draw_buffer x 0 width tone
+    end
+  end
+  begin_output
+  say pane_label
+  number_out get pane_number get focus_pane 0
+  if ne get compact_view 0 0
+    say compact_label
+  else
+    if ne get node_zoom get active_tab 0 0
+      say hidden_label
+    end
+  end
+  x = draw_buffer x 0 width style
+end
+
+fn bottom_bar to void
+  y = sub get frame_rows 0 1
+  style = ui_style 249 234 false
+  if eq get ask_action 0 1
+    banner y ask_close ui_style 233 215 true
+    ret
+  end
+  if eq get ask_action 0 2
+    banner y ask_quit ui_style 233 215 true
+    ret
+  end
+  if eq get key_prefix 0 1
+    banner y pending_help ui_style 117 234 true
+    ret
+  end
+  if ne get layout_failed 0 0
+    banner y layout_warning ui_style 233 215 true
+    ret
+  end
+  if ne get snapshot_failed 0 0
+    banner y snapshot_warn ui_style 233 215 true
+    ret
+  end
+  if not live_pane get focus_pane 0
+    banner y recover_help ui_style 222 234 true
+    ret
+  end
+  if and as_host ge get frame_cols 0 len viewer_help
+    banner y viewer_help style
+    ret
+  end
+  if lt get frame_cols 0 len row_help
+    banner y row_short style
+  else
+    banner y row_help style
+  end
+end
+
+fn draw_help to void
+  hi = ui_style 117 235 true
+  norm = ui_style 252 234 false
+  banner 0 help_caption hi
+  banner 1 help_one norm
+  banner 3 help_two norm
+  banner 4 help_three norm
+  banner 5 help_four norm
+  banner 6 help_five norm
+  banner 7 help_six norm
+  banner 8 help_seven norm
+  banner 9 help_eight norm
+  banner 10 help_nine norm
+  banner sub get frame_rows 0 1 help_ten hi
+end
+
+fn agent_detail p ulong to void
+  r = get record_current p
+  if gt record_len r field_id 0
+    say ttl_gap
+    display_field r field_id
+  end
+  if gt record_len r field_title 0
+    say ttl_gap
+    display_field r field_title
+  end
+  if gt record_len r field_msg 0
+    say ttl_gap
+    display_field r field_msg
+  end
+  if ne get record_subs p 0
+    say task_label
+    number_out get record_subs p
+  end
+end
+
+fn draw_agents to void
+  banner 0 agent_title ui_style 117 234 true
+  h = sub get frame_rows 0 1
+  w = get frame_cols 0
+  per_page = larger 1 div h 2
+  skip_count = ulong 0
+  for i ulong sub get overlay_pick 0 1
+    if eq get node_kind add i 1 node_leaf
+      skip_count = add skip_count 1
+    end
+  end
+  skip_count = mul div skip_count per_page per_page
+  y = ulong 1
+  for i ulong get last_node 0
+    p = add i 1
+    if eq get node_kind p node_leaf
+      if gt skip_count 0
+        skip_count = sub skip_count 1
+      else
+        chosen = eq get overlay_pick 0 p
+        style = ui_style ui_accent p 235 true
+        if chosen
+          style = ui_style 233 ui_accent p true
+        end
+        fill_row 0 y w style
+        begin_output
+        if chosen
+          byte_out 62
+        else
+          byte_out 32
+        end
+        number_out get pane_number p
+        byte_out 32
+        display_app p
+        display_status p smaller 22 div w 4
+        say tab_label
+        number_out get node_tab_id get node_tab_id p
+        x = draw_buffer 0 y w style
+        begin_output
+        agent_detail p
+        x = draw_buffer 0 add y 1 w ui_style 250 234 false
+        y = add y 2
+        if gt y h
+          break
+        end
+      end
+    end
+  end
+end
+
+fn build_frame to void
+  begin_frame
+  if or lt get frame_cols 0 6 lt get frame_rows 0 4
+    banner 0 small_screen ui_style 215 234 true
+    ret
+  end
+  if eq get overview 0 1
+    draw_agents
+    ret
+  end
+  if eq get overview 0 2
+    draw_help
+    ret
+  end
+  top_bar
+  for i ulong get last_node 0
+    p = add i 1
+    if ne get node_visible p 0
+      draw_pane p
+    end
+  end
+  bottom_bar
+end

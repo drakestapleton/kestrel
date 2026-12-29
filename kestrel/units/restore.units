@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Drake Stapleton
+decls kestrel/src/bytes.om
+decls kestrel/src/pty.om
+decls kestrel/tests/oracle.om
+decls kestrel/tests/restore.om
+body kestrel/src/bytes.om
+body kestrel/src/pty.om
+body kestrel/tests/oracle.om
+body kestrel/tests/restore.om

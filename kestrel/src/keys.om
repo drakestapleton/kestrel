@@ -1,0 +1,240 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+note Prefix commands never depend on data from a PTY. Paste markers are
+note recognized across input reads so pasted Ctrl-B bytes stay ordinary input.
+text paste_begin "[200~"
+text paste_end "[201~"
+global pending_key uchar 6
+global pending_n ulong 1
+global pending_since long 1
+global pasting ulong 1
+
+fn scroll_page p ulong up bool to void
+  if ne tv p v_alt 0
+    ret
+  end
+  step = larger 1 div tv p v_height 2
+  if up
+    sv p v_offset smaller tv p v_history add tv p v_offset step
+  else
+    sv p v_offset back_by tv p v_offset step
+  end
+  put dirty 0 1
+end
+
+fn prefix_command c uchar to void
+  p = get focus_pane 0
+  put dirty 0 1
+  if eq c 2
+    if live_pane p
+      queue_byte p c
+    end
+  end
+  if eq c 97
+    ok = add_pane node_tab program_symphony
+  end
+  if or eq c 118 eq c 37
+    ok = add_pane node_side program_shell
+  end
+  if or eq c 115 eq c 34
+    ok = add_pane node_below program_shell
+  end
+  note A new tab follows the workspace default. Never repeat -e.
+  if eq c 116
+    if eq get first_program 0 program_symphony
+      ok = add_pane node_tab program_symphony
+    else
+      ok = add_pane node_tab program_shell
+    end
+  end
+  if eq c 99
+    ok = add_pane node_tab program_shell
+  end
+  if or eq c 110 or eq c 9 eq c 112
+    focus next_node node_leaf p ne c 112 true
+  end
+  if between ulong c 49 57
+    focus find_pane sub ulong c 48
+  end
+  if or eq c 91 eq c 93
+    next_tab eq c 93
+  end
+  if or or eq c 43 eq c 61 eq c 45
+    change_split ne c 45
+  end
+  if eq c 122
+    t = get active_tab 0
+    put node_zoom t sub 1 get node_zoom t
+    layout_tabs
+  end
+  if eq c 103
+    put overview 0 1
+    put overlay_pick 0 p
+  end
+  if eq c 63
+    put overview 0 2
+  end
+  if or eq c 114 eq c 101
+    ok = restart_pane p eq c 101
+  end
+  if eq c 117
+    scroll_page p true
+  end
+  if eq c 100
+    scroll_page p false
+  end
+  if eq c 48
+    sv p v_offset 0
+  end
+  if eq c 120
+    if live_pane p
+      put ask_action 0 1
+    else
+      close_focus
+    end
+  end
+  if and eq c 68 as_host
+    put detach_needed 0 1
+  end
+  if eq c 119
+    put layout_changed 0 1
+    put snapshot_used 0 0
+    changed
+  end
+  if eq c 113
+    put ask_action 0 2
+  end
+end
+
+fn keyboard c uchar to void
+  p = get focus_pane 0
+  if or eq p 0 ne get dying 0 0
+    ret
+  end
+  if ne get pasting 0 0
+    if and eq get pasting 0 1 live_pane p
+      queue_byte p c
+    end
+    ret
+  end
+  if ne get ask_action 0 0
+    action = get ask_action 0
+    put ask_action 0 0
+    if or eq c 121 eq c 89
+      if eq action 2
+        put dying 0 1
+      else
+        close_focus
+      end
+    end
+    put dirty 0 1
+    ret
+  end
+  if ne get overview 0 0
+    put dirty 0 1
+    if eq get overview 0 1
+      if or eq c 106 eq c 107
+        put overlay_pick 0 next_node node_leaf get overlay_pick 0 eq c 106 false
+        ret
+      end
+      if or eq c 13 eq c 10
+        focus get overlay_pick 0
+      end
+    end
+    put overview 0 0
+    ret
+  end
+  if ne get key_prefix 0 0
+    put key_prefix 0 0
+    prefix_command c
+    ret
+  end
+  if eq c 2
+    put key_prefix 0 1
+    put dirty 0 1
+    ret
+  end
+  if ge get pane_fd p 0
+    if ne tv p v_offset 0
+      sv p v_offset 0
+      put dirty 0 1
+    end
+    queue_byte p c
+  end
+end
+
+fn send_pending to void
+  count = get pending_n 0
+  put pending_n 0 0
+  for i ulong count
+    keyboard get pending_key i
+  end
+end
+
+fn paste_marker start bool to void
+  p = get focus_pane 0
+  if start
+    if or ne get ask_action 0 0 or ne get key_prefix 0 0 ne get overview 0 0
+      put pasting 0 2
+      ret
+    end
+    put pasting 0 1
+  end
+  if and eq get pasting 0 1 and ge get pane_fd p 0 ne tv p v_paste 0
+    queue_byte p 27
+    if start
+      queue_string p paste_begin
+    else
+      queue_string p paste_end
+    end
+  end
+  if not start
+    put pasting 0 0
+  end
+end
+
+fn input_byte c uchar to void
+  n = get pending_n 0
+  if eq n 0
+    if ne c 27
+      keyboard c
+      ret
+    end
+    put pending_since 0 monons
+  end
+  put pending_key n c
+  put pending_n 0 add n 1
+  if gt n 0
+    opening = eq get pasting 0 0
+    want = get paste_begin sub n 1
+    if not opening
+      want = get paste_end sub n 1
+    end
+    if ne c want
+      send_pending
+      ret
+    end
+    if eq n 5
+      put pending_n 0 0
+      paste_marker opening
+    end
+  end
+end
+
+fn get_keys to bool
+  b = new uchar 4096 0
+  n = read input_tty b 0 len b
+  if or eq n -4 eq n -11
+    ret true
+  end
+  if le n 0
+    ret false
+  end
+  for i ulong ulong n
+    input_byte get b i
+    if or ne get dying 0 0 ne get detach_needed 0 0
+      break
+    end
+  end
+  ret true
+end

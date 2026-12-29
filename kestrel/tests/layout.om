@@ -1,0 +1,90 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+note Each document is evaluated in a fresh process. Failures cannot leak
+note partially decoded state. No child shell should run during validation.
+text good_nested "[\"workspace\",1,7]\n[\"tab\",4,7,1]\n[\"below\",68]\n[\"shell\",3,\"/a\\\"b\"]\n[\"across\",30]\n[\"shell\",7,\"/c d\"]\n[\"shell\",9,\"/tab\"]\n[\"tab\",5,10,0]\n[\"shell\",10,\"/\"]\n[\"end\",2,4]\n"
+text bad_blank ""
+text bad_tail "[\"workspace\",1,1]\n[\"tab\",1,1,0]\n[\"shell\",1,\"/\"]\n"
+text bad_extra "[\"workspace\",1,1]\n[\"tab\",1,1,0]\n[\"shell\",1,\"/\"]\n[\"end\",1,1]\n[]\n"
+text bad_count "[\"workspace\",1,1]\n[\"tab\",1,1,0]\n[\"shell\",1,\"/\"]\n[\"end\",2,1]\n"
+text bad_cut "[\"workspace\",1,1]\n[\"tab\",1,1,0]\n[\"shell\",1,\"/\"]\n[\"end\",1,1]"
+text bad_relative "[\"workspace\",1,1]\n[\"tab\",1,1,0]\n[\"shell\",1,\"../x\"]\n[\"end\",1,1]\n"
+text bad_null "[\"workspace\",1,1]\n[\"tab\",1,1,0]\n[\"shell\",1,\"/a\\u0000b\"]\n[\"end\",1,1]\n"
+text bad_ratio "[\"workspace\",1,1]\n[\"tab\",1,1,0]\n[\"across\",0]\n[\"shell\",1,\"/\"]\n[\"shell\",2,\"/\"]\n[\"end\",1,2]\n"
+text bad_arity "[\"workspace\",1,1]\n[\"tab\",1,1,0]\n[\"below\",35]\n[\"shell\",1,\"/\"]\n[\"end\",1,1]\n"
+text bad_focus "[\"workspace\",1,1]\n[\"tab\",1,2,0]\n[\"shell\",1,\"/\"]\n[\"tab\",2,2,0]\n[\"shell\",2,\"/\"]\n[\"end\",2,2]\n"
+text bad_tab "[\"workspace\",1,1]\n[\"tab\",1,1,0]\n[\"shell\",1,\"/\"]\n[\"tab\",1,2,0]\n[\"shell\",2,\"/\"]\n[\"end\",2,2]\n"
+text bad_leaf "[\"workspace\",1,1]\n[\"tab\",1,1,0]\n[\"across\",50]\n[\"shell\",1,\"/\"]\n[\"shell\",1,\"/\"]\n[\"end\",1,2]\n"
+text bad_exec "[\"workspace\",1,1]\n[\"tab\",1,1,0]\n[\"shell\",1,\"/\",\"uname\"]\n[\"end\",1,1]\n"
+text bad_version "[\"workspace\",0,1]\n[\"tab\",1,1,0]\n[\"shell\",1,\"/\"]\n[\"end\",1,1]\n"
+text layout_pass "PASS nested layout and malformed, incomplete, duplicate, invalid path and command controls\n"
+
+fn check_layout doc view uchar * should_load bool code int to void
+  pair = new uchar 8 0
+  if ne pipefds pair 0 8 0 0
+    exit 60
+  end
+  rd = int word_at pair 0 4
+  wr = int word_at pair 4 4
+  pid = fork
+  if lt pid 0
+    exit 61
+  end
+  if eq pid 0
+    r = fclose wr
+    ok = read_layout rd
+    if ne ok should_load
+      exit 1
+    end
+    if ok
+      if or ne get tab_count 0 2 ne get pane_count 0 4
+        exit 2
+      end
+      if ne get pane_number get focus_pane 0 7
+        exit 3
+      end
+      if ne get node_zoom get active_tab 0 1
+        exit 4
+      end
+    end
+    for j ulong get last_node 0
+      p = add j 1
+      if eq get node_kind p node_leaf
+        if live_pane p
+          exit 5
+        end
+      end
+    end
+    exit 0
+  end
+  r = fclose rd
+  ok = send_bytes wr doc len doc
+  r = fclose wr
+  if not ok
+    exit 62
+  end
+  rc = child_status pid true
+  if ne rc 0
+    exit code
+  end
+end
+
+fn main to int
+  check_layout good_nested true 10
+  check_layout bad_blank false 11
+  check_layout bad_tail false 12
+  check_layout bad_extra false 13
+  check_layout bad_count false 14
+  check_layout bad_cut false 15
+  check_layout bad_relative false 16
+  check_layout bad_null false 17
+  check_layout bad_ratio false 18
+  check_layout bad_arity false 19
+  check_layout bad_focus false 20
+  check_layout bad_tab false 21
+  check_layout bad_leaf false 22
+  check_layout bad_exec false 23
+  check_layout bad_version false 24
+  diagnostic layout_pass
+  ret 0
+end

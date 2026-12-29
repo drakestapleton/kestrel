@@ -1,0 +1,93 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+note Use the same parser and counter as the speaker. No external model.
+text demo_id "demo"
+text write_label "Write"
+text plans_ok "PASS measured ratios, session isolation, permission and tool activity, replaced and removed plans, malformed input\n"
+text foreign_plan "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"another\",\"update\":{\"sessionUpdate\":\"plan\",\"entries\":[{\"status\":\"completed\"}]}}}"
+text three_items "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"demo\",\"update\":{\"sessionUpdate\":\"plan\",\"entries\":[{\"content\":\"Read\",\"priority\":\"high\",\"status\":\"completed\"},{\"content\":\"Build\",\"priority\":\"medium\",\"status\":\"in_progress\"},{\"content\":\"Check\",\"priority\":\"high\",\"status\":\"pending\"}]}}}"
+text authorization "{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"demo\",\"options\":[]}}"
+text two_items "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"d\\u0065mo\",\"update\":{\"sessionUpdate\":\"plan_update\",\"plan\":{\"planId\":\"p1\",\"type\":\"items\",\"entries\":[{\"status\":\"completed\",\"content\":\"Read\"},{\"status\":\"in_progress\",\"content\":\"Write\"}]}}}}"
+text no_items "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"demo\",\"update\":{\"sessionUpdate\":\"plan\",\"entries\":[]}}}"
+text another_removed "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"demo\",\"update\":{\"sessionUpdate\":\"plan_removed\",\"planId\":\"p2\"}}}"
+text one_removed "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"demo\",\"update\":{\"sessionUpdate\":\"plan_removed\",\"planId\":\"p1\"}}}"
+text file_update "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"demo\",\"update\":{\"sessionUpdate\":\"plan_update\",\"plan\":{\"type\":\"file\",\"planId\":\"p1\",\"uri\":\"file:///never-open\"}}}}"
+text plan_md "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"demo\",\"update\":{\"sessionUpdate\":\"plan_update\",\"plan\":{\"type\":\"markdown\",\"planId\":\"p1\",\"uri\":\"file:///never-open\"}}}}"
+text tool_start "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"demo\",\"update\":{\"sessionUpdate\":\"tool_call\"}}}"
+text bad_identifier "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"demo\",\"update\":{\"sessionUpdate\":\"plan_removed\",\"planId\":\"\"}}}"
+text bad_status "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"demo\",\"update\":{\"sessionUpdate\":\"plan\",\"entries\":[{\"content\":\"Read\",\"priority\":\"high\",\"status\":\"maybe\"},{\"content\":\"Build\",\"priority\":\"medium\",\"status\":\"in_progress\"},{\"content\":\"Check\",\"priority\":\"high\",\"status\":\"pending\"}]}}}"
+text twice_id "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"d\\u0065mo\",\"update\":{\"sessionUpdate\":\"plan_update\",\"plan\":{\"planId\":\"other\",\"planId\":\"p1\",\"type\":\"items\",\"entries\":[{\"status\":\"completed\",\"content\":\"Read\"},{\"status\":\"in_progress\",\"content\":\"Write\"}]}}}}"
+
+fn test_event msg view uchar * expected long bad bool code int to void
+  buf = new uchar acp_line 0
+  tape = new uint acp_tape 0
+  n = copy_at buf 0 msg len msg
+  if ne js_init tape acp_line jsdcap 0
+    exit 70
+  end
+  if lt js_parse buf tape n 0
+    exit 71
+  end
+  value = plan_event buf tape
+  if ne bad ne get acp_bad 0 0
+    exit code
+  end
+  if ne value expected
+    exit code
+  end
+  if ge value -1
+    put acp_last 0 value
+  end
+end
+
+fn main to int
+  if or ne measured 0 0 -1 ne measured 7 6 -1
+    ret 10
+  end
+  if or ne measured 0 13 0 ne measured 1 8 13
+    ret 11
+  end
+  if or ne measured 2 3 67 ne measured 1 3 33
+    ret 12
+  end
+  if ne measured 9223372036854775807 9223372036854775807 100
+    ret 13
+  end
+  if ne measured 4611686018427387904 9223372036854775807 50
+    ret 14
+  end
+  for i ulong len demo_id
+    put acp_wanted i get demo_id i
+  end
+  put acp_wanted_n 0 len demo_id
+  put acp_last 0 -1
+  test_event foreign_plan -3 false 15
+  test_event three_items 33 false 16
+  test_event authorization 33 false 17
+  if ne get acp_blocked 0 1
+    ret 18
+  end
+  test_event tool_start 33 false 19
+  if ne get acp_blocked 0 0
+    ret 20
+  end
+  test_event no_items -1 false 21
+  test_event two_items 50 false 22
+  if not equal_n acp_step get acp_step_n 0 write_label
+    ret 23
+  end
+  test_event another_removed -3 false 24
+  test_event one_removed -1 false 25
+  if ne get acp_step_n 0 0
+    ret 26
+  end
+  test_event two_items 50 false 27
+  test_event file_update -1 false 28
+  test_event two_items 50 false 29
+  test_event plan_md -1 false 30
+  test_event bad_identifier -2 false 31
+  test_event bad_status -2 false 32
+  test_event twice_id -2 true 33
+  diagnostic plans_ok
+  ret 0
+end

@@ -1,0 +1,52 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+text shell_probe "test -t 0 && test -t 1 && test -t 2 && test \"$SYM_BACKEND_PORT\" = 18099 && test -z \"${UNRELATED_TOKEN+set}\" && echo PANE-$KESTREL_PANE; tty; stty size; echo $TERM; test \"$SYM_BACKEND_PORT\" = 18099 && test -z \"${UNRELATED_TOKEN+set}\" && exit 23; exit 24\n"
+text ok_pty "PASS kernel PTY round trip and pane settings\n"
+
+fn main to int
+  got = new uchar 4096 0
+  shell_command
+  fd = open_master 24 80
+  if lt fd 0
+    ret 11
+  end
+  if not term_save fd
+    ret 12
+  end
+  if not term_raw fd
+    ret 13
+  end
+  if not term_restore fd
+    ret 14
+  end
+  if not set_size fd 31 96
+    ret 15
+  end
+  sz = new uchar 8 0
+  if not terminal_size fd sz
+    ret 16
+  end
+  if or ne word_at sz 0 2 31 ne word_at sz 2 2 96
+    ret 17
+  end
+  pid = launch_child fd 7 program_shell
+  if le pid 0
+    ret 18
+  end
+  if not send_bytes fd shell_probe len shell_probe
+    ret 19
+  end
+  while gt waitio fd 1 3000000000 0 bound 9223372036854775807
+    r = read fd got 0 len got
+    if le r 0
+      break
+    end
+    ok = send_bytes 1 got ulong r
+  end
+  closed = fclose fd
+  if ne child_status pid true 23
+    ret 20
+  end
+  diagnostic ok_pty
+  ret 0
+end

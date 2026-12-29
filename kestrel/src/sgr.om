@@ -1,0 +1,183 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+note SGR colors stay indexed or true-color until the host frame is written.
+global csi_num ulong *
+global csi_n ulong 1
+global csi_private ulong 1
+global csi_sep ulong 1
+
+fn parameter i ulong default_value ulong to ulong
+  if ge i get csi_n 0
+    ret default_value
+  end
+  value = get csi_num i
+  if eq value 0
+    ret default_value
+  end
+  ret value
+end
+
+fn csi_parameters b view uchar * n ulong to bool
+  if ge n len csi_num
+    r = enlarge csi_num capacity len csi_num add n 1
+    check_room r
+  end
+  put csi_private 0 0
+  put csi_sep 0 0
+  ix = ulong 0
+  v = ulong 0
+  for i ulong n
+    c = get b i
+    if is_digit c
+      note Larger distances have the same clipped result as the whole screen.
+      v = smaller 4294967295 add mul v 10 sub ulong c 48
+    else
+      if or eq c 59 eq c 58
+        if eq c 58
+          put csi_sep 0 1
+        end
+        put csi_num ix v
+        ix = add ix 1
+        v = ulong 0
+      else
+        if and eq i 0 between ulong c 60 63
+          put csi_private 0 ulong c
+        else
+          ret false
+        end
+      end
+    end
+  end
+  put csi_num ix v
+  put csi_n 0 add ix 1
+  ret true
+end
+
+fn without flags ulong mask ulong to ulong
+  ret and flags xor mask 0xffffffffffffffff
+end
+
+fn put_color style ulong color ulong bg bool to ulong
+  if bg
+    ret or without style shl color_mask 25 shl color 25
+  end
+  ret or without style color_mask color
+end
+
+fn set_flag style ulong n ulong to ulong
+  if eq n 0
+    ret 0
+  end
+  if eq n 1
+    ret or style bold_flag
+  end
+  if eq n 2
+    ret or style dim_flag
+  end
+  if eq n 3
+    ret or style italic_flag
+  end
+  if eq n 4
+    ret or style underline_flag
+  end
+  if eq n 7
+    ret or style inverse_flag
+  end
+  if eq n 8
+    ret or style hide_flag
+  end
+  if eq n 9
+    ret or style strike_flag
+  end
+  if eq n 22
+    ret without style or bold_flag dim_flag
+  end
+  if eq n 23
+    ret without style italic_flag
+  end
+  if eq n 24
+    ret without style underline_flag
+  end
+  if eq n 27
+    ret without style inverse_flag
+  end
+  if eq n 28
+    ret without style hide_flag
+  end
+  if eq n 29
+    ret without style strike_flag
+  end
+  ret style
+end
+
+fn basic_color style ulong n ulong to ulong
+  if between n 30 37
+    ret put_color style add ansi_base sub n 30 false
+  end
+  if between n 40 47
+    ret put_color style add ansi_base sub n 40 true
+  end
+  if between n 90 97
+    ret put_color style add ansi_base sub n 82 false
+  end
+  if between n 100 107
+    ret put_color style add ansi_base sub n 92 true
+  end
+  if eq n 39
+    ret put_color style 0 false
+  end
+  if eq n 49
+    ret put_color style 0 true
+  end
+  ret style
+end
+
+fn sgr p ulong to void
+  i = ulong 0
+  count = get csi_n 0
+  style = tv p v_style
+  while lt i count bound 9223372036854775807
+    n = get csi_num i
+    i = add i 1
+    if or or eq n 38 eq n 48 eq n 58
+      if ge i count
+        break
+      end
+      mode = get csi_num i
+      i = add i 1
+      color = ulong 0
+      if and eq mode 5 lt i count
+        c = get csi_num i
+        if le c 255
+          color = add ansi_base c
+        end
+        i = add i 1
+      end
+      if eq mode 2
+        if and ne get csi_sep 0 0 ge sub count i 4
+          i = add i 1
+        end
+        if lt sub count i 3
+          break
+        end
+        red = get csi_num i
+        green = get csi_num add i 1
+        blue = get csi_num add i 2
+        if le or or red green blue 255
+          color = add 1 or or shl red 16 shl green 8 blue
+        end
+        i = add i 3
+      end
+      if and ne n 58 ne color 0
+        style = put_color style color eq n 48
+      end
+    else
+      if lt n 30
+        style = set_flag style n
+      else
+        style = basic_color style n
+      end
+    end
+  end
+  sv p v_style style
+end

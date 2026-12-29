@@ -1,0 +1,114 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+note Only inspect an unreaped child of this workspace. A split inherits
+note the session leader's cwd, without injecting commands into either PTY.
+text proc_child "/proc/"
+text proc_cwd "/cwd"
+
+fn save_directory p ulong path view uchar * n ulong to void
+  base = mul p cwd_bytes
+  different = ne n get pane_dir_n p
+  for i ulong n
+    offset = add base i
+    if ne get pane_dir offset get path i
+      different = true
+    end
+    put pane_dir offset get path i
+  end
+  put pane_dir_n p n
+  if different
+    put layout_changed 0 1
+  end
+end
+
+fn use_directory p ulong to void
+  n = get pane_dir_n p
+  base = mul p cwd_bytes
+  for i ulong n
+    put child_dir i get pane_dir add base i
+  end
+  put child_dir_n 0 n
+end
+
+fn directory_here p ulong to void
+  path = new uchar cwd_bytes 0
+  n = cwd path 0 len path
+  if gt n 1
+    save_directory p path sub ulong n 1
+  else
+    save_directory p path 0
+  end
+end
+
+fn close_notice p ulong to void
+  fd = get pane_ready p
+  if ge fd 0
+    r = fclose fd
+    put pane_ready p -1
+  end
+end
+
+fn ready_notice p ulong to bool
+  note Only start tracking chdir after the child enters the saved path.
+  note An error printed by the child must never replace the missing path.
+  fd = get pane_ready p
+  if eq fd -2
+    ret true
+  end
+  if lt fd 0
+    ret false
+  end
+  flag = new uchar 1 0
+  n = read fd flag 0 1
+  if or eq n -11 eq n -4
+    ret false
+  end
+  close_notice p
+  if eq n 1
+    put pane_ready p -2
+    ret true
+  end
+  ret false
+end
+
+fn start_notice p ulong to bool
+  fds = new uchar 8 0
+  put ready_writer 0 0
+  if ne pipefds fds 0 8 0x80800 0
+    ret false
+  end
+  put pane_ready p int word_at fds 0 4
+  put ready_writer 0 int word_at fds 4 4
+  ret true
+end
+
+fn observe_directory p ulong to void
+  pid = get pane_pid p
+  if le pid 0
+    ret
+  end
+  if not ready_notice p
+    ret
+  end
+  name = new uchar 48 0
+  end_at = copy_at name 0 proc_child len proc_child
+  end_at = decimal_at name end_at ulong pid
+  end_at = copy_at name end_at proc_cwd len proc_cwd
+  path = new uchar cwd_bytes 0
+  n = readlnk name 0 end_at path 0 len path
+  if or le n 0 ge n long len path
+    ret
+  end
+  if eq get path 0 47
+    save_directory p path ulong n
+  end
+end
+
+fn inherit_directory p ulong parent ulong to void
+  if and ne parent 0 ne get pane_dir_n parent 0
+    use_directory parent
+    save_directory p child_dir get child_dir_n 0
+  else
+    directory_here p
+  end
+end

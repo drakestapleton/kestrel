@@ -1,0 +1,36 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+note The projection must trap before a wrong-length or out-of-range kernel write.
+global tbuf uchar 40
+fn main to int
+  a = new uchar 1 0
+  if ne argcnt 2
+    ret 2
+  end
+  if ne argread 1 a 0 1 1
+    ret 2
+  end
+  code = get a 0
+  if eq code 97
+    ret int devctl int -1 uint 21505 tbuf 0 35
+  end
+  if eq code 98
+    ret int devctl int -1 uint 21506 tbuf 0 37
+  end
+  if eq code 99
+    ret int devctl int -1 uint 21523 tbuf 0 7
+  end
+  if eq code 100
+    ret int devctl int -1 uint 21524 tbuf 0 9
+  end
+  if eq code 101
+    ret int devctl int -1 uint 2147767344 tbuf 0 3
+  end
+  if eq code 102
+    ret int devctl int -1 uint 1074025521 tbuf 0 5
+  end
+  if eq code 103
+    ret int devctl int -1 uint 21505 tbuf 5 36
+  end
+  ret 3
+end

@@ -1,0 +1,159 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+note Nonblocking master with a growable FIFO. A stopped reader in one
+note terminal must never stall a sibling or lose a partial keyboard write.
+const queue_chunk ulong 4096
+global tx_data uchar *
+global tx_link ulong *
+global tx_next ulong 1
+global tx_spare ulong 1
+global tx_head ulong *
+global tx_tail ulong *
+global tx_write ulong *
+global tx_read ulong *
+global pane_fd int *
+global pane_pid long *
+global pane_exit int *
+global pane_number ulong *
+global pane_round ulong *
+global pane_failed ulong *
+global pane_exec ulong *
+note Linux chdir accepts 4095 bytes plus the trailing zero.
+const cwd_bytes ulong 4096
+global pane_dir uchar *
+global pane_dir_n ulong *
+global pane_ready int *
+
+fn ensure_channel p ulong to void
+  ensure_term p
+  if ge p len pane_fd
+    count = capacity len pane_fd add p 1
+    r = enlarge pane_fd count
+    check_room r
+    r = enlarge pane_pid count
+    check_room r
+    r = enlarge pane_exit count
+    check_room r
+    r = enlarge pane_number count
+    check_room r
+    r = enlarge pane_round count
+    check_room r
+    r = enlarge pane_failed count
+    check_room r
+    r = enlarge pane_exec count
+    check_room r
+    r = enlarge pane_ready count
+    check_room r
+    r = enlarge pane_dir_n count
+    check_room r
+    r = enlarge pane_dir mul count cwd_bytes
+    check_room r
+    r = enlarge tx_head count
+    check_room r
+    r = enlarge tx_tail count
+    check_room r
+    r = enlarge tx_write count
+    check_room r
+    r = enlarge tx_read count
+    check_room r
+  end
+end
+
+fn allocate_chunk to ulong
+  id = get tx_spare 0
+  if ne id 0
+    put tx_spare 0 get tx_link id
+    put tx_link id 0
+    ret id
+  end
+  id = add get tx_next 0 1
+  if ge id len tx_link
+    n = capacity len tx_link add id 1
+    r = enlarge tx_link n
+    check_room r
+    r = enlarge tx_data mul n queue_chunk
+    check_room r
+  end
+  put tx_next 0 id
+  ret id
+end
+
+fn drop_chunk p ulong to void
+  id = get tx_head p
+  if eq id 0
+    ret
+  end
+  put tx_head p get tx_link id
+  put tx_link id get tx_spare 0
+  put tx_spare 0 id
+  put tx_read p 0
+  if eq get tx_head p 0
+    put tx_tail p 0
+    put tx_write p 0
+  end
+end
+
+fn discard_input p ulong to void
+  while ne get tx_head p 0 bound 9223372036854775807
+    drop_chunk p
+  end
+end
+
+fn queue_byte p ulong c uchar to void
+  id = get tx_tail p
+  if or eq id 0 eq get tx_write p queue_chunk
+    next_id = allocate_chunk
+    if eq id 0
+      put tx_head p next_id
+    else
+      put tx_link id next_id
+    end
+    put tx_tail p next_id
+    put tx_write p 0
+    id = next_id
+  end
+  put tx_data add mul id queue_chunk get tx_write p c
+  put tx_write p add get tx_write p 1
+end
+
+fn queue_part p ulong s view uchar * a ulong n ulong to void
+  for i ulong n
+    queue_byte p get s add a i
+  end
+end
+
+fn queue_number p ulong v ulong to void
+  b = new uchar 20 0
+  n = decimal_at b 0 v
+  queue_part p b 0 n
+end
+
+fn queue_string p ulong s view uchar * to void
+  queue_part p s 0 len s
+end
+
+fn flush_input p ulong to bool
+  id = get tx_head p
+  if eq id 0
+    ret true
+  end
+  start = get tx_read p
+  stop = queue_chunk
+  if eq id get tx_tail p
+    stop = get tx_write p
+  end
+  n = write get pane_fd p tx_data add mul id queue_chunk start sub stop start
+  if or eq n -4 eq n -11
+    ret true
+  end
+  if le n 0
+    ret false
+  end
+  pos = add start ulong n
+  if eq pos stop
+    drop_chunk p
+  else
+    put tx_read p pos
+  end
+  ret true
+end

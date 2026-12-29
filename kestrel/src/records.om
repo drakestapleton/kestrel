@@ -1,0 +1,329 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+note Per-pane records follow Kestrel lib/term/src/status.rs. The protocol
+note bounds a report at 4096 bytes and retains the latest 64 records per pane.
+note Slots are reused across reports, panes and shell restarts.
+const status_bytes ulong 4096
+const status_limit ulong 64
+const st_idle ulong 1
+const st_done ulong 2
+const st_work ulong 3
+const st_error ulong 4
+const st_block ulong 5
+const st_clear ulong 6
+const st_closed ulong 7
+const st_failed ulong 8
+const src_osc ulong 1
+const src_legacy ulong 2
+note Each field below has a little-endian u16 length, then UTF-8 bytes.
+const field_id ulong 0
+const field_app ulong 130
+const field_model ulong 164
+const field_kind ulong 262
+const field_title ulong 280
+const field_msg ulong 474
+const field_tokens ulong 2524
+global record_data uchar *
+global record_pane ulong *
+global record_state ulong *
+global record_pct long *
+global record_time ulong *
+global record_seq ulong 1
+global record_last ulong 1
+global record_source ulong *
+global record_current ulong *
+global record_subs ulong *
+global record_seen ulong *
+global record_ignored ulong *
+text idle_word "idle"
+text active_word "working"
+text paused_word "blocked"
+text done_word "done"
+text error_word "error"
+text clear_word "clear"
+text none_word "shell"
+text failed_word "failed"
+text closed_word "exited"
+text pct_set "set"
+text pct_paused "paused"
+text pct_unknown "indeterminate"
+text percent_unknown "—"
+text osc_wire "7501;"
+text old_wire "9;4;"
+text osc_name "osc7501"
+text legacy_name "osc9;4"
+text msg_key "msg"
+text state_key "state"
+text pct_key "progress"
+text id_key "id"
+text app_key "app"
+text model_key "model"
+text tokens_key "tokens"
+text kind_key "kind"
+text title_key "title"
+text permission_kind "permission"
+text question_kind "question"
+text auth_kind "auth"
+
+fn grow_agents count ulong to void
+  if gt count len record_seen
+    n = capacity len record_seen count
+    r = enlarge record_seen n
+    check_room r
+    r = enlarge record_current n
+    check_room r
+    r = enlarge record_subs n
+    check_room r
+    r = enlarge record_ignored n
+    check_room r
+  end
+end
+
+fn fresh_record to ulong
+  slot = add get record_last 0 1
+  if ge slot len record_pane
+    n = capacity len record_pane add slot 1
+    r = enlarge record_pane n
+    check_room r
+    r = enlarge record_state n
+    check_room r
+    r = enlarge record_time n
+    check_room r
+    r = enlarge record_source n
+    check_room r
+    r = enlarge record_pct n
+    check_room r
+    r = enlarge record_data mul n status_bytes
+    check_room r
+  end
+  put record_last 0 slot
+  ret slot
+end
+
+fn record_len r ulong f ulong to ulong
+  if eq r 0
+    ret 0
+  end
+  pos = add mul r status_bytes f
+  ret add ulong get record_data pos shl ulong get record_data add pos 1 8
+end
+
+fn record_byte r ulong f ulong i ulong to uchar
+  ret get record_data add add mul r status_bytes f add i 2
+end
+
+fn field_out r ulong f ulong to void
+  byte_out 34
+  for i ulong record_len r f
+    json_byte record_byte r f i
+  end
+  byte_out 34
+end
+
+fn state_out state ulong to void
+  if eq state st_idle
+    say idle_word
+    ret
+  end
+  if eq state st_done
+    say done_word
+    ret
+  end
+  if eq state st_work
+    say active_word
+    ret
+  end
+  if eq state st_block
+    say paused_word
+    ret
+  end
+  if eq state st_error
+    say error_word
+    ret
+  end
+  if eq state st_closed
+    say closed_word
+    ret
+  end
+  if eq state st_failed
+    say failed_word
+    ret
+  end
+  say none_word
+end
+
+fn newer_record a ulong b ulong to bool
+  if eq b 0
+    ret true
+  end
+  if eq get record_state a get record_state b
+    ret gt get record_time a get record_time b
+  end
+  ret gt get record_state a get record_state b
+end
+
+fn under_way state ulong to bool
+  ret or eq state st_work eq state st_block
+end
+
+fn select_current pane ulong to void
+  best = ulong 0
+  subs = ulong 0
+  for i ulong get record_last 0
+    r = add i 1
+    if eq get record_pane r pane
+      if newer_record r best
+        best = r
+      end
+      if and ne record_len r field_id 0 under_way get record_state r
+        subs = add subs 1
+      end
+    end
+  end
+  put record_current pane best
+  put record_subs pane subs
+end
+
+fn reset_agents pane ulong retain bool to void
+  for i ulong get record_last 0
+    r = add i 1
+    if eq get record_pane r pane
+      s = get record_state r
+      if not and retain or eq s st_done eq s st_error
+        put record_pane r 0
+      end
+    end
+  end
+  put record_seen pane 0
+  if not retain
+    put record_ignored pane 0
+  end
+  select_current pane
+end
+
+fn record_within r ulong id view uchar * subtree bool to bool
+  count = record_len r field_id
+  n = word_at id field_id 2
+  if lt count n
+    ret false
+  end
+  if and subtree eq n 0
+    ret true
+  end
+  if gt count n
+    if or not subtree ne record_byte r field_id n 47
+      ret false
+    end
+  end
+  for i ulong n
+    if ne record_byte r field_id i get id add 2 i
+      ret false
+    end
+  end
+  ret true
+end
+
+fn record_slot p ulong fields view uchar * state ulong source ulong to ulong
+  vacant = ulong 0
+  hit = ulong 0
+  oldest = ulong 0
+  count = ulong 0
+  for i ulong get record_last 0
+    r = add i 1
+    if eq get record_pane r p
+      if and eq source src_osc eq get record_source r src_legacy
+        put record_pane r 0
+      else
+        if record_within r fields eq state st_clear
+          if eq state st_clear
+            put record_pane r 0
+          else
+            hit = r
+          end
+        end
+      end
+    end
+    if eq get record_pane r p
+      count = add count 1
+      if eq oldest 0
+        oldest = r
+      else
+        if lt get record_time r get record_time oldest
+          oldest = r
+        end
+      end
+    end
+    if eq get record_pane r 0
+      vacant = r
+    end
+  end
+  if eq state st_clear
+    ret 0
+  end
+  if ne hit 0
+    ret hit
+  end
+  if ge count status_limit
+    ret oldest
+  end
+  if ne vacant 0
+    ret vacant
+  end
+  ret fresh_record
+end
+
+fn apply_record p ulong fields view uchar * state ulong percent long source ulong to void
+  if eq source src_osc
+    put record_seen p 1
+  else
+    if ne get record_seen p 0
+      ret
+    end
+  end
+  r = record_slot p fields state source
+  if ne r 0
+    pos = mul r status_bytes
+    for i ulong len fields
+      put record_data add pos i get fields i
+    end
+    put record_pane r p
+    put record_state r state
+    put record_pct r percent
+    put record_source r source
+    put record_seq 0 add get record_seq 0 1
+    put record_time r get record_seq 0
+  end
+  select_current p
+end
+
+fn app_owner r ulong to ulong
+  if eq r 0
+    ret 0
+  end
+  if gt record_len r field_app 0
+    ret r
+  end
+  owner = ulong 0
+  best = ulong 0
+  path_len = record_len r field_id
+  for i ulong get record_last 0
+    q = add i 1
+    if eq get record_pane q get record_pane r
+      n = record_len q field_id
+      if and gt record_len q field_app 0 and ge n best lt n path_len
+        fits = or eq n 0 eq record_byte r field_id n 47
+        for j ulong n
+          if ne record_byte r field_id j record_byte q field_id j
+            fits = false
+            break
+          end
+        end
+        if fits
+          best = n
+          owner = q
+        end
+      end
+    end
+  end
+  ret owner
+end

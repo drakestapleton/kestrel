@@ -1,0 +1,310 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+note Incremental PTY input, including split UTF-8, split ESC and split OSC/ST.
+note The renderer emits only its own terminal controls. Unsupported OSC, DCS,
+note graphics packets and clipboard operations never reach the outside terminal.
+const mode_text ulong 0
+const mode_esc ulong 1
+const mode_csi ulong 2
+const mode_osc ulong 3
+const mode_end ulong 4
+const mode_drop ulong 5
+const mode_drop_end ulong 6
+const mode_font ulong 7
+const mode_skip ulong 8
+text title_wire "2;"
+text icon_wire "0;"
+text prompt_wire "133;A"
+text command_wire "133;C"
+text status_query "7501;?"
+
+fn osc_packet p ulong b view uchar * n ulong bell bool to void
+  if and ge n len osc_wire same_at b 0 osc_wire
+    overhead = ulong 4
+    if bell
+      overhead = ulong 3
+    end
+    valid = false
+    if le add n overhead status_bytes
+      if equal_n b n status_query
+        queue_byte p 27
+        queue_string p query_answer
+        if bell
+          queue_byte p 7
+        else
+          queue_byte p 27
+          queue_byte p 92
+        end
+        ret
+      end
+      valid = report_status p b n
+    end
+    if not valid
+      put record_ignored p add get record_ignored p 1
+    end
+    ret
+  end
+  if and ge n len old_wire same_at b 0 old_wire
+    if not report_legacy p b n
+      put record_ignored p add get record_ignored p 1
+    end
+    ret
+  end
+  if and ge n len prompt_wire or same_at b 0 prompt_wire same_at b 0 command_wire
+    if or eq n len prompt_wire eq get b len prompt_wire 59
+      reset_agents p true
+    end
+    ret
+  end
+  if and ge n 2 or same_at b 0 title_wire same_at b 0 icon_wire
+    if clean_text b 2 sub n 2
+      sv p v_title_len sub n 2
+      for i ulong sub n 2
+        put vt_title add mul p status_bytes i get b add i 2
+      end
+    end
+  end
+end
+
+fn finish_packet p ulong c uchar osc bool to void
+  n = tv p v_length
+  sv p v_mode mode_text
+  sv p v_length 0
+  b = new uchar status_bytes 0
+  for i ulong n
+    put b i get vt_seq add mul p status_bytes i
+  end
+  if osc
+    osc_packet p b n eq c 7
+  else
+    interpret_csi p c b n
+  end
+end
+
+fn packet_byte p ulong c uchar to void
+  n = tv p v_length
+  if ge n status_bytes
+    if eq tv p v_mode mode_osc
+      sv p v_mode mode_drop
+      put record_ignored p add get record_ignored p 1
+    else
+      sv p v_mode mode_skip
+    end
+    ret
+  end
+  put vt_seq add mul p status_bytes n c
+  sv p v_length add n 1
+end
+
+fn esc_select p ulong c uchar to void
+  sv p v_mode mode_text
+  sv p v_length 0
+  if eq c 91
+    sv p v_mode mode_csi
+  end
+  if eq c 93
+    sv p v_mode mode_osc
+  end
+  if or or eq c 80 eq c 95 or eq c 94 eq c 88
+    sv p v_mode mode_drop
+  end
+  if or eq c 40 eq c 41
+    sv p v_mode mode_font
+  end
+  if eq c 55
+    cursor_save p
+  end
+  if eq c 56
+    cursor_load p
+  end
+  if eq c 99
+    reset_terminal p
+  end
+  if eq c 77
+    reverse_index p
+  end
+  if eq c 68
+    linefeed p
+  end
+  if eq c 69
+    sv p v_x 0
+    linefeed p
+  end
+end
+
+fn dec_char c uchar to ulong
+  if eq c 113
+    ret 9472
+  end
+  if eq c 120
+    ret 9474
+  end
+  if eq c 108
+    ret 9484
+  end
+  if eq c 107
+    ret 9488
+  end
+  if eq c 109
+    ret 9492
+  end
+  if eq c 106
+    ret 9496
+  end
+  if eq c 110
+    ret 9532
+  end
+  if eq c 116
+    ret 9500
+  end
+  if eq c 117
+    ret 9508
+  end
+  if eq c 118
+    ret 9524
+  end
+  if eq c 119
+    ret 9516
+  end
+  ret ulong c
+end
+
+fn graphic_byte p ulong c uchar to void
+  remaining = tv p v_utf_need
+  if ne remaining 0
+    if eq and c 192 128
+      cp = or shl tv p v_utf_bits 6 and ulong c 63
+      sv p v_utf_bits cp
+      sv p v_utf_need sub remaining 1
+      if eq remaining 1
+        if utf_ok cp tv p v_utf_len
+          print_point p cp
+        else
+          print_point p 65533
+        end
+      end
+      ret
+    end
+    sv p v_utf_need 0
+    print_point p 65533
+  end
+  count = utf_start c
+  if eq count 1
+    if ne tv p v_dec_graphics 0
+      print_point p dec_char c
+    else
+      print_point p ulong c
+    end
+    ret
+  end
+  if eq count 0
+    print_point p 65533
+    ret
+  end
+  sv p v_utf_need sub count 1
+  sv p v_utf_len count
+  sv p v_utf_bits utf_lead c count
+end
+
+fn control_byte p ulong c uchar to void
+  if and eq c 8 ne tv p v_wrap 0
+    sv p v_wrap 0
+    ret
+  end
+  if eq c 8
+    goto_xy p back_by tv p v_x 1 tv p v_y
+  end
+  if eq c 9
+    goto_xy p mul add div tv p v_x 8 1 8 tv p v_y
+  end
+  if between ulong c 10 12
+    linefeed p
+  end
+  if eq c 13
+    goto_xy p 0 tv p v_y
+  end
+end
+
+fn term_byte p ulong c uchar to void
+  mode = tv p v_mode
+  if or eq c 24 eq c 26
+    sv p v_mode mode_text
+    sv p v_utf_need 0
+    ret
+  end
+  if eq mode mode_osc
+    if eq c 7
+      finish_packet p c true
+    else
+      if eq c 27
+        sv p v_mode mode_end
+      else
+        packet_byte p c
+      end
+    end
+    ret
+  end
+  if eq mode mode_end
+    if eq c 92
+      finish_packet p c true
+    else
+      sv p v_mode mode_drop
+    end
+    ret
+  end
+  if or eq mode mode_drop eq mode mode_drop_end
+    if or eq c 7 and eq mode mode_drop_end eq c 92
+      sv p v_mode mode_text
+    else
+      if eq c 27
+        sv p v_mode mode_drop_end
+      else
+        sv p v_mode mode_drop
+      end
+    end
+    ret
+  end
+  if eq c 27
+    sv p v_mode mode_esc
+    sv p v_utf_need 0
+    ret
+  end
+  if eq mode mode_esc
+    esc_select p c
+    ret
+  end
+  if eq mode mode_font
+    sv p v_dec_graphics 0
+    if eq c 48
+      sv p v_dec_graphics 1
+    end
+    sv p v_mode mode_text
+    ret
+  end
+  if eq mode mode_skip
+    if between ulong c 64 126
+      sv p v_mode mode_text
+    end
+    ret
+  end
+  if eq mode mode_csi
+    if between ulong c 64 126
+      finish_packet p c false
+    else
+      packet_byte p c
+    end
+    ret
+  end
+  if or lt c 32 eq c 127
+    sv p v_utf_need 0
+    control_byte p c
+  else
+    graphic_byte p c
+  end
+end
+
+fn term_bytes p ulong b view uchar * n ulong to void
+  for i ulong n
+    term_byte p get b i
+  end
+end

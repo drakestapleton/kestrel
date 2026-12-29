@@ -1,0 +1,446 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+note Per-pane terminal state. Slots are reused when a pane is closed.
+const v_width ulong 0
+const v_height ulong 1
+const v_main ulong 2
+const v_other ulong 3
+const v_alt ulong 4
+const v_x ulong 5
+const v_y ulong 6
+const v_sx ulong 7
+const v_sy ulong 8
+const v_saved_style ulong 9
+const v_top ulong 10
+const v_bottom ulong 11
+const v_style ulong 12
+const v_hide ulong 13
+const v_wrap ulong 14
+const v_nowrap ulong 15
+const v_mode ulong 16
+const v_length ulong 17
+const v_utf_need ulong 18
+const v_utf_len ulong 19
+const v_utf_bits ulong 20
+const v_oldest ulong 21
+const v_newest ulong 22
+const v_history ulong 23
+const v_offset ulong 24
+const v_paste ulong 25
+const v_cursor_keys ulong 26
+const v_title_len ulong 27
+const v_insert ulong 28
+const v_origin ulong 29
+const v_default_x ulong 30
+const v_default_y ulong 31
+const v_default_style ulong 32
+const v_dec_graphics ulong 33
+const v_slot_size ulong 34
+global vt ulong *
+global vt_seq uchar *
+global vt_title uchar *
+
+fn tv p ulong key ulong to ulong
+  ret get vt add mul p v_slot_size key
+end
+
+fn sv p ulong key ulong v ulong to void
+  put vt add mul p v_slot_size key v
+end
+
+fn ensure_term p ulong to void
+  n = add p 1
+  if gt mul n v_slot_size len vt
+    slots = capacity div len vt v_slot_size n
+    r = enlarge vt mul slots v_slot_size
+    check_room r
+    r = enlarge vt_seq mul slots status_bytes
+    check_room r
+    r = enlarge vt_title mul slots status_bytes
+    check_room r
+    grow_agents slots
+  end
+end
+
+fn plane p ulong to ulong
+  if ne tv p v_alt 0
+    ret tv p v_other
+  end
+  ret tv p v_main
+end
+
+fn row_start p ulong y ulong to ulong
+  ret add plane p mul y tv p v_width
+end
+
+fn cursor_cell p ulong to ulong
+  ret add row_start p tv p v_y tv p v_x
+end
+
+fn goto_xy p ulong x ulong y ulong to void
+  sv p v_x smaller x sub tv p v_width 1
+  sv p v_y smaller y sub tv p v_height 1
+  sv p v_wrap 0
+end
+
+fn cursor_save p ulong to void
+  sv p v_sx tv p v_x
+  sv p v_sy tv p v_y
+  sv p v_saved_style tv p v_style
+end
+
+fn cursor_load p ulong to void
+  goto_xy p tv p v_sx tv p v_sy
+  sv p v_style tv p v_saved_style
+end
+
+fn screenswitch p ulong use_alt bool to void
+  if eq use_alt ne tv p v_alt 0
+    ret
+  end
+  sv p v_offset 0
+  sv p v_top 0
+  sv p v_bottom tv p v_height
+  if use_alt
+    sv p v_default_x tv p v_x
+    sv p v_default_y tv p v_y
+    sv p v_default_style tv p v_style
+    sv p v_alt 1
+    if eq tv p v_other 0
+      sv p v_other cell_block mul tv p v_width tv p v_height
+    else
+      blank_cells tv p v_other mul tv p v_width tv p v_height 0
+      for j ulong tv p v_height
+        put wraps row_start p j 0
+      end
+    end
+    goto_xy p 0 0
+    sv p v_style 0
+  else
+    sv p v_alt 0
+    goto_xy p tv p v_default_x tv p v_default_y
+    sv p v_style tv p v_default_style
+  end
+end
+
+fn drop_line p ulong to void
+  oldest = tv p v_oldest
+  if eq oldest 0
+    ret
+  end
+  next_line = get paint oldest
+  discard_block oldest
+  sv p v_history sub tv p v_history 1
+  sv p v_oldest next_line
+  if ne next_line 0
+    put glyph next_line 0
+  else
+    sv p v_newest 0
+  end
+end
+
+fn clear_history p ulong to void
+  count = tv p v_history
+  for i ulong count
+    drop_line p
+  end
+  sv p v_offset 0
+end
+
+fn save_line p ulong pos ulong width ulong to void
+  if eq get scroll_limit 0 0
+    ret
+  end
+  if ge tv p v_history get scroll_limit 0
+    drop_line p
+  end
+  used = width
+  while gt used 0 bound 65535
+    last = sub add pos used 1
+    if or ne get glyph last 0 ne get paint last 0
+      break
+    end
+    used = sub used 1
+  end
+  line_pos = cell_block add used 2
+  put glyph add line_pos 1 used
+  put paint add line_pos 1 ulong get wraps pos
+  copy_cells add line_pos 2 pos used
+  prev = tv p v_newest
+  put glyph line_pos prev
+  if ne prev 0
+    put paint prev line_pos
+  else
+    sv p v_oldest line_pos
+  end
+  sv p v_newest line_pos
+  sv p v_history add tv p v_history 1
+  if ne tv p v_offset 0
+    sv p v_offset smaller tv p v_history add tv p v_offset 1
+  end
+end
+
+fn history_line p ulong offset ulong to ulong
+  cur = tv p v_newest
+  for i ulong offset
+    if eq cur 0
+      break
+    end
+    if eq add i 1 offset
+      ret cur
+    end
+    cur = get glyph cur
+  end
+  ret 0
+end
+
+fn shutdown_screen p ulong to void
+  discard_block tv p v_main
+  discard_block tv p v_other
+  clear_history p
+  for i ulong v_slot_size
+    sv p i 0
+  end
+  reset_agents p false
+end
+
+fn tidy_edges start ulong w ulong to void
+  if eq get glyph start wide_tail
+    put glyph start 0
+  end
+  last = sub add start w 1
+  cp = and get glyph last cp_mask
+  if eq width_of cp 2
+    put glyph last 0
+  end
+end
+
+fn resize_buffer p ulong key ulong w ulong h ulong y ulong to ulong
+  old = tv p key
+  if and eq old 0 eq key v_other
+    ret 0
+  end
+  nw = cell_block mul w h
+  old_w = tv p v_width
+  old_h = tv p v_height
+  shift = back_by add y 1 h
+  if eq key v_main
+    for i ulong shift
+      save_line p add old mul i old_w old_w
+    end
+  end
+  rows = smaller h back_by old_h shift
+  for j ulong rows
+    dest = add nw mul j w
+    copy_cells dest add old mul add shift j old_w smaller w old_w
+    put wraps dest get wraps add old mul add shift j old_w
+    tidy_edges dest w
+  end
+  discard_block old
+  sv p key nw
+  ret shift
+end
+
+fn resize_screen p ulong w ulong h ulong to void
+  if and eq w tv p v_width eq h tv p v_height
+    ret
+  end
+  y = tv p v_y
+  base_y = y
+  if ne tv p v_alt 0
+    base_y = tv p v_default_y
+  end
+  primary_x = tv p v_x
+  if ne tv p v_alt 0
+    primary_x = tv p v_default_x
+  else
+    primary_x = add primary_x tv p v_wrap
+  end
+  shifted = and ne tv p v_width 0 ne tv p v_width w
+  cwrap = ulong 0
+  if shifted
+    reflow_main p w h primary_x base_y
+    primary_x = get flow_cursor_x 0
+    base_y = get flow_cursor_y 0
+    cwrap = get flow_cursor_wrap 0
+  else
+    shift = resize_buffer p v_main w h base_y
+    base_y = back_by base_y shift
+    primary_x = smaller primary_x sub w 1
+    cwrap = tv p v_wrap
+  end
+  off = resize_buffer p v_other w h y
+  sv p v_width w
+  sv p v_height h
+  sv p v_top 0
+  sv p v_bottom h
+  if ne tv p v_alt 0
+    sv p v_default_y base_y
+    sv p v_default_x primary_x
+    goto_xy p tv p v_x back_by y off
+  else
+    goto_xy p primary_x base_y
+    sv p v_wrap cwrap
+  end
+end
+
+fn reset_terminal p ulong to void
+  w = tv p v_width
+  h = tv p v_height
+  shutdown_screen p
+  resize_screen p w h
+end
+
+fn erase_style p ulong to ulong
+  ret and tv p v_style shl color_mask 25
+end
+
+fn scroll_rows p ulong start ulong stop ulong count ulong down bool to void
+  if ge start stop
+    ret
+  end
+  w = tv p v_width
+  total = sub stop start
+  n = smaller total count
+  shift = mul n w
+  keep = mul sub total n w
+  base = row_start p start
+  if down
+    for i ulong total
+      j = sub sub total 1 i
+      mark = uchar 0
+      if ge j n
+        mark = get wraps add base mul sub j n w
+      end
+      put wraps add base mul j w mark
+    end
+    copy_cells add base shift base keep
+    blank_cells base shift erase_style p
+  else
+    if and eq start 0 and eq stop tv p v_height eq tv p v_alt 0
+      for j ulong n
+        save_line p add base mul j w w
+      end
+    end
+    for i ulong total
+      mark = uchar 0
+      if lt add i n total
+        mark = get wraps add base mul add i n w
+      end
+      put wraps add base mul i w mark
+    end
+    copy_cells base add base shift keep
+    blank_cells add base keep shift erase_style p
+  end
+end
+
+fn linefeed p ulong to void
+  y = add tv p v_y 1
+  if eq y tv p v_bottom
+    scroll_rows p tv p v_top y 1 false
+    sv p v_wrap 0
+  else
+    goto_xy p tv p v_x y
+  end
+end
+
+fn reverse_index p ulong to void
+  if eq tv p v_y tv p v_top
+    scroll_rows p tv p v_top tv p v_bottom 1 true
+    sv p v_wrap 0
+  else
+    goto_xy p tv p v_x back_by tv p v_y 1
+  end
+end
+
+fn edit_chars p ulong count ulong insert_mode bool to void
+  start = cursor_cell p
+  left = sub tv p v_width tv p v_x
+  n = smaller count left
+  if insert_mode
+    copy_cells add start n start sub left n
+    blank_cells start n erase_style p
+  else
+    copy_cells start add start n sub left n
+    blank_cells add start sub left n n erase_style p
+  end
+  tidy_edges row_start p tv p v_y tv p v_width
+end
+
+fn add_mark p ulong cp ulong to void
+  pos = cursor_cell p
+  if eq tv p v_wrap 0
+    if eq tv p v_x 0
+      ret
+    end
+    pos = sub pos 1
+  end
+  if eq get glyph pos wide_tail
+    if eq pos plane p
+      ret
+    end
+    pos = sub pos 1
+  end
+  g = get glyph pos
+  if eq g 0
+    ret
+  end
+  if le g cp_mask
+    put glyph pos or g shl cp 21
+  else
+    if eq shr g 42 0
+      put glyph pos or g shl cp 42
+    end
+  end
+end
+
+fn print_point p ulong cp ulong to void
+  if not safe_point cp
+    ret
+  end
+  span = width_of cp
+  if eq span 0
+    add_mark p cp
+    ret
+  end
+  w = tv p v_width
+  if gt span w
+    span = ulong 1
+    cp = ulong 65533
+  end
+  if or ne tv p v_wrap 0 gt add tv p v_x span w
+    if eq tv p v_nowrap 0
+      put wraps row_start p tv p v_y 1
+      sv p v_x 0
+      linefeed p
+    else
+      sv p v_x sub w span
+    end
+  end
+  if ne tv p v_insert 0
+    edit_chars p span true
+  end
+  start = cursor_cell p
+  x = tv p v_x
+  if and ne x 0 eq get glyph start wide_tail
+    put glyph sub start 1 0
+  end
+  if lt add x span w
+    if eq get glyph add start span wide_tail
+      put glyph add start span 0
+    end
+  end
+  put glyph start cp
+  put paint start tv p v_style
+  if eq span 2
+    put glyph add start 1 wide_tail
+    put paint add start 1 tv p v_style
+  end
+  if ge add x span w
+    sv p v_x sub w 1
+    sv p v_wrap 1
+  else
+    sv p v_x add x span
+    sv p v_wrap 0
+  end
+end

@@ -1,0 +1,230 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+text device_answer "[?1;2c"
+text ok_answer "[0n"
+text size_answer "[8;"
+text cursor_answer "["
+text query_answer "]7501;?"
+
+fn wipe_range p ulong left ulong right ulong to void
+  if le right left
+    ret
+  end
+  base = plane p
+  if and gt left base eq get glyph left wide_tail
+    put glyph sub left 1 0
+  end
+  if lt right add base mul tv p v_width tv p v_height
+    if eq get glyph right wide_tail
+      put glyph right 0
+    end
+  end
+  blank_cells left sub right left erase_style p
+  w = tv p v_width
+  for i ulong sub div sub right base w div sub left base w
+    put wraps add base mul add i div sub left base w w 0
+  end
+end
+
+fn erase_screen p ulong command uchar n ulong to void
+  x = tv p v_x
+  start = row_start p tv p v_y
+  endpos = add start tv p v_width
+  pos = add start x
+  if eq command 88
+    wipe_range p pos smaller endpos add pos parameter 0 1
+    ret
+  end
+  if eq command 74
+    start = plane p
+    endpos = add start mul tv p v_height tv p v_width
+    if eq n 3
+      clear_history p
+    end
+  end
+  if eq n 0
+    wipe_range p pos endpos
+  end
+  if eq n 1
+    wipe_range p start add pos 1
+  end
+  if eq n 2
+    wipe_range p start endpos
+  end
+end
+
+fn change_modes p ulong on bool to void
+  value = ulong 0
+  if on
+    value = ulong 1
+  end
+  for i ulong get csi_n 0
+    n = get csi_num i
+    if eq get csi_private 0 63
+      if eq n 1
+        sv p v_cursor_keys value
+      end
+      if eq n 6
+        sv p v_origin value
+        goto_xy p 0 mul tv p v_top value
+      end
+      if eq n 7
+        sv p v_nowrap sub 1 value
+      end
+      if eq n 25
+        sv p v_hide sub 1 value
+      end
+      if or eq n 47 or eq n 1047 eq n 1049
+        screenswitch p on
+      end
+      if eq n 1048
+        if on
+          cursor_save p
+        else
+          cursor_load p
+        end
+      end
+      if eq n 2004
+        sv p v_paste value
+      end
+    else
+      if and eq get csi_private 0 0 eq n 4
+        sv p v_insert value
+      end
+    end
+  end
+end
+
+fn cursor_command p ulong c uchar n ulong to void
+  x = tv p v_x
+  y = tv p v_y
+  low = ulong 0
+  high = sub tv p v_height 1
+  if ne tv p v_origin 0
+    low = tv p v_top
+    high = sub tv p v_bottom 1
+  end
+  if or eq c 65 eq c 70
+    y = back_by y n
+  end
+  if or eq c 66 or eq c 69 eq c 101
+    y = add y n
+  end
+  if or eq c 67 eq c 97
+    x = add x n
+  end
+  if eq c 68
+    x = back_by x n
+  end
+  if or eq c 69 eq c 70
+    x = ulong 0
+  end
+  if or eq c 71 eq c 96
+    x = sub n 1
+  end
+  if or or eq c 72 eq c 102 eq c 100
+    y = add low sub n 1
+    if ne c 100
+      x = sub parameter 1 1 1
+    end
+  end
+  if eq c 73
+    x = mul add div x 8 n 8
+  end
+  if eq c 90
+    x = mul back_by div add x 7 8 n 8
+  end
+  goto_xy p x smaller high larger low y
+end
+
+fn answer_csi p ulong c uchar n ulong to void
+  if and eq c 99 eq n 0
+    queue_byte p 27
+    queue_string p device_answer
+  end
+  if and eq c 110 eq n 5
+    queue_byte p 27
+    queue_string p ok_answer
+  end
+  if and eq c 110 eq n 6
+    queue_byte p 27
+    queue_string p cursor_answer
+    if eq get csi_private 0 63
+      queue_byte p 63
+    end
+    queue_number p add tv p v_y 1
+    queue_byte p 59
+    queue_number p add tv p v_x 1
+    queue_byte p 82
+  end
+  if and eq c 116 eq n 18
+    queue_byte p 27
+    queue_string p size_answer
+    queue_number p tv p v_height
+    queue_byte p 59
+    queue_number p tv p v_width
+    queue_byte p 116
+  end
+end
+
+fn interpret_csi p ulong c uchar b view uchar * len_b ulong to void
+  if not csi_parameters b len_b
+    ret
+  end
+  if or eq c 104 eq c 108
+    change_modes p eq c 104
+    ret
+  end
+  first = get csi_num 0
+  if or eq c 99 or eq c 110 eq c 116
+    answer_csi p c first
+    ret
+  end
+  if ne get csi_private 0 0
+    ret
+  end
+  if eq c 109
+    sgr p
+    ret
+  end
+  n = parameter 0 1
+  if or between ulong c 65 73 or eq c 90 or between ulong c 96 97 between ulong c 100 102
+    cursor_command p c n
+    ret
+  end
+  if eq c 115
+    cursor_save p
+    ret
+  end
+  if eq c 117
+    cursor_load p
+    ret
+  end
+  if or eq c 74 or eq c 75 eq c 88
+    erase_screen p c first
+    ret
+  end
+  if or eq c 64 eq c 80
+    edit_chars p n eq c 64
+    ret
+  end
+  if eq c 114
+    stop = parameter 1 tv p v_height
+    if and lt n stop le stop tv p v_height
+      sv p v_top sub n 1
+      sv p v_bottom stop
+      goto_xy p 0 mul tv p v_origin sub n 1
+    end
+    ret
+  end
+  if or eq c 83 eq c 84
+    scroll_rows p tv p v_top tv p v_bottom n eq c 84
+    ret
+  end
+  if or eq c 76 eq c 77
+    y = tv p v_y
+    if ge y tv p v_top
+      scroll_rows p y tv p v_bottom n eq c 76
+    end
+  end
+end

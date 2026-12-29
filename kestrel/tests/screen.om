@@ -1,0 +1,137 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+text abc "abcdef"
+text resize_case "KEEP-left-1234567890-right-END"
+text crbar "π表"
+text alternate "[?1049h"
+text restore_main "[?1049l"
+text seek_cell "[2;3H"
+text clear_line "[2K"
+text paint_red "[1;38;2;252;37;8m"
+text cpr "[6n"
+text normal "[0m"
+text agent_open "]7501;state=working:app=omega:progress=4"
+text agent_end "2"
+text agent_new "]7501;state=blocked:msg=QWxsb3cgcnVuPw=="
+text old_in "]9;4;1;75"
+text clear_seq "]7501;state=clear"
+text attack "]52;c;Q0xJUEJPQVJE"
+text after_text "clean"
+text moved "[1;1H"
+text pass_screen "PASS split OSC and UTF-8, independent screens, CSI, scrollback, resize, color, alternate screen, overlong and clipboard controls\n"
+
+fn expect ok bool code int to void
+  if not ok
+    exit code
+  end
+end
+fn feed s view uchar * to void
+  term_bytes 1 s len s
+end
+fn escape_feed s view uchar * to void
+  term_byte 1 27
+  feed s
+end
+fn main to int
+  put scroll_limit 0 4
+  ensure_channel 1
+  ensure_channel 2
+  resize_screen 1 6 3
+  resize_screen 2 10 8
+  feed abc
+  expect eq tv 1 v_wrap 1 10
+  feed crbar
+  expect eq get glyph row_start 1 1 960 11
+  expect eq get glyph add row_start 1 1 1 34920 12
+  expect eq get glyph add row_start 1 1 2 wide_tail 13
+  escape_feed alternate
+  expect eq get glyph plane 1 0 14
+  escape_feed seek_cell
+  escape_feed paint_red
+  term_byte 1 75
+  pos = add row_start 1 1 2
+  expect eq get glyph pos 75 15
+  expect eq get paint pos or bold_flag add ulong 0xfc2508 1 16
+  escape_feed cpr
+  expect eq get tx_write 1 6 17
+  discard_input 1
+  escape_feed normal
+  escape_feed clear_line
+  expect eq get glyph pos 0 18
+  escape_feed restore_main
+  expect eq get glyph plane 1 97 19
+  expect eq tv 1 v_x 3 20
+  escape_feed agent_open
+  expect eq get record_current 1 0 21
+  term_byte 2 27
+  term_bytes 2 old_in len old_in
+  term_byte 2 7
+  feed agent_end
+  term_byte 1 27
+  expect eq get record_current 1 0 22
+  term_byte 1 92
+  expect eq get record_pct get record_current 1 42 23
+  expect eq get record_pct get record_current 2 75 24
+  escape_feed old_in
+  term_byte 1 7
+  expect eq get record_pct get record_current 1 42 25
+  escape_feed agent_new
+  term_byte 1 7
+  expect eq get record_state get record_current 1 st_block 26
+  escape_feed clear_seq
+  term_byte 1 7
+  expect eq get record_current 1 0 27
+  escape_feed agent_open
+  for j ulong 4100
+    term_byte 1 48
+  end
+  term_byte 1 7
+  expect eq get record_current 1 0 28
+  expect eq get record_ignored 1 1 29
+  escape_feed attack
+  term_byte 1 7
+  expect eq get tx_head 1 0 30
+  escape_feed moved
+  feed after_text
+  expect eq get glyph plane 1 99 31
+  for k ulong 10
+    term_byte 1 13
+    term_byte 1 10
+    term_byte 1 uchar add k 48
+  end
+  expect eq tv 1 v_history 4 32
+  expect eq get glyph add history_line 1 1 2 54 33
+  resize_screen 1 7 2
+  expect eq get glyph row_start 1 1 57 34
+  expect eq tv 2 v_height 8 35
+  expect eq get glyph plane 2 0 36
+  reset_terminal 1
+  resize_screen 1 75 12
+  feed resize_case
+  term_byte 1 13
+  term_byte 1 10
+  feed abc
+  resize_screen 1 8 12
+  for i ulong len resize_case
+    expect eq get glyph add plane 1 i ulong get resize_case i 39
+  end
+  resize_screen 1 75 12
+  for j ulong len resize_case
+    expect eq get glyph add plane 1 j ulong get resize_case j 40
+  end
+  expect eq tv 1 v_y 1 41
+  expect eq tv 1 v_x 6 42
+  expect eq get glyph row_start 1 1 97 43
+  term_byte 1 13
+  term_byte 1 10
+  feed crbar
+  resize_screen 1 9 12
+  resize_screen 1 75 12
+  expect eq get glyph add row_start 1 2 1 34920 44
+  expect eq get glyph add row_start 1 2 2 wide_tail 45
+  shutdown_screen 1
+  expect eq tv 1 v_history 0 37
+  expect eq get record_pct get record_current 2 75 38
+  diagnostic pass_screen
+  ret 0
+end

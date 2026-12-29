@@ -1,0 +1,367 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+note Workspaces are tabs. Each tab has a binary split tree and a remembered
+note focused leaf. Public pane numbers survive relayout and never get recycled.
+const node_leaf ulong 1
+const node_side ulong 2
+const node_below ulong 3
+const node_tab ulong 4
+global node_kind ulong *
+global node_left ulong *
+global node_right ulong *
+global node_parent ulong *
+global node_ratio ulong *
+global node_x ulong *
+global node_y ulong *
+global node_w ulong *
+global node_h ulong *
+global node_tab_id ulong *
+global node_visible ulong *
+global node_focus ulong *
+global node_zoom ulong *
+global walk_nodes ulong *
+global last_node ulong 1
+global last_pane ulong 1
+global last_tab ulong 1
+global tab_count ulong 1
+global pane_count ulong 1
+global active_tab ulong 1
+global focus_pane ulong 1
+global term_cols ulong 1
+global term_rows ulong 1
+global dying ulong 1
+global dirty ulong 1
+global pane_changed ulong 1
+global layout_changed ulong 1
+global compact_view ulong 1
+global overview ulong 1
+global overlay_pick ulong 1
+global ask_action ulong 1
+global key_prefix ulong 1
+global user_input_done ulong 1
+
+fn changed to void
+  put dirty 0 1
+  put pane_changed 0 1
+end
+
+fn grow_nodes id ulong to void
+  if lt id len node_kind
+    ret
+  end
+  n = capacity len node_kind add id 1
+  r = enlarge node_kind n
+  check_room r
+  r = enlarge node_left n
+  check_room r
+  r = enlarge node_right n
+  check_room r
+  r = enlarge node_parent n
+  check_room r
+  r = enlarge node_ratio n
+  check_room r
+  r = enlarge node_x n
+  check_room r
+  r = enlarge node_y n
+  check_room r
+  r = enlarge node_w n
+  check_room r
+  r = enlarge node_h n
+  check_room r
+  r = enlarge node_tab_id n
+  check_room r
+  r = enlarge node_visible n
+  check_room r
+  r = enlarge node_focus n
+  check_room r
+  r = enlarge node_zoom n
+  check_room r
+  r = enlarge walk_nodes n
+  check_room r
+  ensure_channel sub n 1
+end
+
+fn allocate_node kind ulong to ulong
+  id = ulong 0
+  for j ulong get last_node 0
+    if eq get node_kind add j 1 0
+      id = add j 1
+      break
+    end
+  end
+  if eq id 0
+    id = add get last_node 0 1
+    grow_nodes id
+    put last_node 0 id
+  end
+  put node_kind id kind
+  put node_visible id 0
+  put node_parent id 0
+  put node_left id 0
+  put node_right id 0
+  put node_focus id 0
+  put node_zoom id 0
+  put node_ratio id 50
+  if eq kind node_tab
+    put last_tab 0 add get last_tab 0 1
+    put node_tab_id id get last_tab 0
+    put tab_count 0 add get tab_count 0 1
+  end
+  if eq kind node_leaf
+    put pane_count 0 add get pane_count 0 1
+    put last_pane 0 add get last_pane 0 1
+    put pane_number id get last_pane 0
+    put pane_pid id 0
+    put pane_fd id -1
+    put pane_exit id -1
+    put pane_failed id 0
+    put pane_round id 0
+    put pane_exec id 0
+    put pane_dir_n id 0
+    put pane_ready id -1
+  end
+  ret id
+end
+
+fn find_pane number ulong to ulong
+  for i ulong get last_node 0
+    id = add i 1
+    if and eq get node_kind id node_leaf eq get pane_number id number
+      ret id
+    end
+  end
+  ret 0
+end
+
+fn next_node kind ulong old ulong forward bool within_tab bool to ulong
+  n = get last_node 0
+  pos = old
+  for i ulong n
+    if forward
+      if ge pos n
+        pos = ulong 0
+      end
+      pos = add pos 1
+    else
+      if le pos 1
+        pos = add n 1
+      end
+      pos = sub pos 1
+    end
+    if eq get node_kind pos kind
+      if or not within_tab eq get node_tab_id pos get active_tab 0
+        ret pos
+      end
+    end
+  end
+  ret 0
+end
+
+fn place id ulong x ulong y ulong w ulong h ulong to void
+  put node_x id x
+  put node_y id y
+  put node_w id w
+  put node_h id h
+end
+
+fn layout_split id ulong to bool
+  vertical = eq get node_kind id node_side
+  w = get node_w id
+  h = get node_h id
+  x = get node_x id
+  y = get node_y id
+  extent = h
+  minimum = ulong 2
+  if vertical
+    extent = back_by w 1
+    minimum = ulong 6
+  end
+  if lt extent mul 2 minimum
+    ret false
+  end
+  first = div mul extent get node_ratio id 100
+  first = larger minimum smaller sub extent minimum first
+  last = sub extent first
+  a = get node_left id
+  b = get node_right id
+  if vertical
+    place a x y first h
+    place b add add x first 1 y last h
+  else
+    place a x y w first
+    place b x add y first w last
+  end
+  ret true
+end
+
+fn fit_tree root ulong to bool
+  put walk_nodes 0 root
+  count = ulong 1
+  while gt count 0 bound 9223372036854775807
+    count = sub count 1
+    id = get walk_nodes count
+    if ne get node_kind id node_leaf
+      if not layout_split id
+        ret false
+      end
+      put walk_nodes count get node_left id
+      put walk_nodes add count 1 get node_right id
+      count = add count 2
+    end
+  end
+  ret true
+end
+
+fn fit_terminal p ulong to void
+  cols = larger 1 get node_w p
+  rows = larger 1 back_by get node_h p 1
+  if or ne cols tv p v_width ne rows tv p v_height
+    resize_screen p cols rows
+    if ge get pane_fd p 0
+      if not set_size get pane_fd p rows cols
+        put pane_failed p 1
+      end
+    end
+  end
+end
+
+fn layout_tabs to void
+  put layout_changed 0 1
+  cols = get term_cols 0
+  rows = larger 2 back_by get term_rows 0 2
+  put compact_view 0 0
+  for j ulong get last_node 0
+    id = add j 1
+    put node_visible id 0
+    if eq get node_kind id node_tab
+      root = get node_left id
+      place root 0 1 cols rows
+      usable = fit_tree root
+      zoomed = or not usable ne get node_zoom id 0
+      if and not usable eq id get active_tab 0
+        put compact_view 0 1
+      end
+      put node_ratio id 0
+      if zoomed
+        put node_ratio id 1
+        place get node_focus id 0 1 cols rows
+      end
+    end
+  end
+  for j ulong get last_node 0
+    p = add j 1
+    if eq get node_kind p node_leaf
+      t = get node_tab_id p
+      show = or eq get node_ratio t 0 eq p get node_focus t
+      if show
+        if eq t get active_tab 0
+          put node_visible p 1
+        end
+        fit_terminal p
+      else
+        if eq tv p v_width 0
+          resize_screen p cols sub rows 1
+        end
+      end
+    end
+  end
+  changed
+end
+
+fn focus p ulong to void
+  if eq p 0
+    ret
+  end
+  t = get node_tab_id p
+  put node_focus t p
+  put active_tab 0 t
+  put focus_pane 0 p
+  put overlay_pick 0 p
+  layout_tabs
+end
+
+fn next_tab forward bool to void
+  t = next_node node_tab get active_tab 0 forward false
+  if gt t 0
+    focus get node_focus t
+  end
+end
+
+fn change_split grow bool to void
+  p = get focus_pane 0
+  parent = get node_parent p
+  if eq get node_kind parent node_tab
+    ret
+  end
+  ratio = get node_ratio parent
+  if eq grow eq get node_left parent p
+    ratio = smaller 99 add ratio 5
+  else
+    ratio = larger 1 back_by ratio 5
+  end
+  put node_ratio parent ratio
+  layout_tabs
+end
+
+fn replace_child parent ulong old ulong leaf ulong to void
+  if eq get node_left parent old
+    put node_left parent leaf
+  else
+    put node_right parent leaf
+  end
+  put node_parent leaf parent
+end
+
+fn create_leaf direction ulong to ulong
+  p = allocate_node node_leaf
+  if eq direction node_tab
+    t = allocate_node node_tab
+    put node_left t p
+    put node_parent p t
+    put node_tab_id p t
+  else
+    t = get active_tab 0
+    old = get focus_pane 0
+    mid = allocate_node direction
+    replace_child get node_parent old old mid
+    put node_left mid old
+    put node_right mid p
+    put node_parent old mid
+    put node_parent p mid
+    put node_tab_id p t
+    put node_zoom t 0
+  end
+  focus p
+  ret p
+end
+
+fn detach_leaf p ulong to void
+  parent = get node_parent p
+  t = get node_tab_id p
+  put node_kind p 0
+  put node_visible p 0
+  put pane_count 0 sub get pane_count 0 1
+  if eq parent t
+    put node_kind t 0
+    put tab_count 0 sub get tab_count 0 1
+    if eq get tab_count 0 0
+      put dying 0 1
+      put focus_pane 0 0
+      put active_tab 0 0
+      changed
+    else
+      next_tab true
+    end
+    ret
+  end
+  sibling = get node_left parent
+  if eq sibling p
+    sibling = get node_right parent
+  end
+  replace_child get node_parent parent parent sibling
+  put node_kind parent 0
+  while ne get node_kind sibling node_leaf bound 9223372036854775807
+    sibling = get node_left sibling
+  end
+  focus sibling
+end

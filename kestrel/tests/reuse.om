@@ -1,0 +1,111 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+note Exercise real allocations and screen reflow without forking a shell
+note per synthetic pane. Warm up once, then check stable high water marks.
+text churn_agent "]7501;state=working:app=omega:progress=47"
+text churn_text "A wide glyph 表 and a wrap point   Ω"
+text churn_tool "[?1049h"
+text churn_back "[?1049l"
+text churn_cells "cell arena high water "
+text churn_records "  records "
+text churn_nodes "  tree slots "
+text churn_ok "PASS repeated pane teardown, alternate screen, reflow and record reuse\n"
+text churn_fail "FAIL workspace storage continued to grow after warmup\n"
+
+fn churn_esc p ulong seq view uchar * to void
+  term_byte p 27
+  term_bytes p seq len seq
+end
+
+fn churn_wave to void
+  put dying 0 0
+  put term_cols 0 98
+  put term_rows 0 25
+  for i ulong 68
+    k = node_below
+    if eq rem i 4 0
+      k = node_tab
+    else
+      if eq rem i 2 1
+        k = node_side
+      end
+    end
+    p = create_leaf k
+    if ne get record_current p 0
+      exit 11
+    end
+    if ne tv p v_history 0
+      exit 12
+    end
+    for j ulong 40
+      term_bytes p churn_text len churn_text
+      term_byte p 13
+      term_byte p 10
+    end
+    churn_esc p churn_tool
+    term_bytes p churn_text len churn_text
+    churn_esc p churn_back
+    churn_esc p churn_agent
+    term_byte p 7
+    if ne get record_pct get record_current p 47
+      exit 13
+    end
+  end
+  if or ne get tab_count 0 17 ne get pane_count 0 68
+    exit 14
+  end
+  put term_cols 0 29
+  put term_rows 0 8
+  layout_tabs
+  build_frame
+  put overview 0 1
+  build_frame
+  put overview 0 0
+  put term_cols 0 98
+  put term_rows 0 25
+  layout_tabs
+  build_frame
+  for j ulong 68
+    close_focus
+  end
+  if or ne get pane_count 0 0 ne get tab_count 0 0
+    exit 15
+  end
+  for k ulong get record_last 0
+    if ne get record_pane add k 1 0
+      exit 16
+    end
+  end
+end
+
+fn show_arena to void
+  begin_output
+  say churn_cells
+  number_out get block_next 0
+  say churn_records
+  number_out get record_last 0
+  say churn_nodes
+  number_out get last_node 0
+  byte_out 10
+  ok = finish_output 2
+end
+
+fn main to int
+  put scroll_limit 0 24
+  churn_wave
+  show_arena
+  cells = get block_next 0
+  rows = get record_last 0
+  slots = get last_node 0
+  for repeat ulong 12
+    churn_wave
+    if or ne cells get block_next 0 or ne rows get record_last 0 ne slots get last_node 0
+      show_arena
+      diagnostic churn_fail
+      ret 17
+    end
+  end
+  show_arena
+  diagnostic churn_ok
+  ret 0
+end

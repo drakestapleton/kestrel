@@ -1,0 +1,170 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+text tmux_launch "/bin/stty -g > initial; /bin/time -v -o memory /bin/strace -qq -ff -s 384 -o trace -e trace=execve,execveat,ioctl,setsid,dup3,wait4,kill,read,write /bin/kestrel --shell --snapshot /job/state.json; echo $? > ui.rc; /bin/stty -g > restored; /bin/cmp initial restored && echo ok > tty-ok"
+text left_first "saved=$$; echo SHELL-$saved; tty; stty size; echo A-SHRINK-0123456789-abcdefghijk-ABCDEFGHIJK-RESTORE"
+text right_first "echo OTHER-$$; tty; stty size"
+text cmd_check "kestrel run vt-test 'omc < /test.om > screen' 'read ok && chmod +x screen' './screen'"
+text acp_fixture "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"d\\u0065mo\",\"update\":{\"sessionUpdate\":\"plan_update\",\"plan\":{\"planId\":\"p1\",\"type\":\"items\",\"entries\":[{\"status\":\"completed\",\"content\":\"Read\"},{\"status\":\"in_progress\",\"content\":\"Write\"}]}}}}\n{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"another\",\"update\":{\"sessionUpdate\":\"plan\",\"entries\":[{\"status\":\"completed\"}]}}}\n{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"demo\",\"options\":[]}}\n"
+text acp_name "test.acp"
+text cmd_acp "kestrel acp-progress omega demo < test.acp"
+text tag_acp "50%"
+text tag_detail "Write"
+text mark_acp "permission"
+text mark_detail "detail"
+text cmd_none "kestrel report omega working"
+text cmd_block "kestrel report omega blocked 1 4"
+text cmd_pass "go"
+text cmd_exit "exit 19"
+text cmd_again "echo RESTARTED-$$; stty size"
+text cmd_still "test $$ = $saved && printf 'SAME-%s-%s\\n' SHELL $$; echo NARROW-$(stty size)"
+text cmd_width "test $$ = $saved && echo WIDTH-$(stty size)"
+text tag_width "WIDTH-19 104"
+text width_value "\"cols\":104,"
+text narrow_value "\"cols\":36,"
+text cmd_tab "printf 'TAB-%s-%s\\n' OK $$"
+text cmd_lose "mv state.json before-loss && mkdir state.json && kestrel report disk working 1 2"
+text cmd_safe "mv state.json held-dir && test $$ = $saved && echo SAFE-$saved && kestrel report disk working 2 3"
+text mark_safe "resumed"
+text tag_offline "Snapshot unavailable"
+text tag_recovered "67%"
+text cmd_fail "kestrel run failure 'exit 23' 'echo SHOULD-NOT-RUN > sentinel'"
+text tag_start ">1 shell"
+text tag_shell "19 104"
+text tag_second "19 52"
+text tag_job "33%"
+text tag_none "omega  working  —"
+text tag_block "25%"
+text tag_agents "Agents"
+text tag_done "plan complete"
+text tag_pct "100%"
+text tag_pass "PASS split OSC and UTF-8"
+text tag_exit "failed exit 19"
+text tag_run2 "run 2"
+text tag_smaller "NARROW-16 73"
+text tag_sibling "SAME-SHELL-"
+text tag_restore "A-SHRINK-0123456789-abcdefghijk-ABCDEFGHIJK-RESTORE"
+text tag_tab "Tab 2"
+text tag_tab_seen "TAB-OK-"
+text tag_failure "failed with exit 23"
+text tag_confirm "Close this workspace"
+text file_forbidden "sentinel"
+text mark_a "initial"
+text mark_b "sized"
+text mark_c "split"
+text mark_d "working"
+text mark_e "unknown"
+text mark_f "blocked"
+text mark_g "agents"
+text mark_h "done"
+text mark_i "exit19"
+text mark_j "restart"
+text mark_k "narrow"
+text mark_l "sibling"
+text mark_m "opened"
+text mark_n "tab"
+text mark_o "back"
+text mark_p "failure"
+text mark_q "quit"
+text accept_ok "PASS native program on real PTYs, independent screen, ACP permission and plan, task counts, recovery, shell continuity, resize, tabs, snapshot outage, negative controls and terminal restore\n"
+fn acp_fixture_write to void
+  fd = int fopen acp_name 0 len acp_name 193 384
+  if lt fd 0
+    exit 77
+  end
+  ok = send_bytes fd acp_fixture len acp_fixture
+  rc = fclose fd
+  if not and ok eq rc 0
+    exit 78
+  end
+end
+
+fn main to int
+  acp_fixture_write
+  launch_oracle tmux_launch
+  await_screen mark_a tag_start 10
+  tm_line left_first
+  await_screen mark_b tag_shell 11
+  tm_key 2 118
+  tm_line right_first
+  await_screen mark_c tag_second 12
+  tm_line cmd_check
+  await_screen mark_d tag_job 13
+  tm_key 2 112
+  tm_line cmd_acp
+  await_screen mark_acp tag_acp 37
+  tm_key 2 103
+  await_screen mark_detail tag_detail 38
+  if not and has_text tag_job has_text tag_acp
+    ret 39
+  end
+  tm_start tmux_send
+  tm_add tmux_enter
+  tm_must
+  tm_line cmd_none
+  await_screen mark_e tag_none 14
+  tm_line cmd_block
+  await_screen mark_f tag_block 15
+  tm_key 2 103
+  await_screen mark_g tag_agents 16
+  if not and has_text tag_job has_text tag_block
+    ret 17
+  end
+  tm_key 106 13
+  tm_line cmd_pass
+  await_screen mark_h tag_done 18
+  if not and has_text tag_pass has_text tag_pct
+    ret 19
+  end
+  tm_line cmd_exit
+  await_screen mark_i tag_exit 20
+  tm_key 2 114
+  tm_line cmd_again
+  await_screen mark_j tag_second 21
+  if not has_text tag_run2
+    ret 22
+  end
+  tm_start tmux_resize
+  tm_dimensions false
+  tm_must
+  width_seen narrow_value 35
+  tm_key 2 120
+  yes = new uchar 1 121
+  tm_type yes
+  tm_line cmd_still
+  await_screen mark_k tag_smaller 23
+  if not has_text tag_sibling
+    ret 24
+  end
+  tm_start tmux_resize
+  tm_dimensions true
+  tm_must
+  width_seen width_value 36
+  tm_line cmd_width
+  await_screen mark_l tag_width 25
+  if not has_text tag_restore
+    ret 26
+  end
+  tm_key 2 116
+  await_screen mark_m tag_tab 27
+  tm_line cmd_tab
+  await_screen mark_n tag_tab_seen 28
+  tm_key 2 91
+  await_screen mark_o tag_restore 29
+  tm_line cmd_lose
+  await_screen mark_warn tag_offline 40
+  tm_line cmd_safe
+  tm_key 2 119
+  await_screen mark_safe tag_recovered 41
+  if has_text tag_offline
+    ret 42
+  end
+  tm_line cmd_fail
+  await_screen mark_p tag_failure 30
+  if ge fopen file_forbidden 0 len file_forbidden 0 0 0
+    ret 31
+  end
+  tm_key 2 113
+  await_screen mark_q tag_confirm 32
+  tm_type yes
+  ret finish_oracle accept_ok
+end

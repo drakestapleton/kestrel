@@ -1,0 +1,327 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+note Only unreaped children forked by this process are eligible for teardown.
+note EOF and wait status arrive independently. Drain the PTY before retiring it.
+global io_poll uchar *
+global poll_frame uchar 8192
+global io_who ulong *
+global io_count ulong 1
+global input_ready ulong 1
+global last_io_error long 1
+text launch_fail "Could not start a terminal. Restart this pane to retry."
+text pt_error "Could not open the pseudo-terminal."
+
+fn retire_fd p ulong to void
+  close_notice p
+  fd = get pane_fd p
+  if ge fd 0
+    put pane_fd p -1
+    r = fclose fd
+  end
+  discard_input p
+end
+
+fn collect_child p ulong to void
+  pid = get pane_pid p
+  if le pid 0
+    ret
+  end
+  rc = child_status pid false
+  if lt rc 0
+    ret
+  end
+  put pane_pid p 0
+  put pane_exit p rc
+  if ne rc 0
+    put pane_failed p 1
+  end
+  changed
+end
+
+fn stop_child p ulong to void
+  retire_fd p
+  collect_child p
+  pid = get pane_pid p
+  if le pid 0
+    ret
+  end
+  note Closing the master sends SIGHUP to the PTY foreground group. Give
+  note the owned session leader time to clean up before escalating.
+  start = monons
+  sent = false
+  while gt get pane_pid p 0 bound 9223372036854775807
+    collect_child p
+    if eq get pane_pid p 0
+      break
+    end
+    elapsed = sub monons start
+    if ge elapsed 1000000000
+      r = killpid int pid 9
+      rc = child_status pid true
+      if ge rc 0
+        put pane_pid p 0
+        put pane_exit p rc
+      end
+      break
+    end
+    if and not sent ge elapsed 250000000
+      r = killpid int pid 15
+      sent = true
+    end
+    delay = sleepns 5000000
+  end
+end
+
+fn release_all to void
+  for j ulong get last_node 0
+    p = add j 1
+    if eq get node_kind p node_leaf
+      retire_fd p
+    end
+  end
+  for j ulong get last_node 0
+    p = add j 1
+    if eq get node_kind p node_leaf
+      stop_child p
+      shutdown_screen p
+    end
+  end
+end
+
+fn close_focus to void
+  p = get focus_pane 0
+  if ne p 0
+    stop_child p
+    shutdown_screen p
+    detach_leaf p
+  end
+end
+
+fn live_pane p ulong to bool
+  ret or gt get pane_pid p 0 ge get pane_fd p 0
+end
+
+fn open_pane p ulong to bool
+  put pane_round p add get pane_round p 1
+  put pane_failed p 0
+  put pane_exit p -1
+  fd = open_master tv p v_height tv p v_width
+  if ge fd 0
+    use_directory p
+    pid = long -1
+    if start_notice p
+      pid = launch_child fd get pane_number p get pane_exec p
+      unused = fclose get ready_writer 0
+      put ready_writer 0 0
+    end
+    if gt pid 0
+      put pane_pid p pid
+      put pane_fd p fd
+      changed
+      ret true
+    end
+    close_notice p
+    r = fclose fd
+    term_bytes p launch_fail len launch_fail
+  else
+    term_bytes p pt_error len pt_error
+  end
+  put pane_exit p 125
+  put pane_failed p 1
+  changed
+  ret false
+end
+
+fn add_pane direction ulong kind ulong to bool
+  parent = get focus_pane 0
+  if ne parent 0
+    observe_directory parent
+  end
+  p = create_leaf direction
+  inherit_directory p parent
+  put pane_exec p kind
+  ret open_pane p
+end
+
+fn restart_pane p ulong shell bool to bool
+  if live_pane p
+    ret false
+  end
+  if shell
+    directory_here p
+    put pane_exec p 0
+  end
+  reset_terminal p
+  discard_input p
+  ret open_pane p
+end
+
+fn pane_state p ulong to ulong
+  if not live_pane p
+    if ne get pane_exit p 0
+      ret st_failed
+    end
+    ret st_closed
+  end
+  r = get record_current p
+  if eq r 0
+    ret 0
+  end
+  ret get record_state r
+end
+
+fn pane_percent p ulong to long
+  s = pane_state p
+  if eq s st_done
+    ret 100
+  end
+  if under_way s
+    ret get record_pct get record_current p
+  end
+  ret -1
+end
+
+fn read_terminal p ulong to void
+  fd = get pane_fd p
+  chunk = new uchar 16384 0
+  r = read fd chunk 0 len chunk
+  if gt r 0
+    term_bytes p chunk ulong r
+    if ne get layout_n 0 0
+      observe_directory p
+    end
+    changed
+    ret
+  end
+  if or eq r -11 eq r -4
+    ret
+  end
+  if and ne r 0 ne r -5
+    put pane_failed p 1
+    put last_io_error 0 r
+  end
+  retire_fd p
+  collect_child p
+  reset_agents p true
+  changed
+end
+
+fn poll_add p ulong fd int events uchar to void
+  idx = get io_count 0
+  base = mul idx 8
+  if ge idx len io_who
+    n = capacity len io_who add idx 1
+    r = enlarge io_who n
+    check_room r
+    r = enlarge io_poll mul n 8
+    check_room r
+  end
+  put io_who idx p
+  for j ulong 4
+    put io_poll add base j uchar and shr ulong fd mul j 8 255
+  end
+  put io_poll add base 4 events
+  put io_poll add base 5 0
+  put io_poll add base 6 0
+  put io_poll add base 7 0
+  put io_count 0 add idx 1
+end
+
+fn poll_batch start ulong count ulong interval long to long
+  off = mul start 8
+  size = mul count 8
+  for i ulong size
+    put poll_frame i get io_poll add off i
+  end
+  r = pollfds poll_frame 0 size interval
+  if le r 0
+    ret r
+  end
+  for j ulong count
+    idx = add start j
+    result = get poll_frame add mul j 8 6
+    if ne result 0
+      p = get io_who idx
+      if eq p host_listener
+        admit_view
+      else
+      if eq p host_user
+        receive_view
+      else
+      if eq p 0
+        put input_ready 0 1
+      else
+        if ne and result 57 0
+          read_terminal p
+        end
+        if and ne and result 4 0 ge get pane_fd p 0
+          if not flush_input p
+            retire_fd p
+            put pane_failed p 1
+          end
+        end
+      end
+      end
+      end
+    end
+  end
+  ret r
+end
+
+fn wait_activity input bool interval long to bool
+  put input_ready 0 0
+  put io_count 0 0
+  if as_host
+    poll_add host_listener get listen_socket 0 1
+    if ge get peer_socket 0 0
+      poll_add host_user get peer_socket 0 1
+    end
+  end
+  if input
+    poll_add 0 input_tty 1
+  end
+  for i ulong get last_node 0
+    p = add i 1
+    if eq get node_kind p node_leaf
+      if ge get pane_fd p 0
+        events = uchar 1
+        if ne get tx_head p 0
+          events = uchar 5
+        end
+        poll_add p get pane_fd p events
+      else
+        if gt get pane_pid p 0
+          collect_child p
+          if or lt interval 0 gt interval 5000000
+            interval = long 5000000
+          end
+        end
+      end
+    end
+  end
+  count = get io_count 0
+  if eq count 0
+    if gt interval 0
+      elapsed = sleepns interval
+    end
+    ret true
+  end
+  note Linux host word pollfds accepts 8192 bytes per call. Split larger sets.
+  if gt count 1024
+    if or lt interval 0 gt interval 10000000
+      interval = long 10000000
+    end
+  end
+  i = ulong 0
+  while lt i count bound 9223372036854775807
+    n = smaller 1024 sub count i
+    result = poll_batch i n interval
+    if and lt result 0 ne result -4
+      put last_io_error 0 result
+      ret false
+    end
+    interval = long 0
+    i = add i n
+  end
+  ret true
+end

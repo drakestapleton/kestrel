@@ -1,0 +1,127 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+note Binary packets use little-endian integers. Never depend on libc layouts.
+text executable_link "/proc/self/exe"
+text companion "symphony"
+text companion_mode "kestrel"
+
+fn companion_path path edit uchar * to ulong
+  n = readlnk executable_link 0 len executable_link path 0 len path
+  if or le n 0 ge n long len path
+    ret 0
+  end
+  prefix = ulong 0
+  for i ulong ulong n
+    if eq get path i 47
+      prefix = add i 1
+    end
+  end
+  if or eq prefix 0 ge add prefix len companion len path
+    ret 0
+  end
+  ret copy_at path prefix companion len companion
+end
+
+fn word_at b view uchar * pos ulong n ulong to ulong
+  v = ulong 0
+  for i ulong n
+    v = or v shl ulong get b add pos i mul i 8
+  end
+  ret v
+end
+
+fn word_put b edit uchar * pos ulong n ulong v ulong to void
+  for i ulong n
+    put b add pos i uchar and shr v mul i 8 255
+  end
+end
+
+fn same_at b view uchar * off ulong s view uchar * to bool
+  if gt add off len s len b
+    ret false
+  end
+  for i ulong len s
+    if ne get b add off i get s i
+      ret false
+    end
+  end
+  ret true
+end
+
+fn equal_n b view uchar * n ulong s view uchar * to bool
+  if ne n len s
+    ret false
+  end
+  ret same_at b 0 s
+end
+
+fn copy_at dst edit uchar * off ulong src view uchar * n ulong to ulong
+  for i ulong n
+    put dst add off i get src i
+  end
+  ret add off n
+end
+
+fn decimal_at b edit uchar * pos ulong value ulong to ulong
+  v = value
+  digits = ulong 1
+  while ge v 10 bound 20
+    v = div v 10
+    digits = add digits 1
+  end
+  v = value
+  for i ulong digits
+    put b add pos sub sub digits i 1 uchar add rem v 10 48
+    v = div v 10
+  end
+  ret add pos digits
+end
+
+fn send_bytes fd int b view uchar * n ulong to bool
+  pos = ulong 0
+  while lt pos n bound 9223372036854775807
+    r = write fd b pos sub n pos
+    if gt r 0
+      pos = add pos ulong r
+    else
+      if ne r -4
+        ret false
+      end
+    end
+  end
+  ret true
+end
+
+fn diagnostic s view uchar * to void
+  ok = send_bytes 2 s len s
+end
+
+fn packet_add b edit uchar * pos ulong s view uchar * n ulong to ulong
+  note Check the host exec packet boundary before changing the packet.
+  if or lt pos 2 gt n 65535
+    ret 0
+  end
+  if gt add add pos 2 n len b
+    ret 0
+  end
+  count = word_at b 0 2
+  if or ge count 1024 and eq len b 4096 ge count 64
+    ret 0
+  end
+  word_put b 0 2 add count 1
+  word_put b pos 2 n
+  ret copy_at b add pos 2 s n
+end
+
+fn packet_text b edit uchar * pos ulong s view uchar * to ulong
+  ret packet_add b pos s len s
+end
+
+fn same_prefix a view uchar * b view uchar * n ulong to bool
+  for i ulong n
+    if ne get a i get b i
+      ret false
+    end
+  end
+  ret true
+end

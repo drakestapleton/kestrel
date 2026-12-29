@@ -1,0 +1,283 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+note Snapshots are opt-in, private mode 0600, replaced atomically. Screen and
+note command contents are deliberately absent. An unknown percentage is null.
+text snapshot_option "--snapshot"
+text snapshot_err "Kestrel: snapshot write failed. The workspace is still running. Ctrl-B w retries.\n"
+text snapshot_end_err "Kestrel: could not write the final snapshot. Earlier status may be stale.\n"
+text snapshot_warn " Snapshot unavailable    Ctrl-B w retry    ? keys"
+text j_running ",\"running\":true"
+text j_finished ",\"running\":false,\"focus\":null,\"tabs\":0,\"panes\":[],\"agents\":[]}\n"
+global snapshot_failed ulong 1
+text snapshot_suffix ".tmp."
+text j_pid "{\"pid\":"
+text j_focus ",\"focus\":"
+text j_tabs ",\"tabs\":"
+text j_panes ",\"panes\":["
+text j_pane "{\"pane\":"
+text j_tab ",\"tab\":"
+text j_rows ",\"rows\":"
+text j_cols ",\"cols\":"
+text j_run ",\"run\":"
+text j_visible ",\"visible\":"
+text j_child ",\"child_pid\":"
+text j_exit ",\"exit\":"
+text j_current ",\"state\":\""
+text j_state ",\"state\":"
+text j_agents "],\"agents\":["
+text j_id ",\"id\":"
+text j_app ",\"app\":"
+text j_model ",\"model\":"
+text j_title ",\"title\":"
+text j_step ",\"step\":"
+text j_kind ",\"kind\":"
+text j_tokens ",\"tokens\":"
+text j_subs ",\"subs\":"
+text j_source ",\"source\":"
+text j_pct ",\"progress\":{\"state\":"
+text j_value ",\"percent\":"
+text j_measured ",\"measured\":"
+text j_selected ",\"current\":"
+text j_bounds ",\"ignored_reports\":"
+text j_ended "]}\n"
+text j_null "null"
+text j_true "true"
+text j_false "false"
+global snapshot_path uchar 4096
+global snapshot_n ulong 1
+global snapshot_copy uchar *
+global snapshot_used ulong 1
+global snapshot_seq ulong 1
+
+fn json_bool yes bool to void
+  if yes
+    say j_true
+  else
+    say j_false
+  end
+end
+
+fn nullable v long to void
+  if lt v 0
+    say j_null
+  else
+    number_out ulong v
+  end
+end
+
+fn record_json r ulong to void
+  p = get record_pane r
+  s = get record_state r
+  pct = get record_pct r
+  say j_pane
+  number_out get pane_number p
+  say j_tab
+  number_out get node_tab_id get node_tab_id p
+  say j_current
+  state_out s
+  byte_out 34
+  say j_id
+  field_out r field_id
+  say j_app
+  field_out app_owner r field_app
+  say j_model
+  field_out r field_model
+  say j_title
+  field_out r field_title
+  say j_step
+  field_out r field_msg
+  say j_kind
+  field_out r field_kind
+  say j_subs
+  number_out get record_subs p
+  say j_tokens
+  n = record_len r field_tokens
+  if eq n 0
+    say j_null
+  else
+    first = ulong 0
+    while lt first sub n 1 bound 20
+      if ne record_byte r field_tokens first 48
+        break
+      end
+      first = add first 1
+    end
+    for j ulong sub n first
+      byte_out record_byte r field_tokens add j first
+    end
+  end
+  say j_source
+  if eq get record_source r src_osc
+    quoted osc_name
+  else
+    quoted legacy_name
+  end
+  say j_selected
+  json_bool eq r get record_current p
+  say j_pct
+  if eq s st_done
+    quoted pct_set
+  else
+    if lt pct 0
+      quoted pct_unknown
+    else
+      if eq s st_block
+        quoted pct_paused
+      else
+        quoted pct_set
+      end
+    end
+  end
+  say j_value
+  if eq s st_done
+    number_out 100
+  else
+    nullable pct
+  end
+  say j_measured
+  json_bool ge pct 0
+  byte_out 125
+  byte_out 125
+end
+
+fn pane_json p ulong to void
+  say j_pane
+  number_out get pane_number p
+  say j_tab
+  number_out get node_tab_id get node_tab_id p
+  say j_rows
+  number_out tv p v_height
+  say j_cols
+  number_out tv p v_width
+  say j_visible
+  json_bool ne get node_visible p 0
+  say j_run
+  number_out get pane_round p
+  say j_child
+  nullable get pane_pid p
+  say j_exit
+  nullable long get pane_exit p
+  say j_current
+  state_out pane_state p
+  byte_out 34
+  say j_bounds
+  number_out get record_ignored p
+  byte_out 125
+end
+
+fn snapshot_json to void
+  begin_output
+  say j_pid
+  number_out ulong getpid
+  say j_running
+  say j_focus
+  if ne get focus_pane 0 0
+    number_out get pane_number get focus_pane 0
+  else
+    say j_null
+  end
+  say j_tabs
+  number_out get tab_count 0
+  say j_panes
+  comma = false
+  for i ulong get last_node 0
+    p = add i 1
+    if eq get node_kind p node_leaf
+      if comma
+        byte_out 44
+      end
+      pane_json p
+      comma = true
+    end
+  end
+  say j_agents
+  comma = false
+  for j ulong get record_last 0
+    r = add j 1
+    if ne get record_pane r 0
+      if comma
+        byte_out 44
+      end
+      record_json r
+      comma = true
+    end
+  end
+  say j_ended
+end
+
+fn snapshot_same n ulong to bool
+  if ne n get snapshot_used 0
+    ret false
+  end
+  for i ulong n
+    if ne get snapshot_copy i get out_data i
+      ret false
+    end
+  end
+  ret true
+end
+
+fn atomic_snapshot to bool
+  ret atomic_file snapshot_path get snapshot_n 0 false
+end
+
+fn publish_snapshot to bool
+  if or eq get snapshot_n 0 0 eq get pane_changed 0 0
+    ret true
+  end
+  put pane_changed 0 0
+  snapshot_json
+  n = get out_len 0
+  if and eq get snapshot_failed 0 0 snapshot_same n
+    ret true
+  end
+  if not atomic_snapshot
+    ret false
+  end
+  if gt n len snapshot_copy
+    r = enlarge snapshot_copy capacity len snapshot_copy n
+    check_room r
+  end
+  for i ulong n
+    put snapshot_copy i get out_data i
+  end
+  put snapshot_used 0 n
+  ret true
+end
+
+fn update_snapshot to void
+  note A lost output directory must not tear down an active shell.
+  if or eq get snapshot_n 0 0 eq get pane_changed 0 0
+    ret
+  end
+  if publish_snapshot
+    if ne get snapshot_failed 0 0
+      put snapshot_failed 0 0
+      put dirty 0 1
+    end
+  else
+    if eq get snapshot_failed 0 0
+      put snapshot_failed 0 1
+      put dirty 0 1
+      if as_host
+        diagnostic snapshot_err
+      end
+    end
+  end
+end
+
+fn end_snapshot owner ulong to bool
+  note The guard survives loss of the UI. Preserve its original owner's PID.
+  if eq get snapshot_n 0 0
+    ret true
+  end
+  begin_output
+  say j_pid
+  number_out owner
+  say j_finished
+  if not atomic_snapshot
+    diagnostic snapshot_end_err
+    ret false
+  end
+  ret true
+end

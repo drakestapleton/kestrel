@@ -1,0 +1,251 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+note Linux PTY and termios. Only fixed requests with exact kernel struct sizes.
+text ptmx_path "/dev/ptmx"
+text pts_prefix "/dev/pts/"
+text term_env "TERM=xterm-256color"
+text color_env "COLORTERM=truecolor"
+text shell_env "SHELL=/bin/sh"
+text shell_path "/bin/sh"
+text shell_interactive "-i"
+text missing_companion "Kestrel: could not open Symphony. Keep symphony beside kestrel. Ctrl-B r retries, Ctrl-B e opens a shell.\n"
+const program_shell ulong 0
+const program_explicit ulong 1
+const program_symphony ulong 2
+global child_kind ulong 1
+text path_key "PATH="
+text home_key "HOME="
+text user_key "USER="
+text login_key "LOGNAME="
+text temp_key "TMPDIR="
+text lang_key "LANG="
+text lc_key "LC_"
+text zone_key "TZ="
+note Two named settings for Symphony. Neither one is a credential.
+text port_key "SYM_BACKEND_PORT="
+text compiler_key "OMC="
+text fallback_path "PATH=/usr/local/bin:/usr/bin:/bin"
+text pane_key "KESTREL_PANE="
+text exec_error "Kestrel: could not run the requested program.\n"
+text cwd_problem "Kestrel: saved directory unavailable. Ctrl-B r retries, Ctrl-B e starts here instead.\n"
+global child_dir uchar 4096
+global child_dir_n ulong 1
+global ready_writer int 1
+text cwd_ok "1"
+global child_args uchar 65536
+global arg_bytes ulong 1
+global term_orig uchar 36
+global pt_status uchar 4
+global pt_id ulong 1
+
+fn terminal_size fd int size edit uchar * to bool
+  ret eq devctl fd uint 21523 size 0 8 0
+end
+
+fn set_size fd int rows ulong cols ulong to bool
+  if or or eq rows 0 eq cols 0 or gt rows 65535 gt cols 65535
+    ret false
+  end
+  size = new uchar 8 0
+  word_put size 0 2 rows
+  word_put size 2 2 cols
+  ret eq devctl fd uint 21524 size 0 8 0
+end
+
+fn term_save fd int to bool
+  ret eq devctl fd uint 21505 term_orig 0 36 0
+end
+
+fn term_raw fd int to bool
+  raw = new uchar 36 0
+  note Keep the line discipline, control bytes and hardware settings.
+  for i ulong 36
+    put raw i get term_orig i
+  end
+  word_put raw 0 4 0
+  word_put raw 4 4 0
+  word_put raw 12 4 0
+  put raw 22 0
+  put raw 23 1
+  ret eq devctl fd uint 21506 raw 0 36 0
+end
+
+fn term_restore fd int to bool
+  ret eq devctl fd uint 21506 term_orig 0 36 0
+end
+
+fn prepare_env child_env edit uchar * id ulong to ulong
+  word_put child_env 0 2 0
+  e = packet_text child_env 2 term_env
+  e = packet_text child_env e color_env
+  e = packet_text child_env e shell_env
+  has_path = false
+  entry = new uchar 4096 0
+  for i ulong ulong envcnt
+    n = envread i entry 0 len entry
+    if gt n 0
+      size = ulong n
+      if lt size len entry
+        put entry size 0
+      end
+      keep = or same_at entry 0 home_key same_at entry 0 user_key
+      keep = or keep or same_at entry 0 login_key same_at entry 0 temp_key
+      keep = or keep or same_at entry 0 lang_key same_at entry 0 lc_key
+      keep = or keep same_at entry 0 zone_key
+      keep = or keep or same_at entry 0 port_key same_at entry 0 compiler_key
+      if eq id 0
+        keep = or keep same_at entry 0 pane_key
+      end
+      if same_at entry 0 path_key
+        has_path = true
+        keep = true
+      end
+      if keep
+        e = packet_add child_env e entry size
+      end
+    end
+  end
+  if not has_path
+    e = packet_text child_env e fallback_path
+  end
+  if eq id 0
+    ret e
+  end
+  var = new uchar 40 0
+  pos = copy_at var 0 pane_key len pane_key
+  pos = decimal_at var pos id
+  ret packet_add child_env e var pos
+end
+
+fn save_command a view uchar * n ulong to void
+  for i ulong n
+    put child_args i get a i
+  end
+  put arg_bytes 0 n
+end
+
+fn shell_command to void
+  buf = new uchar 32 0
+  a = packet_text buf 2 shell_path
+  a = packet_text buf a shell_interactive
+  save_command buf a
+end
+
+note Use the executable directory even after a pane changes directories.
+note Never search a project's PATH or evaluate a string in a login shell.
+fn companion_command to bool
+  path = new uchar 4096 0
+  buf = new uchar 8192 0
+  size = companion_path path
+  if eq size 0
+    ret false
+  end
+  pos = packet_add buf 2 path size
+  pos = packet_text buf pos companion_mode
+  if eq pos 0
+    ret false
+  end
+  save_command buf pos
+  ret true
+end
+
+fn attach_child master int id ulong to int
+  if lt setsid 0
+    ret 124
+  end
+  path = new uchar 32 0
+  pos = copy_at path 0 pts_prefix len pts_prefix
+  pos = decimal_at path pos get pt_id 0
+  note A session leader opening its own slave acquires the controlling tty.
+  slave = int fopen path 0 pos 2 0
+  if lt slave 0
+    ret 125
+  end
+  r = fclose master
+  for j ulong 3
+    if ne slave int j
+      if ne dupfd slave int j 0 long j
+        ret 126
+      end
+    end
+  end
+  if gt get child_dir_n 0 0
+    if ne chdir child_dir 0 get child_dir_n 0 0
+      diagnostic cwd_problem
+      ret 125
+    end
+  end
+  if gt get ready_writer 0 0
+    notify = send_bytes get ready_writer 0 cwd_ok 1
+    unused = fclose get ready_writer 0
+  end
+  child_env = new uchar 4096 0
+  e = prepare_env child_env id
+  if and ne e 0 ne get arg_bytes 0 0
+    err = execenv child_args 0 get arg_bytes 0 child_env 0 e
+  end
+  if eq get child_kind 0 program_symphony
+    diagnostic missing_companion
+  else
+    diagnostic exec_error
+  end
+  ret 127
+end
+
+fn open_master rows ulong cols ulong to int
+  note O_RDWR | O_NOCTTY | O_NONBLOCK | O_CLOEXEC.
+  fd = int fopen ptmx_path 0 len ptmx_path 0x80902 0
+  if lt fd 0
+    ret fd
+  end
+  val = new uchar 4 0
+  if eq devctl fd uint 1074025521 val 0 4 0
+    if eq devctl fd uint 2147767344 val 0 4 0
+      if set_size fd rows cols
+        put pt_id 0 word_at val 0 4
+        ret fd
+      end
+    end
+  end
+  r = fclose fd
+  ret -1
+end
+
+fn launch_child fd int id ulong kind ulong to long
+  pid = fork
+  if eq pid 0
+    put child_kind 0 kind
+    if eq kind program_shell
+      shell_command
+    end
+    if eq kind program_symphony
+      if not companion_command
+        put arg_bytes 0 0
+      end
+    end
+    exit attach_child fd id
+  end
+  ret pid
+end
+
+fn child_status pid long block bool to int
+  if le pid 0
+    ret -1
+  end
+  options = int 1
+  if block
+    options = int 0
+  end
+  r = waitpid int pid pt_status 0 4 options
+  if or eq r 0 eq r -4
+    ret -1
+  end
+  if ne r pid
+    ret 125
+  end
+  sig = and get pt_status 0 127
+  if ne sig 0
+    ret add int sig 128
+  end
+  ret int get pt_status 1
+end

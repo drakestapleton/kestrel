@@ -1,0 +1,259 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+note A foreground host owns its PTYs. A separate, same-uid viewer lends its
+note terminal until detach. Linux abstract sockets disappear on final close.
+note No process is installed, discovered by PID, or started in the background.
+text host_option "serve"
+text viewer_option "attach"
+text session_namespace "kestrel.omega."
+text view_open "/dev/tty"
+text view_ok "ready"
+text view_decline "busy"
+text view_take "attach"
+text view_end "detached"
+text host_fail "Kestrel: name unavailable. No workspace was replaced.\n"
+text viewer_fail "Kestrel: no matching local host or the session is already attached.\n"
+text host_notice "Kestrel: local workspace ready. Attach by name from a second terminal. Ctrl-B D detaches the viewer.\n"
+text viewer_help " Ctrl-B    D detach   v split   n next   g agents   ? keys   q quit host"
+const host_listener ulong 0xfffffffffffffffe
+const host_user ulong 0xfffffffffffffffd
+global local_role ulong 1
+global listen_socket int 1
+global peer_socket int 1
+global peer_terminal int 1
+global linked_since long 1
+global detach_needed ulong 1
+global endpoint uchar 110
+global endpoint_len ulong 1
+
+fn as_host to bool
+  ret eq get local_role 0 1
+end
+
+fn can_display to bool
+  ret or not as_host ge get peer_terminal 0 0
+end
+
+fn input_tty to int
+  if as_host
+    ret get peer_terminal 0
+  end
+  ret 0
+end
+
+fn output_tty to int
+  if as_host
+    ret get peer_terminal 0
+  end
+  ret 1
+end
+
+fn endpoint_name name view uchar * n ulong to bool
+  note AF_UNIX sun_path is 108 bytes including the initial NUL.
+  buf = new uchar 110 0
+  put buf 0 1
+  pos = copy_at buf 3 session_namespace len session_namespace
+  pos = decimal_at buf pos ulong geteuid
+  put buf pos 46
+  pos = add pos 1
+  if or eq n 0 gt add pos n len buf
+    ret false
+  end
+  for i ulong n
+    c = get name i
+    if not name_char c
+      ret false
+    end
+    put buf add pos i c
+  end
+  size = add pos n
+  for j ulong size
+    put endpoint j get buf j
+  end
+  put endpoint_len 0 size
+  ret true
+end
+
+fn same_owner fd int to bool
+  creds = new uchar 12 0
+  if ne peercred fd creds 0 12 0
+    ret false
+  end
+  ret and eq word_at creds 4 4 ulong geteuid eq getuid geteuid
+end
+
+fn send_mark fd int mark view uchar * to bool
+  ret eq send fd mark 0 len mark 0 long len mark
+end
+
+fn read_mark fd int mark view uchar * to bool
+  msg = new uchar 16 0
+  r = recv fd msg 0 len msg 0
+  if ne r long len mark
+    ret false
+  end
+  ret same_at msg 0 mark
+end
+
+fn disconnect_view to void
+  tty = get peer_terminal 0
+  if ge tty 0
+    rc = fclose tty
+    put peer_terminal 0 -1
+  end
+  fd = get peer_socket 0
+  if ge fd 0
+    ok = send_mark fd view_end
+    rc = fclose fd
+    put peer_socket 0 -1
+  end
+  put detach_needed 0 0
+  put input_ready 0 0
+  put pasting 0 0
+  put pending_n 0 0
+  put key_prefix 0 0
+  put ask_action 0 0
+  put overview 0 0
+end
+
+fn receive_view to void
+  fd = get peer_socket 0
+  if lt fd 0
+    ret
+  end
+  if ge get peer_terminal 0 0
+    disconnect_view
+    ret
+  end
+  req = new uchar 16 0
+  transfer = new uchar 4 255
+  size = new uchar 8 0
+  r = recvfd fd req 0 len req transfer 0 4
+  if le r 0
+    disconnect_view
+    ret
+  end
+  handle = word_at transfer 0 4
+  if not between handle 3 2147483647
+    disconnect_view
+    ret
+  end
+  tty = int handle
+  if and equal_n req ulong r view_take terminal_size tty size
+    put peer_terminal 0 tty
+    put full_redraw 0 1
+    changed
+  else
+    rc = fclose tty
+    disconnect_view
+  end
+end
+
+fn admit_view to void
+  fd = int accept get listen_socket 0 2048
+  if lt fd 0
+    ret
+  end
+  if not same_owner fd
+    r = fclose fd
+    ret
+  end
+  if ge get peer_socket 0 0
+    ok = send_mark fd view_decline
+    r = fclose fd
+    ret
+  end
+  if not send_mark fd view_ok
+    r = fclose fd
+    ret
+  end
+  put linked_since 0 monons
+  put peer_socket 0 fd
+end
+
+fn host_open to bool
+  put listen_socket 0 -1
+  put peer_socket 0 -1
+  put peer_terminal 0 -1
+  fd = int socknew 1 2053 0
+  if lt fd 0
+    ret false
+  end
+  if eq bind fd endpoint 0 get endpoint_len 0 0
+    if eq listen fd 2147483647 0
+      put listen_socket 0 fd
+      put term_cols 0 80
+      put term_rows 0 24
+      ret true
+    end
+  end
+  r = fclose fd
+  ret false
+end
+
+fn host_close to void
+  disconnect_view
+  if ge get listen_socket 0 0
+    r = fclose get listen_socket 0
+    put listen_socket 0 -1
+  end
+end
+
+fn view_wait fd int to int
+  if ne connect fd endpoint 0 get endpoint_len 0 0
+    ret 69
+  end
+  if not same_owner fd
+    ret 69
+  end
+  if le waitio fd 1 5000000000 0
+    ret 69
+  end
+  if not read_mark fd view_ok
+    ret 69
+  end
+  tty = int fopen view_open 0 len view_open 258 0
+  if lt tty 0
+    ret 74
+  end
+  if not guard_arm
+    rc = fclose tty
+    ret 71
+  end
+  if not and term_raw 0 enter_workspace
+    rc = fclose tty
+    ret 74
+  end
+  sent = sendfd fd tty view_take 0 len view_take
+  rc = fclose tty
+  if ne sent long len view_take
+    ret 74
+  end
+  if not read_mark fd view_end
+    ret 74
+  end
+  ret 0
+end
+
+fn attach_window to int
+  if not and term_save 0 resize_host
+    diagnostic want_terminal
+    ret 64
+  end
+  if not guard_start
+    ret 71
+  end
+  fd = int socknew 1 5 0
+  code = int 69
+  if ge fd 0
+    code = view_wait fd
+    rc = fclose fd
+  end
+  if not guard_end
+    ret 74
+  end
+  if eq code 69
+    diagnostic viewer_fail
+  end
+  ret code
+end

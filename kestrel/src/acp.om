@@ -1,0 +1,333 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+note One-way listener for a copy of the selected session's ACP notifications.
+note No requests, permissions, response IDs or user text are written back.
+note Match the 65536-byte backend frame in kestrel-acp src/01_state.om.
+note The reader needs four uint cells per possible token plus its header.
+const acp_line ulong 65536
+const acp_tape ulong 262160
+text acp_cmd "acp-progress"
+text acp_usage "Usage: kestrel acp-progress NAME SESSION < updates.ndjson\n"
+text acp_invalid "Kestrel: rejected an invalid or truncated ACP frame.\n"
+text acp_version "jsonrpc"
+text acp_two "2.0"
+text acp_method "method"
+text acp_params "params"
+text acp_session "sessionId"
+text acp_update "update"
+text acp_change "sessionUpdate"
+text acp_notify "session/update"
+text acp_permission "session/request_permission"
+text acp_plan "plan"
+text acp_document "plan_update"
+text acp_removed "plan_removed"
+text acp_identifier "planId"
+text acp_file "file"
+text acp_type "type"
+text acp_items "items"
+text acp_markdown "markdown"
+text acp_entries "entries"
+text acp_status "status"
+text acp_completed "completed"
+text acp_active "in_progress"
+text acp_pending "pending"
+text acp_content "content"
+text acp_tool "tool_call"
+text acp_msg ":msg="
+text acp_kind ":kind=permission"
+text b64_alphabet "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+global acp_wanted uchar 65536
+global acp_wanted_n ulong 1
+global acp_plan_id uchar 65536
+global acp_plan_n ulong 1
+global acp_step uchar 2048
+global acp_step_n ulong 1
+global acp_last long 1
+global acp_blocked ulong 1
+global acp_bad ulong 1
+
+fn acp_member s view uchar acp_line t view uint acp_tape obj ulong name view uchar * to ulong
+  if ne js_type t obj jsobj
+    ret jsnone
+  end
+  key = js_first t obj
+  value = jsnone
+  while ne key jsnone bound 65536
+    if js_streq s js_off t key name
+      if ne value jsnone
+        put acp_bad 0 1
+        ret jsnone
+      end
+      value = add key 1
+    end
+    key = js_mnext t key
+  end
+  ret value
+end
+
+fn acp_equal s view uchar acp_line t view uint acp_tape tok ulong name view uchar * to bool
+  if ne js_type t tok jsstr
+    ret false
+  end
+  ret js_streq s js_off t tok name
+end
+
+fn selected_session s view uchar acp_line t view uint acp_tape token ulong to bool
+  if ne js_type t token jsstr
+    ret false
+  end
+  id = new uchar acp_line 0
+  n = js_sget s js_off t token id
+  if ne n long get acp_wanted_n 0
+    ret false
+  end
+  for i ulong ulong n
+    if ne get id i get acp_wanted i
+      ret false
+    end
+  end
+  ret true
+end
+
+fn plan_detail s view uchar acp_line t view uint acp_tape content ulong to void
+  if ne js_type t content jsstr
+    ret
+  end
+  label = new uchar 2048 0
+  n = js_sget s js_off t content label
+  if le n 0
+    ret
+  end
+  if not clean_text label 0 ulong n
+    ret
+  end
+  for i ulong ulong n
+    put acp_step i get label i
+  end
+  put acp_step_n 0 ulong n
+end
+
+fn plan_entries s view uchar acp_line t view uint acp_tape obj ulong to long
+  entries = acp_member s t obj acp_entries
+  if ne js_type t entries jsarr
+    ret -2
+  end
+  cur = js_first t entries
+  completed = ulong 0
+  total = ulong 0
+  put acp_step_n 0 0
+  while ne cur jsnone bound 65536
+    status = acp_member s t cur acp_status
+    if acp_equal s t status acp_completed
+      completed = add completed 1
+    else
+      if acp_equal s t status acp_active
+        if eq get acp_step_n 0 0
+          content = acp_member s t cur acp_content
+          plan_detail s t content
+        end
+      else
+        if not acp_equal s t status acp_pending
+          ret -2
+        end
+      end
+    end
+    total = add total 1
+    cur = js_enext t cur
+  end
+  ret measured completed total
+end
+
+fn plan_document s view uchar acp_line t view uint acp_tape item ulong removed bool to long
+  key = acp_member s t item acp_identifier
+  if ne js_type t key jsstr
+    ret -2
+  end
+  id = new uchar acp_line 0
+  size = js_sget s js_off t key id
+  if le size 0
+    ret -2
+  end
+  n = ulong size
+  current = and eq get acp_plan_n 0 n same_prefix acp_plan_id id n
+  if not removed
+    kind = acp_member s t item acp_type
+    if acp_equal s t kind acp_items
+      for i ulong n
+        put acp_plan_id i get id i
+      end
+      put acp_plan_n 0 n
+      put acp_blocked 0 0
+      ret plan_entries s t item
+    end
+    if not or acp_equal s t kind acp_markdown acp_equal s t kind acp_file
+      ret -3
+    end
+    if not current
+      if or ne get acp_plan_n 0 0 ge get acp_last 0 0
+        ret -3
+      end
+    end
+  else
+    if not current
+      ret -3
+    end
+  end
+  note Removing the tracked checklist or replacing it with prose removes
+  note the denominator. Do not read file URIs or resurrect a stale ratio.
+  put acp_step_n 0 0
+  put acp_plan_n 0 0
+  ret -1
+end
+
+fn plan_event s view uchar acp_line t view uint acp_tape to long
+  put acp_bad 0 0
+  if ne js_type t 0 jsobj
+    ret -2
+  end
+  version = acp_member s t 0 acp_version
+  if not acp_equal s t version acp_two
+    ret -2
+  end
+  method = acp_member s t 0 acp_method
+  permission = acp_equal s t method acp_permission
+  if not or permission acp_equal s t method acp_notify
+    ret -3
+  end
+  params = acp_member s t 0 acp_params
+  session = acp_member s t params acp_session
+  if not selected_session s t session
+    ret -3
+  end
+  if permission
+    put acp_blocked 0 1
+    ret get acp_last 0
+  end
+  update = acp_member s t params acp_update
+  change = acp_member s t update acp_change
+  if acp_equal s t change acp_tool
+    put acp_blocked 0 0
+    ret get acp_last 0
+  end
+  if acp_equal s t change acp_plan
+    put acp_plan_n 0 0
+    put acp_blocked 0 0
+    ret plan_entries s t update
+  end
+  if acp_equal s t change acp_document
+    item = acp_member s t update acp_plan
+    ret plan_document s t item false
+  end
+  if acp_equal s t change acp_removed
+    ret plan_document s t update true
+  end
+  ret -3
+end
+
+fn plan_meta to void
+  if ne get acp_blocked 0 0
+    say acp_kind
+  end
+  n = get acp_step_n 0
+  if eq n 0
+    ret
+  end
+  say acp_msg
+  acc = ulong 0
+  bits = ulong 0
+  for i ulong n
+    acc = or shl acc 8 ulong get acp_step i
+    bits = add bits 8
+    while ge bits 6 bound 2
+      bits = sub bits 6
+      byte_out get b64_alphabet and shr acc bits 63
+    end
+    acc = and acc sub shl ulong 1 bits 1
+  end
+  if gt bits 0
+    byte_out get b64_alphabet shl acc sub 6 bits
+    byte_out 61
+    if eq bits 2
+      byte_out 61
+    end
+  end
+end
+
+fn acp_input app view uchar * size ulong to int
+  buf = new uchar acp_line 0
+  tape = new uint acp_tape 0
+  chunk = new uchar 8192 0
+  if ne js_init tape acp_line jsdcap 0
+    ret 70
+  end
+  put acp_last 0 -1
+  used = ulong 0
+  while true bound 9223372036854775807
+    n = read 0 chunk 0 len chunk
+    if eq n 0
+      if ne used 0
+        ret 65
+      end
+      ret 0
+    end
+    if and lt n 0 ne n -4
+      ret 74
+    end
+    if gt n 0
+      for j ulong ulong n
+        c = get chunk j
+        if eq c 10
+          if gt used 0
+            if lt js_parse buf tape used 0
+              ret 65
+            end
+            pct = plan_event buf tape
+            if or eq pct -2 ne get acp_bad 0 0
+              ret 65
+            end
+            if ge pct -1
+              put acp_last 0 pct
+              state = st_work
+              if ne get acp_blocked 0 0
+                state = st_block
+              end
+              if not report_event app size state pct
+                ret 74
+              end
+            end
+            used = ulong 0
+          end
+        else
+          if ge used acp_line
+            ret 65
+          end
+          put buf used c
+          used = add used 1
+        end
+      end
+    end
+  end
+  ret 70
+end
+
+fn acp_run to int
+  app = new uchar 32 0
+  if ne argcnt 4
+    diagnostic acp_usage
+    ret 64
+  end
+  n = argread 2 app 0 len app
+  size = argread 3 acp_wanted 0 len acp_wanted
+  if or le n 0 le size 0
+    ret 64
+  end
+  if not runner_name app ulong n
+    ret 64
+  end
+  put acp_wanted_n 0 ulong size
+  res = acp_input app ulong n
+  if eq res 65
+    diagnostic acp_invalid
+  end
+  ret res
+end

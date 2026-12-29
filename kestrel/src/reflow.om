@@ -1,0 +1,146 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+note Rewrap the primary screen in two passes. Count the logical rows and
+note locate the cursor first. Then write to the new screen or to scrollback.
+note The alternate screen belongs to a full-screen application and stays
+note coordinate-addressed. Its application receives the real window change.
+global flow_line ulong 1
+global flow_screen ulong 1
+global flow_width ulong 1
+global flow_height ulong 1
+global flow_first ulong 1
+global flow_x ulong 1
+global flow_y ulong 1
+global flow_cursor_x ulong 1
+global flow_cursor_y ulong 1
+global flow_cursor_wrap ulong 1
+global flow_pass ulong 1
+
+fn measure_row pos ulong n ulong to ulong
+  while ne n 0 bound 65535
+    k = sub add pos n 1
+    if or ne get glyph k 0 ne get paint k 0
+      break
+    end
+    n = sub n 1
+  end
+  ret n
+end
+
+fn wrap_finish p ulong soft uchar to void
+  row = get flow_y 0
+  if eq get flow_pass 0 1
+    line_buffer = get flow_line 0
+    width = get flow_width 0
+    put wraps line_buffer soft
+    top = get flow_first 0
+    if lt row top
+      save_line p line_buffer width
+    else
+      if lt sub row top get flow_height 0
+        dest = add get flow_screen 0 mul sub row top width
+        copy_cells dest line_buffer width
+        put wraps dest soft
+      end
+    end
+    blank_cells line_buffer width 0
+  end
+  put flow_x 0 0
+  put flow_y 0 add row 1
+end
+
+fn wrap_cursor to void
+  x = get flow_x 0
+  put flow_cursor_wrap 0 0
+  if eq x get flow_width 0
+    x = sub x 1
+    put flow_cursor_wrap 0 1
+  end
+  put flow_cursor_x 0 x
+  put flow_cursor_y 0 get flow_y 0
+end
+
+fn wrap_cell p ulong src ulong cursor bool to void
+  g = get glyph src
+  if eq g wide_tail
+    ret
+  end
+  n = larger 1 width_of and g cp_mask
+  if gt n get flow_width 0
+    g = ulong 65533
+    n = ulong 1
+  end
+  if gt add get flow_x 0 n get flow_width 0
+    wrap_finish p 1
+  end
+  if cursor
+    wrap_cursor
+  end
+  if eq get flow_pass 0 1
+    dest = add get flow_line 0 get flow_x 0
+    put glyph dest g
+    put paint dest get paint src
+    if eq n 2
+      put glyph add dest 1 wide_tail
+      put paint add dest 1 get paint src
+    end
+  end
+  put flow_x 0 add get flow_x 0 n
+end
+
+fn wrap_pass p ulong x ulong y ulong rows ulong to void
+  put flow_x 0 0
+  put flow_y 0 0
+  width = tv p v_width
+  for j ulong rows
+    pos = add tv p v_main mul j width
+    n = measure_row pos width
+    if eq j y
+      n = larger n x
+    end
+    for i ulong n
+      wrap_cell p add pos i and eq j y eq i x
+    end
+    if and eq j y eq x n
+      wrap_cursor
+    end
+    if or eq get wraps pos 0 eq add j 1 rows
+      wrap_finish p 0
+    end
+  end
+end
+
+fn reflow_main p ulong width ulong height ulong x ulong y ulong to void
+  old = tv p v_main
+  w = tv p v_width
+  rows = tv p v_height
+  while gt rows add y 1 bound 65535
+    pos = add old mul sub rows 1 w
+    if ne measure_row pos w 0
+      break
+    end
+    rows = sub rows 1
+  end
+  put flow_width 0 width
+  put flow_height 0 height
+  put flow_pass 0 0
+  put flow_cursor_x 0 0
+  put flow_cursor_y 0 0
+  put flow_cursor_wrap 0 0
+  if and lt x w gt x 0
+    if eq get glyph add add old mul y w x wide_tail
+      x = sub x 1
+    end
+  end
+  wrap_pass p x y rows
+  first = smaller get flow_cursor_y 0 back_by get flow_y 0 height
+  put flow_first 0 first
+  put flow_pass 0 1
+  put flow_line 0 cell_block width
+  put flow_screen 0 cell_block mul width height
+  wrap_pass p x y rows
+  put flow_cursor_y 0 back_by get flow_cursor_y 0 first
+  discard_block get flow_line 0
+  discard_block old
+  sv p v_main get flow_screen 0
+end

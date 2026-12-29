@@ -1,0 +1,173 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+note Linux AArch64 struct stat fields from asm-generic/stat.h. Check the
+note file identity before replacing a layout. Keep the advisory lock across
+note atomic rename. Deleting the active layout does not create a new copy.
+fn same_inode fd int path view uchar * n ulong to bool
+  a = new uchar 128 0
+  b = new uchar 128 0
+  if ne fstat fd a 0 128 0
+    ret false
+  end
+  if ne lstat path 0 n b 0 128 0
+    ret false
+  end
+  ret and eq word_at a 0 8 word_at b 0 8 eq word_at a 8 8 word_at b 8 8
+end
+
+fn read_layout fd int to bool
+  note Parse a complete, closed tree before forking even one pane.
+  buf = new uchar 8192 0
+  line = new uchar layout_row_bytes 0
+  tape = new uint 40 0
+  if ne js_init tape layout_row_bytes jsdcap 0
+    ret false
+  end
+  used = ulong 0
+  while true bound 9223372036854775807
+    r = read fd buf 0 len buf
+    if eq r 0
+      ret and eq used 0 eq get restore_done 0 1
+    end
+    if and lt r 0 ne r -4
+      ret false
+    end
+    if gt r 0
+      for i ulong ulong r
+        c = get buf i
+        if eq c 10
+          if or eq used 0 lt js_parse line tape used 0
+            ret false
+          end
+          if not restore_row line tape
+            ret false
+          end
+          used = ulong 0
+        else
+          if eq used len line
+            ret false
+          end
+          put line used c
+          used = add used 1
+        end
+      end
+    end
+  end
+  ret false
+end
+
+fn layout_open to bool
+  put layout_fd 0 -1
+  n = get layout_n 0
+  if eq n 0
+    ret true
+  end
+  if and eq get snapshot_n 0 n same_prefix snapshot_path layout_path n
+    ret false
+  end
+  info = new uchar 128 0
+  exists = lstat layout_path 0 n info 0 128
+  if eq exists -2
+    ret true
+  end
+  if ne exists 0
+    ret false
+  end
+  if ne and word_at info 16 4 0xf000 0x8000
+    ret false
+  end
+  note Linux ARM64 O_NOFOLLOW, O_NONBLOCK and O_CLOEXEC.
+  fd = int fopen layout_path 0 n 0x88800 0
+  if lt fd 0
+    ret false
+  end
+  if or ne flock fd 6 0 ne fstat fd info 0 128 0
+    r = fclose fd
+    ret false
+  end
+  put layout_fd 0 fd
+  if or ne word_at info 24 4 ulong geteuid not same_inode fd layout_path n
+    ret false
+  end
+  if ne and word_at info 16 4 0xf000 0x8000
+    ret false
+  end
+  if ne get snapshot_n 0 0
+    if same_inode fd snapshot_path get snapshot_n 0
+      ret false
+    end
+  end
+  ret read_layout fd
+end
+
+fn seed_layout kind ulong to bool
+  if or eq get layout_n 0 0 ne get pane_count 0 0
+    ret true
+  end
+  p = create_leaf node_tab
+  put pane_exec p kind
+  directory_here p
+  if not save_layout
+    ret false
+  end
+  put layout_changed 0 0
+  if gt get snapshot_n 0 0
+    if same_inode get layout_fd 0 snapshot_path get snapshot_n 0
+      ret false
+    end
+  end
+  ret true
+end
+
+fn atomic_file dest view uchar * n ulong durable bool to bool
+  name = new uchar 4096 0
+  pair = new uchar 4096 0
+  if gt add n add 41 len snapshot_suffix len name
+    ret false
+  end
+  pos = copy_at name 0 dest n
+  pos = copy_at name pos snapshot_suffix len snapshot_suffix
+  pos = decimal_at name pos ulong getpid
+  put name pos 46
+  pos = decimal_at name add pos 1 get snapshot_seq 0
+  put snapshot_seq 0 add get snapshot_seq 0 1
+  bytes = packet_add pair 2 name pos
+  bytes = packet_add pair bytes dest n
+  if eq bytes 0
+    ret false
+  end
+  fd = int fopen name 0 pos 0x800c1 384
+  if lt fd 0
+    ret false
+  end
+  ok = finish_output fd
+  if durable
+    old = get layout_fd 0
+    flags = int 1
+    if ge old 0
+      ok = and ok same_inode old dest n
+      flags = int 0
+    end
+    if and ok eq flock fd 6 0
+      if eq fsync fd 0
+        if eq renames pair 0 bytes flags 0
+          put layout_fd 0 fd
+          if ge old 0
+            closed = fclose old
+          end
+          ret true
+        end
+      end
+    end
+    r = fclose fd
+  else
+    r = fclose fd
+    if and ok eq r 0
+      if eq renames pair 0 bytes 0 0
+        ret true
+      end
+    end
+  end
+  rc = unlink name 0 pos
+  ret false
+end

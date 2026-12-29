@@ -1,0 +1,347 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+note Optional private layout. Ordered JSON lines keeps very deep split trees
+note independent of the parser's nesting limit. No prior command or terminal
+note output is retained. Restore only shells and the built-in agent kind.
+text layout_option "--layout"
+text layout_issue "Kestrel: invalid, unreadable or busy layout. Use a dedicated private file.\n"
+text layout_init_error "Kestrel: cannot create a private layout at that path.\n"
+text layout_write_error "Kestrel: could not save the layout. The workspace is still open.\n"
+text layout_warning " Layout unavailable    Ctrl-B w retry"
+text key_session "workspace"
+text key_tab "tab"
+text key_leaf "shell"
+text key_symphony "symphony"
+text key_rows "below"
+text key_cols "across"
+text key_end "end"
+text row_start_json "\n["
+text layout_start "["
+text layout_close "]\n"
+global layout_path uchar 4096
+global layout_n ulong 1
+global layout_fd int 1
+global layout_failed ulong 1
+note One directory at the Linux path limit in the worst JSON escape form
+note plus two 64-bit counters, tag and separators. Four scalar fields at most.
+const layout_row_bytes ulong 24640
+const bad_number ulong 0xffffffffffffffff
+global wanted_focus ulong 1
+global restore_done ulong 1
+global restore_pending ulong 1
+global restore_page ulong 1
+
+fn serial_leaf p ulong to bool
+  if eq get pane_exec p program_symphony
+    quoted key_symphony
+  else
+    quoted key_leaf
+  end
+  byte_out 44
+  number_out get pane_number p
+  byte_out 44
+  base = mul p cwd_bytes
+  n = get pane_dir_n p
+  use_directory p
+  if not clean_text child_dir 0 n
+    ret false
+  end
+  byte_out 34
+  for i ulong n
+    json_byte get pane_dir add base i
+  end
+  byte_out 34
+  ret true
+end
+
+fn serial_tab t ulong to bool
+  byte_out 93
+  say row_start_json
+  quoted key_tab
+  byte_out 44
+  number_out get node_tab_id t
+  byte_out 44
+  number_out get pane_number get node_focus t
+  byte_out 44
+  number_out get node_zoom t
+  put walk_nodes 0 get node_left t
+  count = ulong 1
+  while gt count 0 bound 9223372036854775807
+    count = sub count 1
+    node = get walk_nodes count
+    byte_out 93
+    say row_start_json
+    k = get node_kind node
+    if eq k node_leaf
+      if not serial_leaf node
+        ret false
+      end
+    else
+      if eq k node_side
+        quoted key_cols
+      else
+        quoted key_rows
+      end
+      byte_out 44
+      number_out get node_ratio node
+      put walk_nodes count get node_right node
+      put walk_nodes add count 1 get node_left node
+      count = add count 2
+    end
+  end
+  ret true
+end
+
+fn save_layout to bool
+  if or eq get layout_n 0 0 eq get pane_count 0 0
+    ret true
+  end
+  begin_output
+  say layout_start
+  quoted key_session
+  byte_out 44
+  byte_out 49
+  byte_out 44
+  number_out get pane_number get focus_pane 0
+  for i ulong get last_node 0
+    t = add i 1
+    if eq get node_kind t node_tab
+      if not serial_tab t
+        ret false
+      end
+    end
+  end
+  byte_out 93
+  say row_start_json
+  quoted key_end
+  byte_out 44
+  number_out get tab_count 0
+  byte_out 44
+  number_out get pane_count 0
+  say layout_close
+  ret atomic_file layout_path get layout_n 0 true
+end
+
+fn update_layout to void
+  if or eq get layout_n 0 0 eq get layout_changed 0 0
+    ret
+  end
+  put layout_changed 0 0
+  if save_layout
+    if ne get layout_failed 0 0
+      put layout_failed 0 0
+      put dirty 0 1
+    end
+  else
+    if eq get layout_failed 0 0
+      put layout_failed 0 1
+      put dirty 0 1
+      if as_host
+        diagnostic layout_write_error
+      end
+    end
+  end
+end
+
+fn layout_num s view uchar * q view uint * token ulong to ulong
+  if ne js_type q token jsnum
+    ret bad_number
+  end
+  a = js_off q token
+  z = add a js_span q token
+  value = parse_uint s a z 9223372036854775807
+  if lt value 0
+    ret bad_number
+  end
+  ret ulong value
+end
+
+fn layout_tag s view uchar * q view uint * token ulong tag view uchar * to bool
+  if ne js_type q token jsstr
+    ret false
+  end
+  ret js_streq s js_off q token tag
+end
+
+fn node_identifier s view uchar * q view uint * token ulong to ulong
+  n = layout_num s q token
+  if eq n bad_number
+    ret 0
+  end
+  ret n
+end
+
+fn restore_tab s view uchar * q view uint * cell ulong to ulong
+  id = node_identifier s q add cell 1
+  focused = node_identifier s q add cell 2
+  zoom = layout_num s q add cell 3
+  if or eq id 0 or eq focused 0 gt zoom 1
+    ret 0
+  end
+  for j ulong get last_node 0
+    old = add j 1
+    if and eq get node_kind old node_tab eq get node_tab_id old id
+      ret 0
+    end
+  end
+  recent = get last_tab 0
+  t = allocate_node node_tab
+  put node_tab_id t id
+  put last_tab 0 larger recent id
+  put node_focus t focused
+  put node_zoom t zoom
+  ret t
+end
+
+fn restore_leaf s view uchar * q view uint * t ulong cell ulong to ulong
+  id = node_identifier s q add cell 1
+  if or eq id 0 ne find_pane id 0
+    ret 0
+  end
+  arg = add cell 2
+  if ne js_type q arg jsstr
+    ret 0
+  end
+  path = new uchar cwd_bytes 0
+  n = js_sget s js_off q arg path
+  if or lt n 0 ge n long len path
+    ret 0
+  end
+  if gt n 0
+    if or ne get path 0 47 not clean_text path 0 ulong n
+      ret 0
+    end
+  end
+  recent = get last_pane 0
+  p = allocate_node node_leaf
+  put pane_number p id
+  put last_pane 0 larger recent id
+  put node_tab_id p t
+  save_directory p path ulong n
+  ret p
+end
+
+fn restore_split s view uchar * q view uint * cell ulong to ulong
+  kind = node_side
+  if not layout_tag s q cell key_cols
+    if not layout_tag s q cell key_rows
+      ret 0
+    end
+    kind = node_below
+  end
+  ratio = layout_num s q add cell 1
+  if not between ratio 1 99
+    ret 0
+  end
+  mid = allocate_node kind
+  put node_ratio mid ratio
+  ret mid
+end
+
+fn layout_focus target ulong to bool
+  top = find_pane target
+  if eq top 0
+    ret false
+  end
+  for j ulong get last_node 0
+    t = add j 1
+    if eq get node_kind t node_tab
+      pick = find_pane get node_focus t
+      if or eq pick 0 ne get node_tab_id pick t
+        ret false
+      end
+      put node_focus t pick
+    end
+  end
+  tab = get node_tab_id top
+  if ne get node_focus tab top
+    ret false
+  end
+  put active_tab 0 tab
+  put focus_pane 0 top
+  put overlay_pick 0 top
+  ret true
+end
+
+fn restore_row s view uchar * q view uint * to bool
+  if or ne get restore_done 0 0 ne js_type q 0 jsarr
+    ret false
+  end
+  n = js_nkids q 0
+  cell = js_first q 0
+  count = get restore_pending 0
+  if eq get wanted_focus 0 0
+    if or ne n 3 not layout_tag s q cell key_session
+      ret false
+    end
+    if ne layout_num s q add cell 1 1
+      ret false
+    end
+    wanted = node_identifier s q add cell 2
+    put wanted_focus 0 wanted
+    ret ne wanted 0
+  end
+  if layout_tag s q cell key_end
+    if or ne n 3 or ne count 0 eq get restore_page 0 0
+      ret false
+    end
+    if ne layout_num s q add cell 1 get tab_count 0
+      ret false
+    end
+    if ne layout_num s q add cell 2 get pane_count 0
+      ret false
+    end
+    put restore_done 0 1
+    ret layout_focus get wanted_focus 0
+  end
+  if layout_tag s q cell key_tab
+    if or ne count 0 ne n 4
+      ret false
+    end
+    t = restore_tab s q cell
+    if eq t 0
+      ret false
+    end
+    put restore_page 0 t
+    put walk_nodes 0 t
+    put restore_pending 0 1
+    ret true
+  end
+  if eq count 0
+    ret false
+  end
+  count = sub count 1
+  parent = get walk_nodes count
+  id = ulong 0
+  agent = layout_tag s q cell key_symphony
+  if or agent layout_tag s q cell key_leaf
+    if ne n 3
+      ret false
+    end
+    id = restore_leaf s q get restore_page 0 cell
+    if and agent ne id 0
+      put pane_exec id program_symphony
+    end
+  else
+    if ne n 2
+      ret false
+    end
+    id = restore_split s q cell
+    if ne id 0
+      put walk_nodes count id
+      put walk_nodes add count 1 id
+      count = add count 2
+    end
+  end
+  if eq id 0
+    ret false
+  end
+  put node_parent id parent
+  if eq get node_left parent 0
+    put node_left parent id
+  else
+    put node_right parent id
+  end
+  put restore_pending 0 count
+  ret true
+end

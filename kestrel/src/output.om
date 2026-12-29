@@ -1,0 +1,248 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+note One growable staging buffer for a frame, a progress event or a snapshot.
+global out_data uchar *
+global out_len ulong 1
+text exhausted "Kestrel: the system could not reserve workspace memory.\n"
+text hex_digits "0123456789abcdef"
+text replace_utf8 "�"
+
+fn check_room result long to void
+  if lt result 0
+    diagnostic exhausted
+    exit 71
+  end
+end
+
+fn capacity have ulong want ulong to ulong
+  size = have
+  if eq size 0
+    size = ulong 16
+  end
+  while lt size want bound 64
+    if gt size 9223372036854775807
+      ret want
+    end
+    size = mul size 2
+  end
+  ret size
+end
+
+fn begin_output to void
+  put out_len 0 0
+end
+
+fn output_space n ulong to ulong
+  start = get out_len 0
+  needed = add start n
+  if gt needed len out_data
+    r = enlarge out_data capacity len out_data needed
+    check_room r
+  end
+  put out_len 0 needed
+  ret start
+end
+
+fn byte_out c uchar to void
+  pos = output_space 1
+  put out_data pos c
+end
+
+fn out_n s view uchar * n ulong to void
+  pos = output_space n
+  for i ulong n
+    put out_data add pos i get s i
+  end
+end
+
+fn say s view uchar * to void
+  out_n s len s
+end
+
+fn number_out v ulong to void
+  digits = new uchar 20 0
+  n = decimal_at digits 0 v
+  out_n digits n
+end
+
+fn finish_output fd int to bool
+  p = ulong 0
+  while lt p get out_len 0 bound 9223372036854775807
+    r = write fd out_data p sub get out_len 0 p
+    if gt r 0
+      p = add p ulong r
+    else
+      if ne r -4
+        ret false
+      end
+    end
+  end
+  ret true
+end
+
+fn json_byte c uchar to void
+  if or eq c 34 eq c 92
+    byte_out 92
+  end
+  if lt c 32
+    byte_out 92
+    byte_out 117
+    byte_out 48
+    byte_out 48
+    byte_out get hex_digits shr ulong c 4
+    byte_out get hex_digits and ulong c 15
+  else
+    byte_out c
+  end
+end
+
+fn quoted s view uchar * to void
+  byte_out 34
+  for i ulong len s
+    json_byte get s i
+  end
+  byte_out 34
+end
+
+fn between n ulong a ulong b ulong to bool
+  ret and ge n a le n b
+end
+
+fn is_digit c uchar to bool
+  ret and ge c 48 le c 57
+end
+
+fn name_char c uchar to bool
+  v = ulong c
+  if or is_digit c or between v 65 90 between v 97 122
+    ret true
+  end
+  ret or or eq c 95 eq c 46 or eq c 43 eq c 45
+end
+
+fn match_field s view uchar * a ulong z ulong lit view uchar * to bool
+  if ne add a len lit z
+    ret false
+  end
+  ret same_at s a lit
+end
+
+fn parse_uint s view uchar * a ulong z ulong ceiling ulong to long
+  if ge a z
+    ret -1
+  end
+  v = ulong 0
+  for i ulong sub z a
+    c = get s add a i
+    if not is_digit c
+      ret -1
+    end
+    d = sub ulong c 48
+    if gt d ceiling
+      ret -1
+    end
+    if gt v div sub ceiling d 10
+      ret -1
+    end
+    v = add mul v 10 d
+  end
+  ret long v
+end
+
+fn safe_point cp ulong to bool
+  if or lt cp 32 or between cp 127 159 between cp 55296 57343
+    ret false
+  end
+  if or gt cp 1114111 or eq cp 65279 eq cp 1564
+    ret false
+  end
+  if or between cp 8234 8238 or between cp 8294 8297 between cp 8206 8207
+    ret false
+  end
+  ret true
+end
+
+fn utf_start c uchar to ulong
+  if lt c 128
+    ret 1
+  end
+  if or lt c 194 gt c 244
+    ret 0
+  end
+  if lt c 224
+    ret 2
+  end
+  if lt c 240
+    ret 3
+  end
+  ret 4
+end
+
+fn utf_lead c uchar n ulong to ulong
+  if eq n 1
+    ret ulong c
+  end
+  ret and ulong c shr ulong 127 n
+end
+
+fn utf_ok v ulong n ulong to bool
+  if or and eq n 2 lt v 128 and eq n 3 lt v 2048
+    ret false
+  end
+  if and eq n 4 lt v 65536
+    ret false
+  end
+  ret safe_point v
+end
+
+fn clean_text s view uchar * start ulong n ulong to bool
+  i = start
+  last = add start n
+  while lt i last bound 9223372036854775807
+    c = get s i
+    count = utf_start c
+    if or eq count 0 gt add i count last
+      ret false
+    end
+    v = utf_lead c count
+    for j ulong sub count 1
+      c = get s add add i j 1
+      if ne and c 192 128
+        ret false
+      end
+      v = or shl v 6 and ulong c 63
+    end
+    if not utf_ok v count
+      ret false
+    end
+    i = add i count
+  end
+  ret true
+end
+
+fn continuation v ulong to void
+  byte_out uchar or and v 63 128
+end
+
+fn point_out v ulong to void
+  if not safe_point v
+    say replace_utf8
+    ret
+  end
+  if lt v 128
+    byte_out uchar v
+    ret
+  end
+  if lt v 2048
+    byte_out uchar or shr v 6 192
+  else
+    if lt v 65536
+      byte_out uchar or shr v 12 224
+    else
+      byte_out uchar or shr v 18 240
+      continuation shr v 12
+    end
+    continuation shr v 6
+  end
+  continuation v
+end

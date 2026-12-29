@@ -1,0 +1,276 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+note Independent terminal acceptance. tmux is a screen oracle only.
+note Use an empty job directory inside the private test namespace.
+text tmux_path "/bin/tmux"
+text tmux_plain "-f"
+text tmux_empty "/dev/null"
+text tmux_flag "-S"
+text tmux_socket "/job/oracle.socket"
+text tmux_new "new-session"
+text tmux_detach "-d"
+text tmux_name "-s"
+text tmux_session "oracle"
+text tmux_width "-x"
+text tmux_height "-y"
+text tmux_big_w "104"
+text tmux_big_h "22"
+text tmux_little_w "73"
+text tmux_little_h "19"
+text tmux_capture "capture-pane"
+text tmux_print "-p"
+text tmux_send "send-keys"
+text tmux_literal "-l"
+text tmux_resize "resize-window"
+text tmux_enter "Enter"
+text tmux_esc "Escape"
+text mark_warn "offline"
+text file_ready "tty-ok"
+text file_exit "ui.rc"
+text file_status "state.json"
+text extension_frame ".frame"
+text extension_json ".json"
+text accept_bad "FAIL at screen "
+global frame_test uchar 65536
+global test_size ulong 1
+global test_args uchar 4096
+global test_argc ulong 1
+
+fn tm_add s view uchar * to void
+  pos = get test_argc 0
+  n = len s
+  if gt add pos add n 2 len test_args
+    exit 91
+  end
+  put test_args 0 add get test_args 0 1
+  put test_args pos uchar and n 255
+  put test_args add pos 1 uchar shr n 8
+  for i ulong n
+    put test_args add add pos 2 i get s i
+  end
+  put test_argc 0 add add pos 2 n
+end
+
+fn tm_start cmd view uchar * to void
+  put test_argc 0 2
+  put test_args 0 0
+  tm_add tmux_path
+  tm_add tmux_plain
+  tm_add tmux_empty
+  tm_add tmux_flag
+  tm_add tmux_socket
+  tm_add cmd
+end
+
+fn tm_call capture bool to bool
+  pair = new uchar 8 0
+  env = new uchar 4096 0
+  n = prepare_env env 0
+  if or eq n 0 ne pipefds pair 0 8 0 0
+    exit 92
+  end
+  rd = int word_at pair 0 4
+  wr = int word_at pair 4 4
+  pid = fork
+  if eq pid 0
+    if ne dupfd wr 1 0 1
+      exit 93
+    end
+    result = execenv test_args 0 get test_argc 0 env 0 n
+    exit 94
+  end
+  if lt pid 0
+    exit 95
+  end
+  rc = fclose wr
+  used = ulong 0
+  while lt used len frame_test bound 65536
+    bytes = read rd frame_test used sub len frame_test used
+    if le bytes 0
+      break
+    end
+    used = add used ulong bytes
+  end
+  rc = fclose rd
+  if capture
+    put test_size 0 used
+  end
+  status = child_status pid true
+  ret and eq status 0 lt used len frame_test
+end
+
+fn tm_must to void
+  if not tm_call false
+    exit 96
+  end
+end
+
+fn tm_dimensions large_screen bool to void
+  tm_add tmux_width
+  if large_screen
+    tm_add tmux_big_w
+    tm_add tmux_height
+    tm_add tmux_big_h
+  else
+    tm_add tmux_little_w
+    tm_add tmux_height
+    tm_add tmux_little_h
+  end
+end
+
+fn tm_type s view uchar * to void
+  tm_start tmux_send
+  tm_add tmux_literal
+  tm_add s
+  tm_must
+end
+
+fn tm_line s view uchar * to void
+  tm_type s
+  tm_start tmux_send
+  tm_add tmux_enter
+  tm_must
+end
+
+fn tm_key a uchar c uchar to void
+  key = new uchar 2 0
+  put key 0 a
+  put key 1 c
+  tm_type key
+end
+
+fn has_text expected view uchar * to bool
+  n = get test_size 0
+  if lt n len expected
+    ret false
+  end
+  for i ulong add sub n len expected 1
+    ok = true
+    for j ulong len expected
+      if ne get frame_test add i j get expected j
+        ok = false
+        break
+      end
+    end
+    if ok
+      ret true
+    end
+  end
+  ret false
+end
+
+fn store_capture tag view uchar * to void
+  path = new uchar 128 0
+  buf = new uchar 8192 0
+  n = copy_at path 0 tag len tag
+  k = copy_at path n extension_frame len extension_frame
+  fd = int fopen path 0 k 193 384
+  if lt fd 0
+    exit 97
+  end
+  if ne write fd frame_test 0 get test_size 0 long get test_size 0
+    exit 98
+  end
+  r = fclose fd
+  if equal_n tag len tag mark_warn
+    ret
+  end
+  srcfd = int fopen file_status 0 len file_status 0 0
+  if lt srcfd 0
+    exit 99
+  end
+  k = copy_at path n extension_json len extension_json
+  fd = int fopen path 0 k 193 384
+  if lt fd 0
+    exit 100
+  end
+  while true bound 9223372036854775807
+    got = read srcfd buf 0 len buf
+    if eq got 0
+      break
+    end
+    if lt got 0
+      exit 76
+    end
+    if not send_bytes fd buf ulong got
+      exit 75
+    end
+  end
+  r = fclose srcfd
+  r = fclose fd
+end
+
+fn await_screen tag view uchar * expected view uchar * code int to void
+  start = monons
+  while lt sub monons start 5000000000 bound 9223372036854775807
+    tm_start tmux_capture
+    tm_add tmux_print
+    if not tm_call true
+      exit 81
+    end
+    if has_text expected
+      store_capture tag
+      ret
+    end
+    r = sleepns 10000000
+  end
+  diagnostic accept_bad
+  diagnostic tag
+  r = write 2 frame_test 0 get test_size 0
+  exit code
+end
+
+fn file_is name view uchar * expected uchar to bool
+  fd = int fopen name 0 len name 0 0
+  if lt fd 0
+    ret false
+  end
+  b = new uchar 4 0
+  n = read fd b 0 len b
+  r = fclose fd
+  ret and gt n 0 eq get b 0 expected
+end
+
+fn width_seen expected view uchar * code int to void
+  start = monons
+  while lt sub monons start 5000000000 bound 9223372036854775807
+    fd = int fopen file_status 0 len file_status 0 0
+    if ge fd 0
+      count = read fd frame_test 0 len frame_test
+      rc = fclose fd
+      if gt count 0
+        put test_size 0 ulong count
+        if has_text expected
+          ret
+        end
+      end
+    end
+    r = sleepns 10000000
+  end
+  exit code
+end
+
+fn launch_oracle command view uchar * to void
+  tm_start tmux_new
+  tm_add tmux_detach
+  tm_add tmux_name
+  tm_add tmux_session
+  tm_dimensions true
+  tm_add command
+  tm_must
+end
+
+fn finish_oracle ok_text view uchar * to int
+  start = monons
+  while lt sub monons start 5000000000 bound 9223372036854775807
+    if file_is file_ready 111
+      if not file_is file_exit 48
+        ret 33
+      end
+      diagnostic ok_text
+      ret 0
+    end
+    wait_time = sleepns 10000000
+  end
+  ret 34
+end

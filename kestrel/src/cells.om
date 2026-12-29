@@ -1,0 +1,148 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+note Two words per terminal cell, one for a Unicode cluster and one for paint.
+note Reuse size-class blocks across resizes and scrollback. Cell 0 is null.
+global glyph ulong *
+global paint ulong *
+global wraps uchar *
+global block_next ulong 1
+global block_bin ulong 64
+const wide_tail ulong 1114112
+const cp_mask ulong 0x1fffff
+const color_mask ulong 0x1ffffff
+const ansi_base ulong 0x1000001
+const bold_flag ulong 0x4000000000000
+const dim_flag ulong 0x8000000000000
+const italic_flag ulong 0x10000000000000
+const underline_flag ulong 0x20000000000000
+const inverse_flag ulong 0x40000000000000
+const hide_flag ulong 0x80000000000000
+const strike_flag ulong 0x100000000000000
+global scroll_limit ulong 1
+
+fn cell_block count ulong to ulong
+  unit = ulong 1
+  group = ulong 0
+  while lt unit count bound 63
+    unit = shl unit 1
+    group = add group 1
+  end
+  pos = get block_bin group
+  if eq pos 0
+    pos = add get block_next 0 1
+    last = add pos unit
+    if gt last len glyph
+      n = capacity len glyph last
+      r = enlarge glyph n
+      check_room r
+      r = enlarge paint n
+      check_room r
+      r = enlarge wraps n
+      check_room r
+    end
+    put block_next 0 last
+    put paint sub pos 1 group
+  else
+    put block_bin group get glyph sub pos 1
+  end
+  for i ulong count
+    put glyph add pos i 0
+    put paint add pos i 0
+    put wraps add pos i 0
+  end
+  ret pos
+end
+
+fn discard_block pos ulong to void
+  if ne pos 0
+    slot = sub pos 1
+    group = get paint slot
+    put glyph slot get block_bin group
+    put block_bin group pos
+  end
+end
+
+fn copy_cells dest ulong src ulong count ulong to void
+  if gt dest src
+    for i ulong count
+      shift = sub sub count 1 i
+      put glyph add dest shift get glyph add src shift
+      put paint add dest shift get paint add src shift
+    end
+  else
+    for i ulong count
+      put glyph add dest i get glyph add src i
+      put paint add dest i get paint add src i
+    end
+  end
+end
+
+fn blank_cells pos ulong count ulong style ulong to void
+  for i ulong count
+    put glyph add pos i 0
+    put paint add pos i style
+  end
+end
+
+fn smaller a ulong b ulong to ulong
+  if lt a b
+    ret a
+  end
+  ret b
+end
+
+fn larger a ulong b ulong to ulong
+  if gt a b
+    ret a
+  end
+  ret b
+end
+
+fn back_by pos ulong n ulong to ulong
+  ret sub pos smaller pos n
+end
+
+fn width_of v ulong to ulong
+  if lt v 768
+    ret 1
+  end
+  if or or between v 768 879 between v 6832 6911 or between v 7616 7679 between v 8400 8447
+    ret 0
+  end
+  if or between v 65024 65039 or between v 65056 65071 between v 8203 8205
+    ret 0
+  end
+  if or between v 127995 127999 between v 917760 917999
+    ret 0
+  end
+  if or between v 4352 4447 or between v 9001 9002 between v 11904 42191
+    ret 2
+  end
+  if or between v 44032 55203 or between v 63744 64255 between v 65040 65135
+    ret 2
+  end
+  if or between v 65281 65376 or between v 65504 65510 between v 127744 129791
+    ret 2
+  end
+  if between v 131072 262141
+    ret 2
+  end
+  ret 1
+end
+
+fn glyph_out cell ulong to void
+  cp = and cell cp_mask
+  if eq cp wide_tail
+    ret
+  end
+  if eq cp 0
+    byte_out 32
+    ret
+  end
+  point_out cp
+  marks = shr cell 21
+  while ne marks 0 bound 2
+    point_out and marks cp_mask
+    marks = shr marks 21
+  end
+end

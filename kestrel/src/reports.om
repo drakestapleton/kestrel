@@ -1,0 +1,321 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+note OSC reports are parsed transactionally. A malformed report cannot partially
+note replace a pane's state. Wire text is validated before it reaches the viewer.
+fn status_parse s view uchar * n ulong to ulong
+  if equal_n s n active_word
+    ret st_work
+  end
+  if equal_n s n done_word
+    ret st_done
+  end
+  if equal_n s n paused_word
+    ret st_block
+  end
+  if equal_n s n idle_word
+    ret st_idle
+  end
+  if equal_n s n error_word
+    ret st_error
+  end
+  if equal_n s n clear_word
+    ret st_clear
+  end
+  ret 0
+end
+
+fn valid_id s view uchar * n ulong to bool
+  if or eq n 0 gt n 128
+    ret false
+  end
+  part_len = ulong 0
+  depth = ulong 1
+  for i ulong n
+    c = get s i
+    if eq c 47
+      if eq part_len 0
+        ret false
+      end
+      depth = add depth 1
+      part_len = ulong 0
+    else
+      if not name_char c
+        ret false
+      end
+      part_len = add part_len 1
+      if gt part_len 32
+        ret false
+      end
+    end
+  end
+  ret and gt part_len 0 le depth 8
+end
+
+fn b64_value c uchar to ulong
+  x = ulong c
+  if between x 65 90
+    ret sub x 65
+  end
+  if between x 97 122
+    ret sub x 71
+  end
+  if between x 48 57
+    ret add x 4
+  end
+  if eq c 43
+    ret 62
+  end
+  if eq c 47
+    ret 63
+  end
+  ret 64
+end
+
+fn report_text s view uchar * n ulong b edit uchar * f ulong to bool
+  limit = ulong 192
+  if eq f field_msg
+    limit = ulong 2048
+  end
+  if gt n mul div add limit 2 3 4
+    ret false
+  end
+  p = add f 2
+  used = ulong 0
+  bits = ulong 0
+  word = ulong 0
+  padding = ulong 0
+  for i ulong n
+    c = get s i
+    if eq c 61
+      padding = add padding 1
+      if gt padding 2
+        ret false
+      end
+    else
+      v = b64_value c
+      if or ge v 64 gt padding 0
+        ret false
+      end
+      word = or shl word 6 v
+      bits = add bits 6
+      if ge bits 8
+        bits = sub bits 8
+        if ge used limit
+          ret false
+        end
+        put b add p used uchar shr word bits
+        used = add used 1
+        word = and word sub shl ulong 1 bits 1
+      end
+    end
+  end
+  if or eq bits 6 and ne padding 0 or ne rem n 4 0 ne mul padding 2 bits
+    ret false
+  end
+  if not clean_text b p used
+    ret false
+  end
+  word_put b f 2 used
+  ret true
+end
+
+fn store_field b edit uchar * f ulong s view uchar * n ulong to bool
+  if or eq f field_title eq f field_msg
+    ret report_text s n b f
+  end
+  if eq f field_id
+    if not valid_id s n
+      ret false
+    end
+  end
+  if or eq f field_app eq f field_model
+    if or and eq f field_app gt n 32 gt n 96
+      ret false
+    end
+    for i ulong n
+      c = get s i
+      if not or name_char c and eq f field_model eq c 47
+        word_put b f 2 0
+        ret true
+      end
+    end
+  end
+  if eq f field_tokens
+    if gt n 20
+      ret false
+    end
+    for i ulong n
+      if not is_digit get s i
+        word_put b f 2 0
+        ret true
+      end
+    end
+  end
+  if eq f field_kind
+    if not or equal_n s n permission_kind or equal_n s n question_kind equal_n s n auth_kind
+      word_put b f 2 0
+      ret true
+    end
+  end
+  word_put b f 2 n
+  endpos = copy_at b add f 2 s n
+  ret true
+end
+
+fn identify_key b view uchar * a ulong z ulong to long
+  if match_field b a z state_key
+    ret -2
+  end
+  if match_field b a z pct_key
+    ret -3
+  end
+  if match_field b a z id_key
+    ret long field_id
+  end
+  if match_field b a z app_key
+    ret long field_app
+  end
+  if match_field b a z model_key
+    ret long field_model
+  end
+  if match_field b a z msg_key
+    ret long field_msg
+  end
+  if match_field b a z title_key
+    ret long field_title
+  end
+  if match_field b a z kind_key
+    ret long field_kind
+  end
+  if match_field b a z tokens_key
+    ret long field_tokens
+  end
+  ret -1
+end
+
+fn find_byte s view uchar * a ulong n ulong c uchar to ulong
+  j = a
+  while lt j n bound 9223372036854775807
+    if eq get s j c
+      break
+    end
+    j = add j 1
+  end
+  ret j
+end
+
+fn skip_blanks s view uchar * a ulong n ulong to ulong
+  pos = a
+  while lt pos n bound 9223372036854775807
+    c = get s pos
+    if and ne c 32 ne c 9
+      break
+    end
+    pos = add pos 1
+  end
+  ret pos
+end
+
+fn trim_end s view uchar * a ulong n ulong to ulong
+  pos = n
+  while gt pos a bound 9223372036854775807
+    c = get s sub pos 1
+    if and ne c 32 ne c 9
+      break
+    end
+    pos = sub pos 1
+  end
+  ret pos
+end
+
+fn report_status p ulong s view uchar * n ulong to bool
+  if gt n status_bytes
+    ret false
+  end
+  fields = new uchar status_bytes 0
+  value = new uchar status_bytes 0
+  state = ulong 0
+  percent = long -1
+  pos = len osc_wire
+  while lt pos n bound 4096
+    z = find_byte s pos n 58
+    a = skip_blanks s pos z
+    sep = find_byte s a z 61
+    if lt sep z
+      name_end = trim_end s a sep
+      if gt sub name_end a 16
+        ret false
+      end
+      key = identify_key s a name_end
+      start = skip_blanks s add sep 1 z
+      count = sub trim_end s start z start
+      for i ulong count
+        put value i get s add start i
+      end
+      if eq key -2
+        state = status_parse value count
+      end
+      if eq key -3
+        percent = parse_uint value 0 count 100
+      end
+      if ge key 0
+        if not store_field fields ulong key value count
+          ret false
+        end
+      end
+    end
+    pos = add z 1
+  end
+  if eq state 0
+    ret false
+  end
+  if ne state st_block
+    word_put fields field_kind 2 0
+  end
+  if not under_way state
+    percent = long -1
+    word_put fields field_tokens 2 0
+  end
+  apply_record p fields state percent src_osc
+  ret true
+end
+
+fn report_legacy p ulong s view uchar * n ulong to bool
+  if ne get record_seen p 0
+    ret true
+  end
+  a = len old_wire
+  sep = find_byte s a n 59
+  code = parse_uint s a sep 4
+  if lt code 0
+    ret false
+  end
+  fields = new uchar status_bytes 0
+  state = st_work
+  percent = long -1
+  if eq code 0
+    state = st_clear
+  end
+  if eq code 2
+    state = st_error
+  end
+  if eq code 4
+    state = st_block
+    prev = get record_current p
+    if gt prev 0
+      percent = get record_pct prev
+    end
+  end
+  if and or eq code 1 eq code 4 lt sep n
+    z = find_byte s add sep 1 n 59
+    percent = parse_uint s add sep 1 z 9223372036854775807
+    if lt percent 0
+      ret false
+    end
+    if gt percent 100
+      percent = long 100
+    end
+  end
+  apply_record p fields state percent src_legacy
+  ret true
+end

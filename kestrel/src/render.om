@@ -1,0 +1,193 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+note Emit changed rows only. Never echo a child escape sequence verbatim.
+text clear_home "[2J"
+text enter_alt "[?1049h"
+text leave_alt "[?1049l"
+text cursor_off "[?25l"
+text cursor_on "[?25h"
+text wrap_off "[?7l"
+text wrap_on "[?7h"
+text paste_on "[?2004h"
+text paste_off "[?2004l"
+text reset_color "[0m"
+text paint_start "[0"
+text select_index ";5;"
+text select_rgb ";2;"
+text start_fg ";38"
+text start_bg ";48"
+text attr_bold ";1"
+text attr_dim ";2"
+text attr_italic ";3"
+text attr_underline ";4"
+text attr_inverse ";7"
+text attr_hide ";8"
+text attr_strike ";9"
+
+fn escape_out s view uchar * to void
+  byte_out 27
+  say s
+end
+
+fn enter_workspace to bool
+  begin_output
+  escape_out enter_alt
+  escape_out wrap_off
+  escape_out paste_on
+  escape_out cursor_off
+  escape_out reset_color
+  put full_redraw 0 1
+  ret finish_output 1
+end
+
+fn leave_workspace to bool
+  begin_output
+  escape_out reset_color
+  escape_out wrap_on
+  escape_out paste_off
+  escape_out cursor_on
+  escape_out leave_alt
+  ret finish_output 1
+end
+
+fn ansi_position x ulong y ulong to void
+  byte_out 27
+  byte_out 91
+  number_out add y 1
+  byte_out 59
+  number_out add x 1
+  byte_out 72
+end
+
+fn ansi_color color ulong fg bool to void
+  if eq color 0
+    ret
+  end
+  if fg
+    say start_fg
+  else
+    say start_bg
+  end
+  if ge color ansi_base
+    say select_index
+    number_out sub color ansi_base
+  else
+    v = sub color 1
+    say select_rgb
+    number_out shr v 16
+    byte_out 59
+    number_out and shr v 8 255
+    byte_out 59
+    number_out and v 255
+  end
+end
+
+fn ansi_style style ulong to void
+  escape_out paint_start
+  if ne and style bold_flag 0
+    say attr_bold
+  end
+  if ne and style dim_flag 0
+    say attr_dim
+  end
+  if ne and style italic_flag 0
+    say attr_italic
+  end
+  if ne and style underline_flag 0
+    say attr_underline
+  end
+  if ne and style inverse_flag 0
+    say attr_inverse
+  end
+  if ne and style hide_flag 0
+    say attr_hide
+  end
+  if ne and style strike_flag 0
+    say attr_strike
+  end
+  ansi_color and style color_mask true
+  ansi_color and shr style 25 color_mask false
+  byte_out 109
+end
+
+fn changed_line x ulong y ulong n ulong to bool
+  if ne get full_redraw 0 0
+    ret true
+  end
+  for i ulong n
+    a = add x i
+    b = add y i
+    if or ne get glyph a get glyph b ne get paint a get paint b
+      ret true
+    end
+  end
+  ret false
+end
+
+fn draw_ansi to bool
+  build_frame
+  begin_output
+  escape_out cursor_off
+  escape_out reset_color
+  if ne get full_redraw 0 0
+    escape_out clear_home
+  end
+  active_style = ulong 0
+  width = get frame_cols 0
+  for y ulong get frame_rows 0
+    a = frame_xy 0 y
+    b = add get prev_frame 0 mul y width
+    if changed_line a b width
+      ansi_position 0 y
+      for i ulong width
+        pos = add a i
+        style = get paint pos
+        if ne style active_style
+          ansi_style style
+          active_style = style
+        end
+        glyph_out get glyph pos
+      end
+      copy_cells b a width
+    end
+  end
+  escape_out reset_color
+  if ne get display_cursor 0 0
+    ansi_position get cursor_col 0 get cursor_row 0
+    escape_out cursor_on
+  end
+  put full_redraw 0 0
+  put dirty 0 0
+  ret finish_output output_tty
+end
+
+fn text_row pos ulong width ulong to void
+  n = width
+  while ne n 0 bound 65535
+    g = get glyph sub add pos n 1
+    if and ne g 0 ne g 32
+      break
+    end
+    n = sub n 1
+  end
+  for i ulong n
+    glyph_out get glyph add pos i
+  end
+  byte_out 10
+end
+
+fn plain_frame to bool
+  build_frame
+  begin_output
+  for j ulong get frame_rows 0
+    text_row frame_xy 0 j get frame_cols 0
+  end
+  ret finish_output 1
+end
+
+fn pane_text p ulong to void
+  begin_output
+  for j ulong tv p v_height
+    text_row row_start p j tv p v_width
+  end
+end

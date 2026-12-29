@@ -1,0 +1,90 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+note Reopen two tabs with a missing directory. Every program is disposable
+note and runs inside the isolated acceptance namespace.
+text launch_again "mkdir one two && stty -g >initial && strace -qq -ff -s 160 -o first -e trace=execve,chdir,readlinkat,renameat2,flock /bin/kestrel --shell --layout place.jsonl --snapshot state.json && stty -g >between && cmp initial between && mv two missing && cat place.jsonl >exported && strace -qq -ff -s 160 -o second -e trace=execve,chdir,readlinkat,renameat2,flock /bin/kestrel --shell --layout place.jsonl --snapshot state.json; echo $? >ui.rc; stty -g >restored; cmp initial restored && echo ok >tty-ok"
+text see_first "first"
+text see_cwd "cwd"
+text see_two "split"
+text see_tab "tab"
+text see_save "saved"
+text see_fail "failed"
+text see_one "healthy"
+text see_move "moved"
+text see_return "retry"
+text see_same "same"
+text see_end "third"
+text shell_a ">1 shell"
+text open_a "cd one; echo HISTORY-MARKER; printf 'IN-%s\\n' \"$PWD\""
+text dir_a "IN-/job/one"
+text open_b "printf 'FROM-%s\\n' \"$PWD\"; cd /job/two; printf 'TO-%s\\n' \"$PWD\""
+text dir_b "TO-/job/two"
+text inherited "FROM-/job/one"
+text open_c "cd /job; printf 'TAB-%s\\n' \"$PWD\""
+text dir_c "TAB-/job"
+text pane_b "Pane 2"
+text bad_restore "failed exit 125"
+text bad_detail "saved directory unavailable"
+text bad_copy "HISTORY-MARKER"
+text test_a "saved=$$; printf 'ONE-%s\\n' \"$PWD\"; kestrel report test working 2 5"
+text progress_a "40%"
+text good_a "ONE-/job/one"
+text restore_b "mv /job/missing /job/two && printf 'MOVE-%s\\n' OK"
+text dir_back "MOVE-OK"
+text second_try "printf 'RETRY-%s\\n' \"$PWD\""
+text good_b "RETRY-/job/two"
+text again "test $$ = $saved && printf 'STI%s-%s\\n' LL $$"
+text still "STILL-"
+text third "printf 'THIRD-%s\\n' \"$PWD\""
+text tab_back "THIRD-/job"
+text test_success "PASS fresh shells, split cwd, restored tabs and geometry, missing directory isolated, retry, same sibling and measured progress\n"
+
+fn main to int
+  launch_oracle launch_again
+  await_screen see_first shell_a 10
+  tm_line open_a
+  await_screen see_cwd dir_a 11
+  tm_key 2 118
+  tm_line open_b
+  await_screen see_two dir_b 12
+  if not has_text inherited
+    ret 13
+  end
+  tm_key 2 43
+  tm_key 2 116
+  tm_line open_c
+  await_screen see_tab dir_c 14
+  tm_key 2 91
+  await_screen see_save pane_b 15
+  tm_key 2 113
+  yes = new uchar 1 121
+  tm_type yes
+  await_screen see_fail bad_restore 16
+  if or not has_text bad_detail has_text bad_copy
+    ret 17
+  end
+  tm_key 2 112
+  tm_line test_a
+  await_screen see_one progress_a 18
+  if not has_text good_a
+    ret 19
+  end
+  tm_line restore_b
+  await_screen see_move dir_back 20
+  tm_key 2 110
+  tm_key 2 114
+  tm_line second_try
+  await_screen see_return good_b 21
+  if not has_text progress_a
+    ret 22
+  end
+  tm_key 2 112
+  tm_line again
+  await_screen see_same still 23
+  tm_key 2 93
+  tm_line third
+  await_screen see_end tab_back 24
+  tm_key 2 113
+  tm_type yes
+  ret finish_oracle test_success
+end

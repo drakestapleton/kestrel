@@ -1,0 +1,430 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+text usage "Kestrel · native Omega terminal workspace\n\n  kestrel [--shell] [--snapshot FILE] [--layout FILE] [--history LINES]\n\n  kestrel [--snapshot FILE] -e /absolute/program ARG ...\n  kestrel serve NAME [--shell] [--snapshot FILE] [--layout FILE]\n  kestrel attach NAME\n  kestrel run NAME 'command' ...\n  kestrel report NAME STATE [COMPLETED TOTAL]\n  kestrel acp-progress NAME SESSION < updates.ndjson\n  kestrel licenses\n\nNew workspaces and tabs open Symphony. --shell selects a shell instead.\n--layout reopens fresh shells and Symphony in saved directories. Use a private file.\nCtrl-B then t for a tab, a for Symphony, c for a shell, v or s to split, ? for help, q then y to quit.\n"
+text want_terminal "Kestrel needs a terminal on stdin and stdout.\n"
+text option_history "--history"
+text option_help "--help"
+text option_short "-h"
+text option_program "--"
+text option_exec "-e"
+text invalid_args "Kestrel: invalid option or command packet. Try --help.\n"
+text option_shell "--shell"
+text option_licenses "--licenses"
+text word_licenses "licenses"
+text word_licences "licences"
+global first_program ulong 1
+global guard_pid long 1
+global guard_write int 1
+global guard_armed int 1
+
+fn explicit_command start ulong to bool
+  packet = new uchar 65536 0
+  name = new uchar 65536 0
+  count = ulong argcnt
+  if ge start count
+    ret false
+  end
+  pos = ulong 2
+  for j ulong sub count start
+    n = argread add j start name 0 len name
+    if lt n 0
+      ret false
+    end
+    if and eq j 0 or eq n 0 ne get name 0 47
+      ret false
+    end
+    pos = packet_add packet pos name ulong n
+    if eq pos 0
+      ret false
+    end
+  end
+  save_command packet pos
+  put first_program 0 program_explicit
+  ret true
+end
+
+fn licenses_wanted to bool
+  if ne argcnt 2
+    ret false
+  end
+  a = new uchar 16 0
+  n = argread 1 a 0 len a
+  if or le n 0 gt n long len a
+    ret false
+  end
+  size = ulong n
+  if equal_n a size option_licenses
+    ret true
+  end
+  ret or equal_n a size word_licenses equal_n a size word_licences
+end
+
+fn cli_options to int
+  put first_program 0 program_symphony
+  args = ulong argcnt
+  arg = new uchar 4096 0
+  pos = ulong 1
+  while lt pos args bound 9223372036854775807
+    n = argread pos arg 0 len arg
+    if lt n 0
+      ret 64
+    end
+    if and eq pos 1 or equal_n arg ulong n host_option equal_n arg ulong n viewer_option
+      if lt args 3
+        ret 64
+      end
+      put local_role 0 1
+      if equal_n arg ulong n viewer_option
+        if ne args 3
+          ret 64
+        end
+        put local_role 0 2
+      end
+      n = argread 2 arg 0 len arg
+      if le n 0
+        ret 64
+      end
+      if not endpoint_name arg ulong n
+        ret 64
+      end
+      pos = ulong 3
+    else
+    pos = add pos 1
+    if or equal_n arg ulong n option_help equal_n arg ulong n option_short
+      ok = send_bytes 1 usage len usage
+      ret 1
+    end
+    if equal_n arg ulong n option_shell
+      if ne get first_program 0 program_symphony
+        ret 64
+      end
+      put first_program 0 program_shell
+      continue
+    end
+    if or equal_n arg ulong n option_program equal_n arg ulong n option_exec
+      if eq get first_program 0 program_shell
+        ret 64
+      end
+      if or ne get layout_n 0 0 not explicit_command pos
+        ret 64
+      end
+      ret 0
+    end
+    if equal_n arg ulong n layout_option
+      if or ge pos args ne get layout_n 0 0
+        ret 64
+      end
+      size = argread pos layout_path 0 len layout_path
+      if or le size 0 ge size long len layout_path
+        ret 64
+      end
+      put layout_n 0 ulong size
+      pos = add pos 1
+    else
+    if equal_n arg ulong n snapshot_option
+      if or ge pos args ne get snapshot_n 0 0
+        ret 64
+      end
+      sz = argread pos snapshot_path 0 len snapshot_path
+      if or le sz 0 ge sz long len snapshot_path
+        ret 64
+      end
+      put snapshot_n 0 ulong sz
+      pos = add pos 1
+    else
+    if equal_n arg ulong n option_history
+      if ge pos args
+        ret 64
+      end
+      n = argread pos arg 0 len arg
+      if lt n 1
+        ret 64
+      end
+      lines = parse_uint arg 0 ulong n 9223372036854775807
+      if lt lines 0
+        ret 64
+      end
+      put scroll_limit 0 ulong lines
+      pos = add pos 1
+    else
+      ret 64
+    end
+    end
+    end
+    end
+  end
+  ret 0
+end
+
+fn resize_host to bool
+  b = new uchar 8 0
+  if not terminal_size output_tty b
+    ret false
+  end
+  rows = word_at b 0 2
+  cols = word_at b 2 2
+  if eq rows 0
+    rows = ulong 24
+  end
+  if eq cols 0
+    cols = ulong 80
+  end
+  if or ne rows get term_rows 0 ne cols get term_cols 0
+    put term_rows 0 rows
+    put term_cols 0 cols
+    put full_redraw 0 1
+    layout_tabs
+  end
+  ret true
+end
+
+fn guard_signal fd int to long
+  signal_buf = new uchar 1 0
+  r = read fd signal_buf 0 1
+  while eq r -4 bound 9223372036854775807
+    r = read fd signal_buf 0 1
+  end
+  ret r
+end
+
+fn guard_arm to bool
+  note Do not touch a terminal on a declined or failed attach.
+  armed = new uchar 1 1
+  if not send_bytes get guard_write 0 armed 1
+    ret false
+  end
+  put guard_armed 0 1
+  ret true
+end
+
+fn guard_start to bool
+  note Start before opening any PTY. If the UI is lost, pipe EOF still
+  note returns the outer terminal to its saved mode and primary screen.
+  fds = new uchar 8 0
+  if ne pipefds fds 0 8 524288 0
+    ret false
+  end
+  rd = int word_at fds 0 4
+  wr = int word_at fds 4 4
+  owner = ulong getpid
+  pid = fork
+  if lt pid 0
+    a = fclose rd
+    b = fclose wr
+    ret false
+  end
+  if eq pid 0
+    sid = setsid
+    if and ne get layout_n 0 0 ge get layout_fd 0 0
+      stale = fclose get layout_fd 0
+    end
+    unused = fclose wr
+    armed = guard_signal rd
+    if eq armed 0
+      exit 0
+    end
+    if lt armed 0
+      exit 1
+    end
+    eof = guard_signal rd
+    ok = true
+    if not as_host
+      restored = term_restore 0
+      left = leave_workspace
+      ok = and restored left
+    end
+    if not end_snapshot owner
+      exit 74
+    end
+    if ok
+      exit 0
+    end
+    exit 1
+  end
+  put guard_pid 0 pid
+  put guard_write 0 wr
+  closed = fclose rd
+  ret true
+end
+
+fn guard_end to bool
+  closed = fclose get guard_write 0
+  pid = get guard_pid 0
+  result = child_status pid true
+  while eq result -1 bound 9223372036854775807
+    result = child_status pid true
+  end
+  if eq result 0
+    ret true
+  end
+  if or eq result 74 eq get guard_armed 0 0
+    ret false
+  end
+  ok = true
+  if not as_host
+    restored = term_restore 0
+    left = leave_workspace
+    ok = and restored left
+  end
+  finished = end_snapshot ulong getpid
+  ret and ok finished
+end
+
+fn interactive_loop to int
+  if not seed_layout get first_program 0
+    diagnostic layout_init_error
+    ret 73
+  end
+  if or not as_host ne get snapshot_n 0 0
+    if not guard_arm
+      ret 71
+    end
+  end
+  if not as_host
+    if not and term_raw 0 enter_workspace
+      ret 74
+    end
+  end
+  if eq get pane_count 0 0
+    started = add_pane node_tab get first_program 0
+  else
+    layout_tabs
+    for j ulong get last_node 0
+      p = add j 1
+      if eq get node_kind p node_leaf
+        started = open_pane p
+      end
+    end
+  end
+  if as_host
+    diagnostic host_notice
+  end
+  while eq get dying 0 0 bound 9223372036854775807
+    if and as_host ne get detach_needed 0 0
+      disconnect_view
+    end
+    if can_display
+      if not resize_host
+        if as_host
+          disconnect_view
+        else
+          ret 74
+        end
+      end
+    end
+    update_layout
+    update_snapshot
+    if and can_display ne get dirty 0 0
+      if not draw_ansi
+        if as_host
+          disconnect_view
+        else
+          ret 74
+        end
+      end
+    end
+    interval = long 150000000
+    if not can_display
+      if ge get peer_socket 0 0
+        if ge sub monons get linked_since 0 5000000000
+          disconnect_view
+        end
+      else
+        interval = long -1
+      end
+    end
+    if gt get pending_n 0 0
+      interval = long 25000000
+    end
+    if not wait_activity can_display interval
+      ret 74
+    end
+    if and can_display ne get input_ready 0 0
+      if not get_keys
+        if as_host
+          disconnect_view
+        else
+          ret 0
+        end
+      end
+    end
+    if and gt get pending_n 0 0 ge sub monons get pending_since 0 25000000
+      send_pending
+    end
+  end
+  update_layout
+  if ne get layout_failed 0 0
+    ret 74
+  end
+  ret 0
+end
+
+fn kestrel_entry to int
+  if licenses_wanted
+    if send_bytes 1 lc_text len lc_text
+      ret 0
+    end
+    ret 74
+  end
+  task_result = agent_command
+  if ge task_result 0
+    if eq task_result 64
+      diagnostic runner_usage
+    end
+    ret task_result
+  end
+  put scroll_limit 0 2000
+  parsed = cli_options
+  if eq parsed 1
+    ret 0
+  end
+  if ne parsed 0
+    diagnostic invalid_args
+    ret parsed
+  end
+  if eq get local_role 0 2
+    ret attach_window
+  end
+  if not layout_open
+    diagnostic layout_issue
+    ret 65
+  end
+  if as_host
+    note Fork before binding so the guard cannot keep the name in use.
+    guarded = ne get snapshot_n 0 0
+    if guarded
+      if not guard_start
+        ret 71
+      end
+    end
+    if not host_open
+      if guarded
+        stopped = guard_end
+      end
+      diagnostic host_fail
+      ret 69
+    end
+    host_rc = interactive_loop
+    host_close
+    release_all
+    if guarded
+      if not guard_end
+        ret 74
+      end
+    end
+    ret host_rc
+  end
+  if not and term_save 0 resize_host
+    diagnostic want_terminal
+    ret 64
+  end
+  if not guard_start
+    ret 71
+  end
+  rc = interactive_loop
+  release_all
+  if not guard_end
+    ret 74
+  end
+  ret rc
+end

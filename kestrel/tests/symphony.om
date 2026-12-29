@@ -1,0 +1,73 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+note Exercise the actual sibling executable on an isolated, offline PTY.
+note A new saved workspace and a restored one must select the same program.
+text boot_test "printf 'ORACLE-%s\\n' READY >sample && stty -g >initial && /bin/kestrel --layout saved --snapshot state.json && stty -g >middle && cmp initial middle && cat saved >layout.txt && /bin/kestrel --layout saved --snapshot state.json; echo $? >ui.rc; stty -g >end; cmp initial end && echo ok >tty-ok"
+text sym_idle ">1 Symphony  idle"
+text sym_restart "Symphony  idle"
+text sym_prompt "What are we cooking?"
+text sym_read "/read sample"
+text sym_local "ORACLE-READY"
+text sym_request "echo FORBIDDEN >sentinel"
+text sym_offline "Local Omega is unavailable"
+text sym_missing "sentinel"
+text sym_cmd "saved=$$; echo WORKSPACE-$saved"
+text sym_live "WORKSPACE-"
+text sym_repeat "test $$ = $saved && printf 'SA%s-%s\\n' ME $$"
+text sym_ok "SAME-"
+text sym_quit "/quit"
+text sym_closed "exit 0"
+text sym_new "fresh"
+text sym_sample "local"
+text sym_error "offline"
+text sym_sibling "shell"
+text sym_sibling_ok "retained"
+text sym_newtab "newtab"
+text sym_ended "closed"
+text sym_restarted "restart"
+text sym_reloaded "restored"
+text sym_after "after"
+text sym_manual "explicit"
+text sym_fresh_agent ">4 Symphony  idle"
+text sym_pass "PASS default Symphony, local read, offline prompt, sibling shell, fresh agent tab, retry, restored agent, tty\n"
+
+fn main to int
+  launch_oracle boot_test
+  await_screen sym_new sym_idle 10
+  if not has_text sym_prompt
+    ret 11
+  end
+  tm_line sym_read
+  await_screen sym_sample sym_local 12
+  tm_line sym_request
+  await_screen sym_error sym_offline 13
+  if file_is sym_missing 70
+    ret 14
+  end
+  tm_key 2 118
+  tm_line sym_cmd
+  await_screen sym_sibling sym_live 15
+  tm_key 2 116
+  await_screen sym_newtab sym_restart 16
+  if has_text sym_local
+    ret 17
+  end
+  tm_line sym_quit
+  await_screen sym_ended sym_closed 18
+  tm_key 2 114
+  await_screen sym_restarted sym_restart 19
+  tm_key 2 91
+  tm_line sym_repeat
+  await_screen sym_sibling_ok sym_ok 20
+  tm_key 2 97
+  await_screen sym_manual sym_fresh_agent 23
+  tm_key 2 113
+  yes = new uchar 1 121
+  tm_type yes
+  await_screen sym_reloaded sym_prompt 21
+  tm_line sym_read
+  await_screen sym_after sym_local 22
+  tm_key 2 113
+  tm_type yes
+  ret finish_oracle sym_pass
+end

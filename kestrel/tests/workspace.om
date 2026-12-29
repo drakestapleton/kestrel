@@ -1,0 +1,108 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+text initial_shell "saved=$$; tty -s && test $KESTREL_PANE = 1 && test \"$(stty size)\" = '21 101' && printf '\\033]7501;state=working:app=omega:progress=20\\007'\n"
+text split_shell "tty -s && test $KESTREL_PANE = 2 && test \"$(stty size)\" = '21 50' && printf '\\033]9;4;1;62\\007'\n"
+text after_split "test $$ = $saved && test \"$(stty size)\" = '21 50' && printf '\\033]7501;state=blocked:app=omega:progress=41\\007'\n"
+text failed_shell "exit 19\n"
+text fresh_shell "test $KESTREL_PANE = 2 && test \"$(stty size)\" = '21 50' && printf '\\033]7501;state=working:app=recovered:progress=12\\007'\n"
+text successful_shell "test $$ = $saved && test \"$(stty size)\" = '25 120' && printf '\\033]7501;state=done:app=omega\\007'\n"
+text pane_ok "PASS two controlling terminals, focus, split geometry, tabs, preserving sibling shell, failure 19, restart, completion and clean shutdown\n"
+text progress_one "Initial shell measured 20\n"
+text progress_two "Split pane measured 62\n"
+text progress_three "First pane blocked at 41\n"
+text restarted_two "Second pane recovered at 12\n"
+text done_one "Same first shell completed at 100\n"
+
+fn need yes bool code int to void
+  if not yes
+    release_all
+    exit code
+  end
+end
+
+fn issue p ulong s view uchar * to void
+  queue_string p s
+end
+
+fn wait_until p ulong state ulong percent long code int to void
+  start = monons
+  while lt sub monons start 3000000000 bound 9223372036854775807
+    if and eq pane_state p state eq pane_percent p percent
+      ret
+    end
+    need wait_activity false 25000000 80
+  end
+  for i ulong mul tv p v_width tv p v_height
+    g = get glyph add plane p i
+    if ne g 0
+      glyph_out g
+    end
+  end
+  byte_out 10
+  ok = finish_output 2
+  need false code
+end
+
+fn main to int
+  put term_cols 0 101
+  put term_rows 0 24
+  put scroll_limit 0 100
+  need add_pane node_tab program_shell 11
+  a = get focus_pane 0
+  first_pid = get pane_pid a
+  issue a initial_shell
+  wait_until a st_work 20 12
+  diagnostic progress_one
+  need add_pane node_side program_shell 13
+  b = get focus_pane 0
+  second_pid = get pane_pid b
+  need ne first_pid second_pid 14
+  issue b split_shell
+  wait_until b st_work 62 15
+  diagnostic progress_two
+  focus a
+  issue a after_split
+  wait_until a st_block 41 16
+  diagnostic progress_three
+  need plain_frame 50
+  put overview 0 1
+  need plain_frame 51
+  put overview 0 0
+  need eq pane_percent b 62 17
+  focus b
+  issue b failed_shell
+  wait_until b st_failed -1 18
+  need eq get pane_exit b 19 19
+  need eq get pane_pid a first_pid 20
+  need restart_pane b false 21
+  need ne get pane_pid b second_pid 22
+  need eq get record_current b 0 23
+  issue b fresh_shell
+  wait_until b st_work 12 24
+  diagnostic restarted_two
+  need plain_frame 52
+  need eq get pane_round b 2 25
+  need eq pane_percent a 41 26
+  need add_pane node_tab program_shell 27
+  need eq get tab_count 0 2 28
+  next_tab false
+  need eq get focus_pane 0 b 29
+  next_tab true
+  close_focus
+  need eq get focus_pane 0 b 30
+  close_focus
+  need eq get focus_pane 0 a 31
+  put term_rows 0 28
+  put term_cols 0 120
+  layout_tabs
+  issue a successful_shell
+  wait_until a st_done 100 32
+  need eq get pane_pid a first_pid 33
+  diagnostic done_one
+  close_focus
+  need eq get pane_count 0 0 34
+  need eq get tab_count 0 0 35
+  need eq get dying 0 1 36
+  diagnostic pane_ok
+  ret 0
+end
