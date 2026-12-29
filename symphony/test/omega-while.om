@@ -1,0 +1,13 @@
+om2
+note SPDX-License-Identifier: MIT
+fn bits x int to int
+n = int 0
+while gt x 0 bound 32
+x = div x 2
+n = add n 1
+end
+ret n
+end
+fn main to int
+ret bits 31
+end

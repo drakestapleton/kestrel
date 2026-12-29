@@ -1,0 +1,290 @@
+note SPDX-License-Identifier: MIT
+note Only explicitly separate ready objectives compete. No prompt-length or token proxy.
+fn hv_net i ulong to long
+ret sub get hv_gain i get hv_burden i
+end
+
+fn hv_insert idx ulong ordinal ulong benefit long cost long to void
+n = get hv_num 0
+k = n
+delta = sub benefit cost
+for i ulong n
+if sx_equal argview sx_arg idx argview sx_arg get hv_tasks i
+ret
+end
+if and eq k n gt delta hv_net i
+k = i
+end
+end
+if ge k len hv_gain
+ret
+end
+if lt n len hv_gain
+put hv_num 0 add n 1
+else
+n = sub n 1
+end
+while gt n k bound 9223372036854775807
+j = sub n 1
+put hv_gain n get hv_gain j
+put hv_burden n get hv_burden j
+put hv_tasks n get hv_tasks j
+put hv_pos n get hv_pos j
+n = j
+end
+put hv_gain k benefit
+put hv_burden k cost
+put hv_tasks k idx
+put hv_pos k ordinal
+end
+
+note Run one comparison in a child. Exit 42 is reserved here for a normal mismatch.
+fn hv_trial first ulong file ulong to int
+pid = int fork
+if eq pid 0
+fd = sync_open_src_reg argview sx_arg file
+if lt fd 3
+exit 74
+end
+rc = cv_pair fd first 0
+if eq rc 1
+exit 42
+end
+exit rc
+end
+if lt pid 0
+ret 71
+end
+ret voice_wait_child pid
+end
+
+fn hv_calibrate first ulong stop ulong to ulong
+hits = ulong 0
+cases = sub stop add first 2
+for j ulong cases
+rc = hv_trial first add add first 2 j
+if eq rc 0
+hits = add hits 1
+else
+if ne rc 42
+ret 0
+end
+end
+end
+ty_kt_bin_q16 hits sub cases hits
+weight = get g_kt_out 0
+ob_txt hv_checks
+ob_u64 hits
+ob_txt hv_sample
+ob_u64 cases
+ob_txt hv_weight
+ob_u64 weight
+ob_b 10
+ob_flush
+ret weight
+end
+
+fn hv_read start ulong weight ulong to int
+if ge start sx_ac
+ret -1
+end
+i = start
+measured = sx_equal argview sx_arg i hv_cost
+if measured
+i = add i 1
+if ne rem sub sx_ac i 5 0
+ret -1
+end
+end
+ordinal = ulong 0
+while lt i sx_ac bound 9223372036854775807
+benefit = estimate_gain 1 2 1
+cost = long 0
+if measured
+note The embedded scorer parses arguments relative to its command word.
+benefit = estimate_gain arg_u64 sub i 1 arg_u64 i arg_u64 add i 1
+cost = arg_u64 add i 2
+i = add i 4
+end
+if or lt benefit 0 lt cost 0
+ret -1
+end
+if eq sx_z argview sx_arg i 0
+ret -1
+end
+ordinal = add ordinal 1
+ty_mul128 ulong benefit weight
+ty_div128_u64 TY_QONE
+benefit = long get g_u128 3
+hv_insert i ordinal benefit cost
+i = add i 1
+end
+ret int ordinal
+end
+
+fn hv_launch root view uchar * parent view uchar * idx ulong to int
+pfd = slot_take root parent
+if lt pfd 0
+ret pfd
+end
+hfd = boxlock_take
+if lt hfd 0
+slot_close pfd
+ret hfd
+end
+pid = int fork
+if eq pid 0
+note A supervisor owns both locks until its chosen adapter exits.
+exit sym_answer argview sx_arg idx
+end
+slot_close pfd
+slot_close hfd
+ret pid
+end
+
+fn hv_batch root view uchar * parent view uchar * count int to int
+started = ulong 0
+rc = int 0
+for i ulong ulong count
+pid = hv_launch root parent get hv_tasks i
+if le pid 0
+rc = int 75
+break
+end
+put hv_pids i pid
+started = add started 1
+end
+for j ulong started
+if ne voice_wait_child get hv_pids j 0
+rc = int 1
+end
+end
+if ne rc 0
+sx_write 2 hv_failed
+end
+ret rc
+end
+
+fn hv_show n int ready int to void
+ob_txt hv_count
+ob_i64 long n
+ob_txt hv_slots
+ob_i64 long ready
+ob_b 10
+for i ulong ulong n
+ob_txt hv_job
+ob_u64 get hv_pos i
+ob_txt hv_delta
+ob_i64 hv_net i
+ob_b 10
+end
+ob_flush
+end
+
+fn hv_select root view uchar * parent view uchar * start ulong mode int to int
+if not slot_ok_parent parent
+ret 64
+end
+p = slot_free root parent
+h = boxlock_free
+if or lt p 0 lt h 0
+ret 73
+end
+ob_txt hv_header
+ob_i64 long hive_width
+ob_txt hv_parent
+ob_i64 long p
+ob_txt hv_room
+ob_i64 long h
+ob_b 10
+ob_flush
+if eq mode 0
+if ne sx_ac 4
+ret 64
+end
+ret 0
+end
+begin = start
+weight = TY_QONE
+if lt start sx_ac
+if sx_equal argview sx_arg start hv_cal
+stop = add start 3
+while lt stop sx_ac bound 9223372036854775807
+if sx_equal argview sx_arg stop hv_separator
+break
+end
+stop = add stop 1
+end
+if or le stop add start 3 ge add stop 1 sx_ac
+ret 64
+end
+begin = add stop 1
+weight = hv_calibrate add start 1 stop
+if eq weight 0
+sx_write 2 hv_unverified
+ret 69
+end
+end
+end
+ready = hv_read begin weight
+if le ready 0
+ret 64
+end
+n = labor_pick int get hv_num 0 p h view hv_gain view hv_burden
+if lt n 0
+ret 64
+end
+hv_show n ready
+if eq mode 1
+ret 0
+end
+if or eq p 0 eq h 0
+sx_write 2 hv_no
+ret 75
+end
+if lt n ready
+sx_write 2 hv_defer
+end
+r = hv_batch root parent n
+if ne r 0
+ret r
+end
+if lt n ready
+ret 75
+end
+ret 0
+end
+
+fn hv_main root view uchar * to int
+if lt sx_ac 4
+sx_write 1 hv_help
+sx_write 1 hv_replay
+if eq sx_ac 2
+ret 0
+end
+ret 64
+end
+if sx_equal argview sx_arg 2 hv_status
+ret hv_select root argview sx_arg 3 4 0
+end
+if sx_equal argview sx_arg 2 hv_plan
+ret hv_select root argview sx_arg 3 4 1
+end
+if sx_equal argview sx_arg 2 hv_run
+if gt sx_ac 4
+if sx_equal argview sx_arg 4 hv_adapter
+if lt sx_ac 8
+ret 64
+end
+if not sx_equal argview sx_arg 6 sx_allow
+ret 64
+end
+put sx_mode 0 1
+put hv_exec_idx 0 5
+ret hv_select root argview sx_arg 3 7 2
+end
+end
+ret hv_select root argview sx_arg 3 4 2
+end
+ret 64
+end

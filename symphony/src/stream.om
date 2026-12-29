@@ -1,0 +1,247 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+note Decode the resident Omega engine's single-choice SSE response. The
+note worker is the only writer. Prefixes are provisional until a stop,
+note a DONE record and a successful exit. No control sequences or tool calls.
+
+fn kst_live to bool
+  if eq get oc_mode 0 1
+    ret false
+  end
+  ret and ne get kst_enable 0 0 eq get ks_isolated 0 0
+end
+
+fn kst_headers src view uchar * to bool
+  stop = atlas_http_find_body src len src
+  if ne stop long len src
+    ret false
+  end
+  if ne atlas_http_status src len src 200
+    ret false
+  end
+  if atlas_http_is_chunked src len src
+    ret false
+  end
+  found = false
+  pos = ulong 0
+  for i ulong len src
+    if eq get src i 10
+      e = i
+      if gt e pos
+        if eq get src sub e 1 13
+          e = sub e 1
+        end
+      end
+      if eq sub e pos len kst_mime
+        if atlas_match_ci src pos e kst_mime
+          if found
+            ret false
+          end
+          found = true
+        end
+      end
+      pos = add i 1
+    end
+  end
+  ret found
+end
+
+note The window sees only complete UTF-8 prefixes. Each notification
+note is a pipe-atomic four-byte length following the corresponding data.
+fn kst_publish kst_emit view uchar * n ulong to int
+  total = add get kst_size 0 n
+  if or eq n 0 gt total len ks_result
+    ret 64
+  end
+  if not ks_valid view part kst_emit 0 n
+    ret 65
+  end
+  for i ulong n
+    if gt get kst_emit i 32
+      put kst_visible 0 1
+      break
+    end
+  end
+  put kst_size 0 total
+  if not atlas_write_all get ks_file 0 kst_emit 0 n
+    ret 74
+  end
+  buf = new uchar 4 0
+  for i ulong 4
+    put buf i uchar and 255 shr total mul 8 i
+  end
+  if not atlas_write_all get kst_writer 0 buf 0 4
+    ret 74
+  end
+  ret 0
+end
+
+fn kst_frame b view uchar * to int
+  t = new uint 1024 0
+  if eq get ks_model_n 0 0
+    ret 65
+  end
+  if ne js_init t len b jsdcap 0
+    ret 65
+  end
+  if lt js_parse b t len b 0
+    ret 65
+  end
+  if not ks_reply_model b t
+    ret 65
+  end
+  if not ks_matches b t ks_member b t 0 kst_type kst_object
+    ret 65
+  end
+  choices = ks_member b t 0 atlas_k_choices
+  if or ne js_type t choices jsarr ne js_nkids t choices 1
+    ret 65
+  end
+  item = js_first t choices
+  idx = ks_member b t item kst_index
+  if or ne js_type t idx jsnum ne js_span t idx 1
+    ret 65
+  end
+  if ne get b js_off t idx 48
+    ret 65
+  end
+  kst_msg = ks_member b t item kst_delta
+  reason = ks_member b t item ks_reason
+  if ne js_type t kst_msg jsobj
+    ret 65
+  end
+  if ks_matches b t reason ks_stop
+    if or ne js_nkids t kst_msg 0 eq get kst_visible 0 0
+      ret 65
+    end
+    put kst_stop 0 1
+    ret 0
+  end
+  if or ne js_type t reason jsnull ne js_nkids t kst_msg 1
+    ret 65
+  end
+  content = ks_member b t kst_msg atlas_k_content
+  if ne js_type t content jsstr
+    ret 65
+  end
+  localbuf = new uchar 65536 0
+  size = js_sget b js_off t content localbuf
+  if le size 0
+    ret 65
+  end
+  ret kst_publish localbuf ulong size
+end
+
+fn kst_event line view uchar * to int
+  if eq len line 0
+    ret 0
+  end
+  if le len line len kst_data
+    ret 65
+  end
+  if not sx_equal view part line 0 len kst_data kst_data
+    ret 65
+  end
+  start = len kst_data
+  size = sub len line start
+  if ne get kst_stop 0 0
+    if sx_equal view part line start size kst_done
+      ret 1
+    end
+    ret 65
+  end
+  ret kst_frame view part line start size
+end
+
+note A recv boundary can be anywhere in a header, escape, scalar or record.
+fn kst_receive fd int line edit uchar * to int
+  block = new uchar 16384 0
+  p = ulong 0
+  header = true
+  put kst_visible 0 0
+  put kst_size 0 0
+  put kst_stop 0 0
+  while true bound 9223372036854775807
+    w = waitio fd 1 120000000000
+    if eq w -4
+      continue
+    end
+    if le w 0
+      ret 69
+    end
+    nr = recv fd block 0 len block 0
+    if eq nr -4
+      continue
+    end
+    if le nr 0
+      ret 69
+    end
+    for i ulong ulong nr
+      c = get block i
+      if ge p len line
+        ret 64
+      end
+      put line p c
+      p = add p 1
+      if ne c 10
+        continue
+      end
+      if header
+        if ge p 2
+          complete = eq get line sub p 2 10
+          if ge p 3
+            if and eq get line sub p 2 13 eq get line sub p 3 10
+              complete = true
+            end
+          end
+          if complete
+            if not kst_headers view part line 0 p
+              ret 65
+            end
+            p = 0
+            header = false
+          end
+        end
+      else
+        last = sub p 1
+        if gt last 0
+          if eq get line sub last 1 13
+            last = sub last 1
+          end
+        end
+        status = kst_event view part line 0 last
+        if eq status 1
+          ret 0
+        end
+        if ne status 0
+          ret status
+        end
+        p = 0
+      end
+    end
+  end
+  ret 69
+end
+
+note A pipe read coalesces any number of notifications. All the newly
+note available bytes can become a single editor update. EOF signals exit.
+fn kst_receive_progress to long
+  notices = new uchar 4096 0
+  n = read get ks_reader 0 notices 0 len notices
+  if le n 0
+    ret n
+  end
+  if ne and ulong n 3 0
+    ret -1
+  end
+  next = ks_u32 notices sub ulong n 4
+  old = get kst_seen 0
+  if or le next old gt next len ks_result
+    ret -1
+  end
+  amount = sub next old
+  if ne pread get ks_file 0 ks_result old amount long add old 256 long amount
+    ret -1
+  end
+  ret long next
+end

@@ -1,0 +1,2363 @@
+note SPDX-License-Identifier: MIT
+note Pure seeded OM-2 native newline JSON-RPC module for Symphony
+note Supports MCP (tools/list, tools/call), ACP (initialize, session/new, session/load, session/prompt),
+note and OMP RPC (get_state, prompt). Rejects malformed input; zero shell execution.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+fn protocols_out_reset to void
+put protocols_outlen 0 0
+end
+
+fn protocols_out_byte b uchar to void
+n = get protocols_outlen 0
+if lt n protocols_c_out
+put protocols_out n b
+put protocols_outlen 0 add n 1
+end
+end
+
+fn protocols_out_slice s view uchar * to void
+m = len s
+for i ulong m bound 131072
+protocols_out_byte get s i
+end
+end
+
+fn protocols_out_id to void
+n = get protocols_idlen 0
+if eq n 0
+protocols_out_slice protocols_t_null
+ret
+end
+for i ulong n bound 256
+protocols_out_byte get protocols_idbuf i
+end
+end
+
+fn protocols_out_meth to void
+n = get protocols_methlen 0
+for i ulong n bound 128
+protocols_out_json_esc_byte get protocols_meth i
+end
+end
+
+fn protocols_out_u64 v ulong to void
+tmp = new uchar 24 0
+if eq v 0
+protocols_out_byte 48
+ret
+end
+k = ulong 0
+while gt v 0 bound 24
+d = rem v 10
+put tmp k add uchar d 48
+v = div v 10
+k = add k 1
+end
+while gt k 0 bound 24
+k = sub k 1
+protocols_out_byte get tmp k
+end
+end
+
+fn protocols_out_i64 v long to void
+if lt v 0
+protocols_out_byte 45
+if eq v neg long 9223372036854775807
+protocols_out_u64 ulong 9223372036854775807
+ret
+end
+if eq v sub neg long 9223372036854775807 1
+protocols_out_u64 ulong 9223372036854775808
+ret
+end
+protocols_out_u64 ulong neg v
+ret
+end
+protocols_out_u64 ulong v
+end
+
+fn protocols_out_octal v ulong to void
+tmp = new uchar 16 0
+if eq v 0
+protocols_out_byte 48
+ret
+end
+k = ulong 0
+while gt v 0 bound 16
+d = and v 7
+put tmp k add uchar d 48
+v = shr v 3
+k = add k 1
+end
+while gt k 0 bound 16
+k = sub k 1
+protocols_out_byte get tmp k
+end
+end
+
+fn protocols_out_json_esc_byte b uchar to void
+if eq b 34
+protocols_out_byte 92
+protocols_out_byte 34
+ret
+end
+if eq b 92
+protocols_out_byte 92
+protocols_out_byte 92
+ret
+end
+if eq b 8
+protocols_out_byte 92
+protocols_out_byte 98
+ret
+end
+if eq b 12
+protocols_out_byte 92
+protocols_out_byte 102
+ret
+end
+if eq b 10
+protocols_out_byte 92
+protocols_out_byte 110
+ret
+end
+if eq b 13
+protocols_out_byte 92
+protocols_out_byte 114
+ret
+end
+if eq b 9
+protocols_out_byte 92
+protocols_out_byte 116
+ret
+end
+if lt b 32
+protocols_out_byte 92
+protocols_out_byte 117
+protocols_out_byte 48
+protocols_out_byte 48
+hi = ulong shr b 4
+lo = ulong and b 15
+protocols_out_byte get protocols_t_hex hi
+protocols_out_byte get protocols_t_hex lo
+ret
+end
+protocols_out_byte b
+end
+
+fn protocols_out_json_ans to void
+n = get protocols_anslen 0
+for i ulong n bound 65536
+protocols_out_json_esc_byte get protocols_ansbuf i
+end
+end
+
+fn protocols_out_json_fbuf n ulong to void
+for i ulong n bound 32768
+protocols_out_json_esc_byte get protocols_fbuf i
+end
+end
+
+fn protocols_out_json_str2 to void
+n = get protocols_str2len 0
+for i ulong n bound 16384
+protocols_out_json_esc_byte get protocols_str2 i
+end
+end
+
+fn protocols_out_flush to long
+n = get protocols_outlen 0
+off = ulong 0
+while lt off n bound 1000000
+remn = sub n off
+w = write int 1 protocols_out off remn
+if lt w 0
+if eq w neg long 4
+continue
+end
+put protocols_outlen 0 0
+ret w
+end
+if eq w 0
+put protocols_outlen 0 0
+ret neg long 32
+end
+off = add off ulong w
+end
+put protocols_outlen 0 0
+ret long 0
+end
+
+fn protocols_u16le_fbuf off ulong to ulong
+b0 = ulong get protocols_fbuf off
+b1 = ulong get protocols_fbuf add off 1
+ret or b0 shl b1 8
+end
+
+fn protocols_u32le_st off ulong to ulong
+b0 = ulong get protocols_stbuf off
+b1 = ulong get protocols_stbuf add off 1
+b2 = ulong get protocols_stbuf add off 2
+b3 = ulong get protocols_stbuf add off 3
+ret or or b0 shl b1 8 or shl b2 16 shl b3 24
+end
+
+fn protocols_i64le_st off ulong to long
+lo = protocols_u32le_st off
+hi = protocols_u32le_st add off 4
+u = or lo shl hi 32
+ret bitcast long u
+end
+
+fn protocols_i32le_view buf view uchar * off ulong to int
+b0 = ulong get buf off
+b1 = ulong get buf add off 1
+b2 = ulong get buf add off 2
+b3 = ulong get buf add off 3
+u = uint or or b0 shl b1 8 or shl b2 16 shl b3 24
+ret bitcast int u
+end
+
+fn protocols_eq_view a view uchar * b view uchar * to bool
+la = len a
+if ne la len b
+ret false
+end
+for i ulong la bound 65536
+if ne get a i get b i
+ret false
+end
+end
+ret true
+end
+
+fn protocols_eq_meth t view uchar * to bool
+n = get protocols_methlen 0
+if ne n len t
+ret false
+end
+for i ulong n bound 128
+if ne get protocols_meth i get t i
+ret false
+end
+end
+ret true
+end
+
+fn protocols_eq_str1 t view uchar * to bool
+n = get protocols_str1len 0
+if ne n len t
+ret false
+end
+for i ulong n bound 16384
+if ne get protocols_str1 i get t i
+ret false
+end
+end
+ret true
+end
+
+fn protocols_is_ws b uchar to bool
+if eq b 32
+ret true
+end
+if eq b 9
+ret true
+end
+if eq b 10
+ret true
+end
+if eq b 13
+ret true
+end
+ret false
+end
+
+fn protocols_hex_val b uchar to long
+if ge b 48
+if le b 57
+ret long sub b 48
+end
+end
+if ge b 97
+if le b 102
+ret long add 10 sub b 97
+end
+end
+if ge b 65
+if le b 70
+ret long add 10 sub b 65
+end
+end
+ret neg long 1
+end
+
+fn protocols_skip_ws pos ulong lim ulong to ulong
+while lt pos lim bound 65536
+b = get protocols_line pos
+if not protocols_is_ws b
+break
+end
+pos = add pos 1
+end
+ret pos
+end
+
+fn protocols_json_scan_str pos ulong lim ulong to long
+if ge pos lim
+ret neg long 1
+end
+if ne get protocols_line pos 34
+ret neg long 1
+end
+pos = add pos 1
+while lt pos lim bound 65536
+b = get protocols_line pos
+if eq b 34
+ret long add pos 1
+end
+if lt b 32
+ret neg long 1
+end
+if eq b 92
+pos = add pos 1
+if ge pos lim
+ret neg long 1
+end
+e = get protocols_line pos
+if eq e 117
+if gt add pos 4 sub lim 1
+ret neg long 1
+end
+for h ulong 4
+hb = get protocols_line add add pos 1 h
+if lt protocols_hex_val hb 0
+ret neg long 1
+end
+end
+pos = add pos 5
+continue
+end
+ok = false
+if eq e 34
+ok = true
+end
+if eq e 92
+ok = true
+end
+if eq e 47
+ok = true
+end
+if eq e 98
+ok = true
+end
+if eq e 102
+ok = true
+end
+if eq e 110
+ok = true
+end
+if eq e 114
+ok = true
+end
+if eq e 116
+ok = true
+end
+if not ok
+ret neg long 1
+end
+pos = add pos 1
+continue
+end
+pos = add pos 1
+end
+ret neg long 1
+end
+
+fn protocols_json_scan_num pos ulong lim ulong to long
+if ge pos lim
+ret neg long 1
+end
+if eq get protocols_line pos 45
+pos = add pos 1
+if ge pos lim
+ret neg long 1
+end
+end
+b = get protocols_line pos
+if eq b 48
+pos = add pos 1
+else
+if lt b 49
+ret neg long 1
+end
+if gt b 57
+ret neg long 1
+end
+pos = add pos 1
+while lt pos lim bound 65536
+c = get protocols_line pos
+if lt c 48
+break
+end
+if gt c 57
+break
+end
+pos = add pos 1
+end
+end
+if lt pos lim
+if eq get protocols_line pos 46
+pos = add pos 1
+if ge pos lim
+ret neg long 1
+end
+d0 = get protocols_line pos
+if lt d0 48
+ret neg long 1
+end
+if gt d0 57
+ret neg long 1
+end
+pos = add pos 1
+while lt pos lim bound 65536
+c = get protocols_line pos
+if lt c 48
+break
+end
+if gt c 57
+break
+end
+pos = add pos 1
+end
+end
+end
+if lt pos lim
+ec = get protocols_line pos
+if or eq ec 101 eq ec 69
+pos = add pos 1
+if ge pos lim
+ret neg long 1
+end
+sc = get protocols_line pos
+if or eq sc 43 eq sc 45
+pos = add pos 1
+if ge pos lim
+ret neg long 1
+end
+end
+e0 = get protocols_line pos
+if lt e0 48
+ret neg long 1
+end
+if gt e0 57
+ret neg long 1
+end
+pos = add pos 1
+while lt pos lim bound 65536
+c = get protocols_line pos
+if lt c 48
+break
+end
+if gt c 57
+break
+end
+pos = add pos 1
+end
+end
+end
+ret long pos
+end
+
+fn protocols_match_lit pos ulong lim ulong lit view uchar * to bool
+m = len lit
+if gt m sub lim pos
+ret false
+end
+for i ulong m bound 16
+if ne get protocols_line add pos i get lit i
+ret false
+end
+end
+ret true
+end
+
+fn protocols_json_expect_key pos ulong lim ulong to long
+ks = protocols_json_scan_str pos lim
+if lt ks 0
+ret neg long 1
+end
+p = protocols_skip_ws ulong ks lim
+if ge p lim
+ret neg long 1
+end
+if ne get protocols_line p 58
+ret neg long 1
+end
+ret long add p 1
+end
+
+fn protocols_json_skip pos ulong lim ulong to long
+st = new uchar 64 0
+sx_depth = ulong 0
+want = ulong 0
+steps = ulong 0
+while lt steps 131072 bound 131072
+steps = add steps 1
+pos = protocols_skip_ws pos lim
+if eq want 0
+if ge pos lim
+ret neg long 1
+end
+b = get protocols_line pos
+if eq b 123
+if ge sx_depth 64
+ret neg long 1
+end
+put st sx_depth 1
+sx_depth = add sx_depth 1
+pos = protocols_skip_ws add pos 1 lim
+if ge pos lim
+ret neg long 1
+end
+if eq get protocols_line pos 125
+sx_depth = sub sx_depth 1
+pos = add pos 1
+want = 1
+continue
+end
+nxt = protocols_json_expect_key pos lim
+if lt nxt 0
+ret neg long 1
+end
+pos = ulong nxt
+continue
+end
+if eq b 91
+if ge sx_depth 64
+ret neg long 1
+end
+put st sx_depth 2
+sx_depth = add sx_depth 1
+pos = protocols_skip_ws add pos 1 lim
+if ge pos lim
+ret neg long 1
+end
+if eq get protocols_line pos 93
+sx_depth = sub sx_depth 1
+pos = add pos 1
+want = 1
+continue
+end
+continue
+end
+if eq b 34
+nxt = protocols_json_scan_str pos lim
+if lt nxt 0
+ret neg long 1
+end
+pos = ulong nxt
+want = 1
+continue
+end
+if eq b 116
+if not protocols_match_lit pos lim protocols_t_true
+ret neg long 1
+end
+pos = add pos 4
+want = 1
+continue
+end
+if eq b 102
+if not protocols_match_lit pos lim protocols_t_false
+ret neg long 1
+end
+pos = add pos 5
+want = 1
+continue
+end
+if eq b 110
+if not protocols_match_lit pos lim protocols_t_null
+ret neg long 1
+end
+pos = add pos 4
+want = 1
+continue
+end
+nxt = protocols_json_scan_num pos lim
+if lt nxt 0
+ret neg long 1
+end
+pos = ulong nxt
+want = 1
+continue
+end
+if eq sx_depth 0
+ret long pos
+end
+if ge pos lim
+ret neg long 1
+end
+b = get protocols_line pos
+if eq get st sub sx_depth 1 1
+if eq b 125
+sx_depth = sub sx_depth 1
+pos = add pos 1
+continue
+end
+if eq b 44
+nxt = protocols_json_expect_key protocols_skip_ws add pos 1 lim lim
+if lt nxt 0
+ret neg long 1
+end
+pos = ulong nxt
+want = 0
+continue
+end
+ret neg long 1
+end
+if eq b 93
+sx_depth = sub sx_depth 1
+pos = add pos 1
+continue
+end
+if eq b 44
+pos = protocols_skip_ws add pos 1 lim
+if ge pos lim
+ret neg long 1
+end
+if eq get protocols_line pos 93
+ret neg long 1
+end
+want = 0
+continue
+end
+ret neg long 1
+end
+ret neg long 1
+end
+
+fn protocols_json_validate linelen ulong to long
+p0 = protocols_skip_ws 0 linelen
+if ge p0 linelen
+ret neg long 1
+end
+after = protocols_json_skip p0 linelen
+if lt after 0
+ret neg long 1
+end
+p1 = protocols_skip_ws ulong after linelen
+if ne p1 linelen
+ret neg long 1
+end
+if ne get protocols_line p0 123
+ret neg long 2
+end
+ret long p0
+end
+
+fn protocols_str1_push b uchar to bool
+n = get protocols_str1len 0
+if ge n protocols_c_str
+ret false
+end
+put protocols_str1 n b
+put protocols_str1len 0 add n 1
+ret true
+end
+
+fn protocols_str1_push_cp cp ulong to bool
+if lt cp 128
+ret protocols_str1_push uchar cp
+end
+if lt cp 2048
+if not protocols_str1_push uchar or 192 shr cp 6
+ret false
+end
+ret protocols_str1_push uchar or 128 and cp 63
+end
+if not protocols_str1_push uchar or 224 shr cp 12
+ret false
+end
+if not protocols_str1_push uchar or 128 and shr cp 6 63
+ret false
+end
+ret protocols_str1_push uchar or 128 and cp 63
+end
+
+fn protocols_decode_u4 pos ulong to ulong
+h0 = ulong protocols_hex_val get protocols_line add pos 1
+h1 = ulong protocols_hex_val get protocols_line add pos 2
+h2 = ulong protocols_hex_val get protocols_line add pos 3
+h3 = ulong protocols_hex_val get protocols_line add pos 4
+ret or or shl h0 12 shl h1 8 or shl h2 4 h3
+end
+
+fn protocols_esc_byte e uchar to uchar
+if eq e 98
+ret 8
+end
+if eq e 102
+ret 12
+end
+if eq e 110
+ret 10
+end
+if eq e 114
+ret 13
+end
+if eq e 116
+ret 9
+end
+ret e
+end
+
+fn protocols_unescape_into_str1 vs ulong ve ulong append ulong nonul ulong to long
+if eq append 0
+put protocols_str1len 0 0
+end
+if lt sub ve vs 2
+ret neg long 1
+end
+if ne get protocols_line vs 34
+ret neg long 1
+end
+if ne get protocols_line sub ve 1 34
+ret neg long 1
+end
+pos = add vs 1
+lim = sub ve 1
+while lt pos lim bound 65536
+b = get protocols_line pos
+if eq b 92
+pos = add pos 1
+if ge pos lim
+ret neg long 1
+end
+e = get protocols_line pos
+if eq e 117
+cp = protocols_decode_u4 pos
+if and ne nonul 0 eq cp 0
+ret neg long 2
+end
+if not protocols_str1_push_cp cp
+ret neg long 3
+end
+pos = add pos 5
+continue
+end
+if not protocols_str1_push protocols_esc_byte e
+ret neg long 3
+end
+pos = add pos 1
+continue
+end
+if and ne nonul 0 eq b 0
+ret neg long 2
+end
+if not protocols_str1_push b
+ret neg long 3
+end
+pos = add pos 1
+end
+ret long get protocols_str1len 0
+end
+
+fn protocols_unescape_into_str2 vs ulong ve ulong to long
+r = protocols_unescape_into_str1 vs ve 0 0
+if lt r 0
+ret r
+end
+n = get protocols_str1len 0
+for i ulong n bound 16384
+put protocols_str2 i get protocols_str1 i
+end
+put protocols_str2len 0 n
+ret long n
+end
+
+fn protocols_keybuf_push b uchar to bool
+n = get protocols_keylen 0
+if ge n 128
+ret false
+end
+put protocols_keybuf n b
+put protocols_keylen 0 add n 1
+ret true
+end
+
+fn protocols_keybuf_unescape vs ulong ve ulong to bool
+put protocols_keylen 0 0
+if lt sub ve vs 2
+ret false
+end
+if ne get protocols_line vs 34
+ret false
+end
+if ne get protocols_line sub ve 1 34
+ret false
+end
+pos = add vs 1
+lim = sub ve 1
+while lt pos lim bound 512
+b = get protocols_line pos
+if eq b 92
+pos = add pos 1
+if ge pos lim
+ret false
+end
+e = get protocols_line pos
+if eq e 117
+cp = protocols_decode_u4 pos
+if ge cp 128
+ret false
+end
+if not protocols_keybuf_push uchar cp
+ret false
+end
+pos = add pos 5
+continue
+end
+if not protocols_keybuf_push protocols_esc_byte e
+ret false
+end
+pos = add pos 1
+continue
+end
+if not protocols_keybuf_push b
+ret false
+end
+pos = add pos 1
+end
+ret true
+end
+
+fn protocols_key_matches ks ulong ke ulong key view uchar * to bool
+if ne get protocols_line ks 34
+ret false
+end
+if not protocols_keybuf_unescape ks ke
+ret false
+end
+n = get protocols_keylen 0
+if ne n len key
+ret false
+end
+for i ulong n bound 128
+if ne get protocols_keybuf i get key i
+ret false
+end
+end
+ret true
+end
+
+fn protocols_obj_find os ulong oe ulong key view uchar * to long
+found = long 0
+if ge os oe
+ret neg long 1
+end
+if ne get protocols_line os 123
+ret neg long 1
+end
+pos = protocols_skip_ws add os 1 oe
+if ge pos oe
+ret neg long 1
+end
+if eq get protocols_line pos 125
+ret long 0
+end
+iters = ulong 0
+while lt iters 16384 bound 16384
+iters = add iters 1
+ke = protocols_json_scan_str pos oe
+if lt ke 0
+ret neg long 1
+end
+colon = protocols_skip_ws ulong ke oe
+if ge colon oe
+ret neg long 1
+end
+if ne get protocols_line colon 58
+ret neg long 1
+end
+vs = protocols_skip_ws add colon 1 oe
+ve = protocols_json_skip vs oe
+if lt ve 0
+ret neg long 1
+end
+if protocols_key_matches pos ulong ke key
+if ne found 0
+ret neg long 1
+end
+put protocols_span 0 vs
+put protocols_span 1 ulong ve
+found = 1
+end
+pos = protocols_skip_ws ulong ve oe
+if ge pos oe
+ret neg long 1
+end
+sep = get protocols_line pos
+if eq sep 125
+ret found
+end
+if ne sep 44
+ret neg long 1
+end
+pos = protocols_skip_ws add pos 1 oe
+end
+ret neg long 1
+end
+
+fn protocols_parse_nonneg_int vs ulong ve ulong to long
+if ge vs ve
+ret neg long 1
+end
+b0 = get protocols_line vs
+if lt b0 48
+ret neg long 1
+end
+if gt b0 57
+ret neg long 1
+end
+acc = ulong 0
+pos = vs
+while lt pos ve bound 32
+b = get protocols_line pos
+if lt b 48
+ret neg long 1
+end
+if gt b 57
+ret neg long 1
+end
+if gt acc 100000000000
+ret neg long 1
+end
+acc = add mul acc 10 ulong sub b 48
+pos = add pos 1
+end
+ret long acc
+end
+
+fn protocols_extract_id os ulong oe ulong to long
+put protocols_hasid 0 0
+put protocols_idlen 0 0
+f = protocols_obj_find os oe protocols_t_id
+if le f 0
+ret f
+end
+vs = get protocols_span 0
+ve = get protocols_span 1
+n = sub ve vs
+if or eq n 0 gt n protocols_c_id
+ret neg long 2
+end
+b0 = get protocols_line vs
+ok = false
+if eq b0 34
+ok = true
+end
+if eq b0 110
+ok = true
+end
+if eq b0 45
+ok = true
+end
+if ge b0 48
+if le b0 57
+ok = true
+end
+end
+if not ok
+ret neg long 2
+end
+for i ulong n bound 256
+put protocols_idbuf i get protocols_line add vs i
+end
+put protocols_idlen 0 n
+put protocols_hasid 0 1
+ret long 1
+end
+
+fn protocols_emit_jr_err code long sx_message view uchar * to void
+protocols_out_reset
+protocols_out_slice protocols_t_jr_pfx
+protocols_out_id
+protocols_out_slice protocols_t_jr_err
+protocols_out_i64 code
+protocols_out_slice protocols_t_jr_msg
+protocols_out_slice sx_message
+protocols_out_slice protocols_t_jr_end
+fl = protocols_out_flush
+if lt fl 0
+ret
+end
+end
+
+fn protocols_emit_omp_err sx_message view uchar * to void
+protocols_out_reset
+protocols_out_slice protocols_t_omp_r1
+protocols_out_meth
+if eq get protocols_hasid 0 1
+protocols_out_slice protocols_t_omp_id
+protocols_out_id
+protocols_out_slice protocols_t_omp_er
+else
+protocols_out_slice protocols_t_omp_er_noid
+end
+protocols_out_slice sx_message
+if sx_equal sx_message sr_unknown
+protocols_out_meth
+end
+protocols_out_slice protocols_t_omp_end
+fl = protocols_out_flush
+if lt fl 0
+ret
+end
+end
+
+fn protocols_emit_jr_raw raw view uchar * to void
+protocols_out_reset
+protocols_out_slice protocols_t_jr_pfx
+protocols_out_id
+protocols_out_slice protocols_t_jr_res
+protocols_out_slice raw
+protocols_out_slice protocols_t_obj_end
+fl = protocols_out_flush
+if lt fl 0
+ret
+end
+end
+
+fn protocols_emit_mcp_err_text sx_message view uchar * to void
+protocols_out_reset
+protocols_out_slice protocols_t_jr_pfx
+protocols_out_id
+protocols_out_slice protocols_t_jr_res
+protocols_out_slice protocols_t_mcp_ct1
+protocols_out_slice sx_message
+protocols_out_slice protocols_t_mcp_ct_err
+protocols_out_slice protocols_t_obj_end
+fl = protocols_out_flush
+if lt fl 0
+ret
+end
+end
+
+fn protocols_emit_mcp_ok_fbuf n ulong to void
+protocols_out_reset
+protocols_out_slice protocols_t_jr_pfx
+protocols_out_id
+protocols_out_slice protocols_t_jr_res
+protocols_out_slice protocols_t_mcp_ct1
+protocols_out_json_fbuf n
+protocols_out_slice protocols_t_mcp_ct_ok
+protocols_out_slice protocols_t_obj_end
+fl = protocols_out_flush
+if lt fl 0
+ret
+end
+end
+
+fn protocols_emit_mcp_ok_ans to void
+protocols_out_reset
+protocols_out_slice protocols_t_jr_pfx
+protocols_out_id
+protocols_out_slice protocols_t_jr_res
+protocols_out_slice protocols_t_mcp_ct1
+protocols_out_json_ans
+protocols_out_slice protocols_t_mcp_ct_ok
+protocols_out_slice protocols_t_obj_end
+fl = protocols_out_flush
+if lt fl 0
+ret
+end
+end
+
+fn protocols_ans_push b uchar to void
+n = get protocols_anslen 0
+if lt n protocols_c_ans
+put protocols_ansbuf n b
+put protocols_anslen 0 add n 1
+end
+end
+
+fn protocols_ans_slice s view uchar * to void
+m = len s
+for i ulong m bound 1024
+protocols_ans_push get s i
+end
+end
+
+fn protocols_ans_u64 v ulong to void
+tmp = new uchar 24 0
+if eq v 0
+protocols_ans_push 48
+ret
+end
+k = ulong 0
+while gt v 0 bound 24
+d = rem v 10
+put tmp k add uchar d 48
+v = div v 10
+k = add k 1
+end
+while gt k 0 bound 24
+k = sub k 1
+protocols_ans_push get tmp k
+end
+end
+
+fn protocols_ans_octal v ulong to void
+tmp = new uchar 16 0
+if eq v 0
+protocols_ans_push 48
+ret
+end
+k = ulong 0
+while gt v 0 bound 16
+d = and v 7
+put tmp k add uchar d 48
+v = shr v 3
+k = add k 1
+end
+while gt k 0 bound 16
+k = sub k 1
+protocols_ans_push get tmp k
+end
+end
+
+fn protocols_read_fd_to_ans fd int to void
+put protocols_anslen 0 0
+while lt get protocols_anslen 0 protocols_c_ans bound 100000
+cur = get protocols_anslen 0
+want = sub protocols_c_ans cur
+if gt want 4096
+want = 4096
+end
+r = read fd protocols_ansbuf cur want
+if lt r 0
+if eq r neg long 4
+continue
+end
+break
+end
+if eq r 0
+break
+end
+put protocols_anslen 0 add cur ulong r
+end
+end
+
+fn protocols_close_fd fd int to void
+r = fclose fd
+if lt r 0
+ret
+end
+end
+
+fn protocols_read_fd_fbuf fd int maxb ulong to long
+got = ulong 0
+while lt got maxb bound 65536
+want = sub maxb got
+r = read fd protocols_fbuf got want
+if lt r 0
+if eq r neg long 4
+continue
+end
+ret neg long 1
+end
+if eq r 0
+break
+end
+got = add got ulong r
+end
+ret long got
+end
+
+fn protocols_tool_read_file_fd fd int off long maxb ulong to void
+sr = fstat fd protocols_stbuf 0 128
+if ne sr 0
+protocols_close_fd fd
+protocols_emit_mcp_err_text protocols_t_te_stat
+ret
+end
+mode = protocols_u32le_st 16
+if ne and mode 61440 32768
+protocols_close_fd fd
+protocols_emit_mcp_err_text protocols_t_te_reg
+ret
+end
+if gt off 0
+sk = fseek fd off int 0
+if lt sk 0
+protocols_close_fd fd
+protocols_emit_mcp_err_text protocols_t_te_seek
+ret
+end
+end
+got = protocols_read_fd_fbuf fd maxb
+protocols_close_fd fd
+if lt got 0
+protocols_emit_mcp_err_text protocols_t_te_read
+ret
+end
+protocols_emit_mcp_ok_fbuf ulong got
+end
+
+fn protocols_tool_read_file as ulong ae ulong hasargs ulong to void
+if eq hasargs 0
+protocols_emit_jr_err neg long 32602 protocols_t_err_params
+ret
+end
+if ne protocols_obj_find as ae protocols_t_path 1
+protocols_emit_jr_err neg long 32602 protocols_t_err_params
+ret
+end
+plen = protocols_unescape_into_str1 get protocols_span 0 get protocols_span 1 0 1
+if or le plen 0 gt plen 4095
+protocols_emit_jr_err neg long 32602 protocols_t_err_params
+ret
+end
+off = long 0
+if eq protocols_obj_find as ae protocols_t_offset 1
+off = protocols_parse_nonneg_int get protocols_span 0 get protocols_span 1
+if lt off 0
+protocols_emit_jr_err neg long 32602 protocols_t_err_params
+ret
+end
+end
+maxb = ulong 16384
+if eq protocols_obj_find as ae protocols_t_max_bytes 1
+mv = protocols_parse_nonneg_int get protocols_span 0 get protocols_span 1
+if le mv 0
+protocols_emit_jr_err neg long 32602 protocols_t_err_params
+ret
+end
+maxb = ulong mv
+if gt maxb protocols_c_fbuf
+maxb = protocols_c_fbuf
+end
+end
+if not sx_public_path ulong plen false
+protocols_emit_mcp_err_text protocols_t_te_open
+ret
+end
+fd = fopen protocols_str1 0 ulong plen int 34816 int 0
+if lt fd 0
+protocols_emit_mcp_err_text protocols_t_te_open
+ret
+end
+protocols_tool_read_file_fd int fd off maxb
+end
+
+fn protocols_is_dot_entry off ulong nlen ulong to bool
+if eq nlen 1
+if eq get protocols_fbuf off 46
+ret true
+end
+end
+if eq nlen 2
+if eq get protocols_fbuf off 46
+if eq get protocols_fbuf add off 1 46
+ret true
+end
+end
+end
+ret false
+end
+
+fn protocols_scan_dents lim ulong to void
+pos = ulong 0
+while lt pos lim bound 32768
+if gt add pos 19 lim
+break
+end
+reclen = protocols_u16le_fbuf add pos 16
+if or lt reclen 20 gt add pos reclen lim
+break
+end
+dtype = get protocols_fbuf add pos 18
+noff = add pos 19
+nlim = add pos reclen
+nlen = ulong 0
+while lt add noff nlen nlim bound 4096
+if eq get protocols_fbuf add noff nlen 0
+break
+end
+nlen = add nlen 1
+end
+if and gt nlen 0 not protocols_is_dot_entry noff nlen
+for i ulong nlen bound 4096
+protocols_ans_push get protocols_fbuf add noff i
+end
+if eq dtype 4
+protocols_ans_push 47
+end
+protocols_ans_push 10
+end
+pos = add pos reclen
+end
+end
+
+fn protocols_tool_list_dir as ulong ae ulong hasargs ulong to void
+plen = ulong 1
+put protocols_str1 0 46
+put protocols_str1len 0 1
+if eq hasargs 1
+if eq protocols_obj_find as ae protocols_t_path 1
+pr = protocols_unescape_into_str1 get protocols_span 0 get protocols_span 1 0 1
+if or le pr 0 gt pr 4095
+protocols_emit_jr_err neg long 32602 protocols_t_err_params
+ret
+end
+plen = ulong pr
+end
+end
+if not sx_public_path plen true
+protocols_emit_mcp_err_text protocols_t_te_dir
+ret
+end
+fd = fopen protocols_str1 0 plen int 49152 int 0
+if lt fd 0
+protocols_emit_mcp_err_text protocols_t_te_dir
+ret
+end
+put protocols_anslen 0 0
+iters = ulong 0
+while lt iters 256 bound 256
+iters = add iters 1
+nr = getdnts int fd protocols_fbuf 0 protocols_c_fbuf
+if le nr 0
+break
+end
+protocols_scan_dents ulong nr
+end
+protocols_close_fd int fd
+protocols_emit_mcp_ok_ans
+end
+
+fn protocols_tool_file_info as ulong ae ulong hasargs ulong to void
+if eq hasargs 0
+protocols_emit_jr_err neg long 32602 protocols_t_err_params
+ret
+end
+fp = protocols_obj_find as ae protocols_t_path
+if ne fp 1
+protocols_emit_jr_err neg long 32602 protocols_t_err_params
+ret
+end
+plen = protocols_unescape_into_str1 get protocols_span 0 get protocols_span 1 0 1
+if or le plen 0 gt plen 4095
+protocols_emit_jr_err neg long 32602 protocols_t_err_params
+ret
+end
+if not sx_public_path ulong plen false
+protocols_emit_mcp_err_text protocols_t_te_stat
+ret
+end
+sr = lstat protocols_str1 0 ulong plen protocols_stbuf 0 128
+if ne sr 0
+protocols_emit_mcp_err_text protocols_t_te_stat
+ret
+end
+mode = protocols_u32le_st 16
+sz = protocols_i64le_st 48
+ft = and mode 61440
+put protocols_anslen 0 0
+protocols_ans_slice protocols_t_fi_type
+if eq ft 32768
+protocols_ans_slice protocols_t_fi_file
+else
+if eq ft 16384
+protocols_ans_slice protocols_t_fi_dir
+else
+if eq ft 40960
+protocols_ans_slice protocols_t_fi_lnk
+else
+protocols_ans_slice protocols_t_fi_oth
+end
+end
+end
+protocols_ans_slice protocols_t_fi_size
+if ge sz 0
+protocols_ans_u64 ulong sz
+else
+protocols_ans_u64 ulong 0
+end
+protocols_ans_slice protocols_t_fi_mode
+protocols_ans_octal and mode 4095
+protocols_emit_mcp_ok_ans
+end
+
+fn protocols_tool_get_cwd to void
+nr = cwd protocols_fbuf 0 4096
+if le nr 0
+protocols_emit_mcp_err_text protocols_t_te_cwd
+ret
+end
+n = ulong nr
+if gt n 0
+if eq get protocols_fbuf sub n 1 0
+n = sub n 1
+end
+end
+protocols_emit_mcp_ok_fbuf n
+end
+
+fn protocols_emit_mcp_bk n ulong to void
+m = n
+if gt m protocols_c_fbuf
+m = protocols_c_fbuf
+end
+for i ulong m bound 32768
+put protocols_fbuf i get bk_cap i
+end
+protocols_emit_mcp_ok_fbuf m
+end
+
+fn protocols_tool_guide_list as ulong ae ulong hasargs ulong to void
+sc = ulong 0
+maxb = ulong 16384
+flen = ulong 0
+if eq hasargs 1
+fs = protocols_obj_find as ae protocols_t_scope
+if lt fs 0
+protocols_emit_jr_err neg long 32602 protocols_t_err_params
+ret
+end
+if eq fs 1
+sr = protocols_unescape_into_str1 get protocols_span 0 get protocols_span 1 0 1
+if le sr 0
+protocols_emit_jr_err neg long 32602 protocols_t_err_params
+ret
+end
+if protocols_eq_str1 protocols_t_all
+sc = 0
+else
+if protocols_eq_str1 bk_user
+sc = 1
+else
+if protocols_eq_str1 bk_agent
+sc = 2
+else
+protocols_emit_jr_err neg long 32602 protocols_t_err_params
+ret
+end
+end
+end
+end
+ff = protocols_obj_find as ae protocols_t_filter
+if lt ff 0
+protocols_emit_jr_err neg long 32602 protocols_t_err_params
+ret
+end
+if eq ff 1
+fr = protocols_unescape_into_str1 get protocols_span 0 get protocols_span 1 0 1
+if or lt fr 0 gt fr 4096
+protocols_emit_jr_err neg long 32602 protocols_t_err_params
+ret
+end
+flen = ulong fr
+end
+fm = protocols_obj_find as ae protocols_t_max_bytes
+if lt fm 0
+protocols_emit_jr_err neg long 32602 protocols_t_err_params
+ret
+end
+if eq fm 1
+mv = protocols_parse_nonneg_int get protocols_span 0 get protocols_span 1
+if le mv 0
+protocols_emit_jr_err neg long 32602 protocols_t_err_params
+ret
+end
+maxb = ulong mv
+if gt maxb protocols_c_fbuf
+maxb = protocols_c_fbuf
+end
+end
+end
+got = bk_mcp_list sc view part protocols_str1 0 flen maxb
+if eq got neg long 2
+protocols_emit_jr_err neg long 32602 protocols_t_err_params
+ret
+end
+if lt got 0
+protocols_emit_mcp_err_text protocols_t_te_guide
+ret
+end
+protocols_emit_mcp_bk ulong got
+end
+
+fn protocols_tool_guide_show as ulong ae ulong hasargs ulong to void
+if eq hasargs 0
+protocols_emit_jr_err neg long 32602 protocols_t_err_params
+ret
+end
+if ne protocols_obj_find as ae protocols_t_name 1
+protocols_emit_jr_err neg long 32602 protocols_t_err_params
+ret
+end
+nlen = protocols_unescape_into_str1 get protocols_span 0 get protocols_span 1 0 1
+if or le nlen 0 gt nlen 4096
+protocols_emit_jr_err neg long 32602 protocols_t_err_params
+ret
+end
+off = long 0
+fo = protocols_obj_find as ae protocols_t_offset
+if lt fo 0
+protocols_emit_jr_err neg long 32602 protocols_t_err_params
+ret
+end
+if eq fo 1
+off = protocols_parse_nonneg_int get protocols_span 0 get protocols_span 1
+if lt off 0
+protocols_emit_jr_err neg long 32602 protocols_t_err_params
+ret
+end
+end
+maxb = ulong 16384
+fm = protocols_obj_find as ae protocols_t_max_bytes
+if lt fm 0
+protocols_emit_jr_err neg long 32602 protocols_t_err_params
+ret
+end
+if eq fm 1
+mv = protocols_parse_nonneg_int get protocols_span 0 get protocols_span 1
+if le mv 0
+protocols_emit_jr_err neg long 32602 protocols_t_err_params
+ret
+end
+maxb = ulong mv
+if gt maxb protocols_c_fbuf
+maxb = protocols_c_fbuf
+end
+end
+got = bk_mcp_show view part protocols_str1 0 ulong nlen ulong off maxb
+if eq got neg long 2
+protocols_emit_jr_err neg long 32602 protocols_t_err_params
+ret
+end
+if lt got 0
+protocols_emit_mcp_err_text protocols_t_te_guide
+ret
+end
+protocols_emit_mcp_bk ulong got
+end
+
+fn protocols_tool_guide_search as ulong ae ulong hasargs ulong to void
+if eq hasargs 0
+protocols_emit_jr_err neg long 32602 protocols_t_err_params
+ret
+end
+if ne protocols_obj_find as ae protocols_t_query 1
+protocols_emit_jr_err neg long 32602 protocols_t_err_params
+ret
+end
+qlen = protocols_unescape_into_str1 get protocols_span 0 get protocols_span 1 0 1
+if or le qlen 0 gt qlen 4096
+protocols_emit_jr_err neg long 32602 protocols_t_err_params
+ret
+end
+maxb = ulong 16384
+fm = protocols_obj_find as ae protocols_t_max_bytes
+if lt fm 0
+protocols_emit_jr_err neg long 32602 protocols_t_err_params
+ret
+end
+if eq fm 1
+mv = protocols_parse_nonneg_int get protocols_span 0 get protocols_span 1
+if le mv 0
+protocols_emit_jr_err neg long 32602 protocols_t_err_params
+ret
+end
+maxb = ulong mv
+if gt maxb protocols_c_fbuf
+maxb = protocols_c_fbuf
+end
+end
+got = bk_mcp_search view part protocols_str1 0 ulong qlen maxb
+if eq got neg long 2
+protocols_emit_jr_err neg long 32602 protocols_t_err_params
+ret
+end
+if lt got 0
+protocols_emit_mcp_err_text protocols_t_te_guide
+ret
+end
+protocols_emit_mcp_bk ulong got
+end
+
+fn protocols_handle_mcp_tcall ps ulong pe ulong hasp ulong to void
+if eq hasp 0
+protocols_emit_jr_err neg long 32602 protocols_t_err_params
+ret
+end
+fnm = protocols_obj_find ps pe protocols_t_name
+if ne fnm 1
+protocols_emit_jr_err neg long 32602 protocols_t_err_params
+ret
+end
+tnr = protocols_unescape_into_str2 get protocols_span 0 get protocols_span 1
+if le tnr 0
+protocols_emit_jr_err neg long 32602 protocols_t_err_params
+ret
+end
+hasargs = ulong 0
+as = ulong 0
+ae = ulong 0
+fa = protocols_obj_find ps pe protocols_t_arguments
+if lt fa 0
+protocols_emit_jr_err neg long 32602 protocols_t_err_params
+ret
+end
+if eq fa 1
+as = get protocols_span 0
+ae = get protocols_span 1
+if ne get protocols_line as 123
+protocols_emit_jr_err neg long 32602 protocols_t_err_params
+ret
+end
+hasargs = 1
+end
+n2 = get protocols_str2len 0
+for i ulong n2 bound 16384
+put protocols_str1 i get protocols_str2 i
+end
+put protocols_str1len 0 n2
+if protocols_eq_str1 protocols_t_tool_read
+protocols_tool_read_file as ae hasargs
+ret
+end
+if protocols_eq_str1 protocols_t_tool_list
+protocols_tool_list_dir as ae hasargs
+ret
+end
+if protocols_eq_str1 protocols_t_tool_info
+protocols_tool_file_info as ae hasargs
+ret
+end
+if protocols_eq_str1 protocols_t_tool_cwd
+protocols_tool_get_cwd
+ret
+end
+if protocols_eq_str1 protocols_t_tool_glist
+protocols_tool_guide_list as ae hasargs
+ret
+end
+if protocols_eq_str1 protocols_t_tool_gshow
+protocols_tool_guide_show as ae hasargs
+ret
+end
+if protocols_eq_str1 protocols_t_tool_gsearch
+protocols_tool_guide_search as ae hasargs
+ret
+end
+if protocols_eq_str1 dt_tool
+if not dt_mcp view part protocols_line as sub ae as
+protocols_emit_jr_err -32602 protocols_t_err_params
+end
+ret
+end
+protocols_emit_jr_err neg long 32602 protocols_t_err_tool
+end
+
+fn protocols_handle_mcp ps ulong pe ulong hasp ulong to void
+if protocols_eq_meth protocols_t_m_init
+put protocols_state 1 1
+if eq get protocols_hasid 0 1
+protocols_emit_jr_raw protocols_t_mcp_init
+end
+ret
+end
+if protocols_eq_meth protocols_t_m_inited
+put protocols_state 1 1
+if eq get protocols_hasid 0 1
+protocols_emit_jr_raw protocols_t_empty_obj
+end
+ret
+end
+if protocols_eq_meth protocols_t_m_ping
+if eq get protocols_hasid 0 1
+protocols_emit_jr_raw protocols_t_empty_obj
+end
+ret
+end
+if protocols_eq_meth protocols_t_m_tlist
+if eq get protocols_hasid 0 1
+dt_tools
+end
+ret
+end
+if protocols_eq_meth protocols_t_m_tcall
+if eq get protocols_hasid 0 0
+ret
+end
+protocols_handle_mcp_tcall ps pe hasp
+ret
+end
+if eq get protocols_hasid 0 1
+protocols_emit_jr_err neg long 32601 protocols_t_err_meth
+end
+end
+
+fn protocols_check_sess_id to bool
+n = get protocols_str2len 0
+if ne get cp_enabled 0 0
+ret cp_select view part protocols_str2 0 n false
+end
+if le n 5
+ret false
+end
+for i ulong 5
+if ne get protocols_str2 i get protocols_t_sess_pfx i
+ret false
+end
+end
+acc = ulong 0
+for j ulong sub n 5 bound 32
+b = get protocols_str2 add 5 j
+if lt b 48
+ret false
+end
+if gt b 57
+ret false
+end
+if and eq j 0 eq b 48
+ret false
+end
+if gt acc 1000000000
+ret false
+end
+acc = add mul acc 10 ulong sub b 48
+end
+sc = get protocols_state 2
+if or eq acc 0 gt acc sc
+ret false
+end
+put ks_session 0 acc
+ret true
+end
+
+fn protocols_acp_block_text bs ulong be ulong count ulong to long
+if ne get protocols_line bs 123
+ret neg long 1
+end
+if ne protocols_obj_find bs be protocols_t_type 1
+ret long 0
+end
+if not protocols_key_matches get protocols_span 0 get protocols_span 1 protocols_t_text
+ret long 0
+end
+if ne protocols_obj_find bs be protocols_t_text 1
+ret neg long 1
+end
+if gt count 0
+if not protocols_str1_push 10
+ret neg long 3
+end
+end
+ur = protocols_unescape_into_str1 get protocols_span 0 get protocols_span 1 1 0
+if lt ur 0
+ret ur
+end
+ret long 1
+end
+
+fn protocols_extract_acp_prompt vs ulong ve ulong to long
+if ge vs ve
+ret neg long 1
+end
+b0 = get protocols_line vs
+if eq b0 34
+ret protocols_unescape_into_str1 vs ve 0 0
+end
+if ne b0 91
+ret neg long 1
+end
+put protocols_str1len 0 0
+pos = protocols_skip_ws add vs 1 ve
+if ge pos ve
+ret neg long 1
+end
+if eq get protocols_line pos 93
+ret neg long 1
+end
+count = ulong 0
+iters = ulong 0
+while lt iters 256 bound 256
+iters = add iters 1
+ee = protocols_json_skip pos ve
+if lt ee 0
+ret neg long 1
+end
+br = protocols_acp_block_text pos ulong ee count
+if lt br 0
+ret br
+end
+if eq br 1
+count = add count 1
+end
+pos = protocols_skip_ws ulong ee ve
+if ge pos ve
+ret neg long 1
+end
+sep = get protocols_line pos
+if eq sep 93
+break
+end
+if ne sep 44
+ret neg long 1
+end
+pos = protocols_skip_ws add pos 1 ve
+end
+if eq count 0
+ret neg long 1
+end
+ret long get protocols_str1len 0
+end
+
+fn protocols_handle_acp_prompt ps ulong pe ulong hasp ulong to void
+if eq hasp 0
+protocols_emit_jr_err neg long 32602 protocols_t_err_params
+ret
+end
+fs = protocols_obj_find ps pe protocols_t_session_id
+if ne fs 1
+protocols_emit_jr_err neg long 32602 protocols_t_err_params
+ret
+end
+sr = protocols_unescape_into_str2 get protocols_span 0 get protocols_span 1
+if le sr 0
+protocols_emit_jr_err neg long 32602 protocols_t_err_params
+ret
+end
+if not protocols_check_sess_id
+protocols_emit_jr_err neg long 32602 protocols_t_err_sess
+ret
+end
+fp = protocols_obj_find ps pe protocols_t_prompt
+if ne fp 1
+protocols_emit_jr_err neg long 32602 protocols_t_err_params
+ret
+end
+qlen = protocols_extract_acp_prompt get protocols_span 0 get protocols_span 1
+if le qlen 0
+protocols_emit_jr_err neg long 32602 protocols_t_err_params
+ret
+end
+if ne get ks_acp 0 0
+if ne get cp_enabled 0 0
+cp_prompt view part protocols_str1 0 ulong qlen
+ret
+end
+code = ks_blocking view part protocols_str1 0 ulong qlen
+if ne code 0
+note Kestrel maps -32000 to authentication, which cannot fix a local model outage.
+protocols_emit_jr_err neg long 32603 view part ks_result 0 get ks_result_n 0
+ret
+end
+for j ulong get ks_result_n 0
+put protocols_ansbuf j get ks_result j
+end
+put protocols_anslen 0 get ks_result_n 0
+else
+rc = protocols_call_sym_answer ulong qlen
+if ne rc 0
+protocols_emit_jr_err neg long 32000 protocols_t_err_ans
+ret
+end
+end
+put protocols_state 3 add get protocols_state 3 1
+protocols_acp_answer
+end
+
+fn protocols_handle_acp ps ulong pe ulong hasp ulong to void
+if protocols_eq_meth protocols_t_m_init
+put protocols_state 1 1
+if eq get protocols_hasid 0 1
+if ne get cp_enabled 0 0
+protocols_emit_jr_raw cp_init
+else
+protocols_emit_jr_raw protocols_t_acp_init
+end
+end
+ret
+end
+if ne get cp_requested 0 0
+if cp_acp_control ps pe
+ret
+end
+end
+if protocols_eq_meth protocols_t_m_snew
+sc = add get protocols_state 2 1
+put protocols_state 2 sc
+if and ne get ks_acp 0 0 ne hasp 0
+br_acp_session sc ps pe
+end
+if eq get protocols_hasid 0 1
+protocols_out_reset
+protocols_out_slice protocols_t_jr_pfx
+protocols_out_id
+protocols_out_slice protocols_t_jr_res
+protocols_out_slice protocols_t_acp_snew1
+protocols_out_u64 sc
+protocols_out_slice protocols_t_acp_snew2
+protocols_out_slice protocols_t_obj_end
+fl = protocols_out_flush
+if lt fl 0
+ret
+end
+end
+ret
+end
+if protocols_eq_meth protocols_t_m_sprompt
+if eq get protocols_hasid 0 0
+ret
+end
+protocols_handle_acp_prompt ps pe hasp
+ret
+end
+if eq get protocols_hasid 0 1
+protocols_emit_jr_err neg long 32601 protocols_t_err_meth
+end
+end
+
+fn protocols_find_rpc_prompt_text os ulong oe ulong to long
+f1 = protocols_obj_find os oe protocols_t_message
+if eq f1 1
+ret protocols_unescape_into_str1 get protocols_span 0 get protocols_span 1 0 0
+end
+f2 = protocols_obj_find os oe protocols_t_prompt
+if eq f2 1
+ret protocols_unescape_into_str1 get protocols_span 0 get protocols_span 1 0 0
+end
+f3 = protocols_obj_find os oe protocols_t_text
+if eq f3 1
+ret protocols_unescape_into_str1 get protocols_span 0 get protocols_span 1 0 0
+end
+f4 = protocols_obj_find os oe protocols_t_question
+if eq f4 1
+ret protocols_unescape_into_str1 get protocols_span 0 get protocols_span 1 0 0
+end
+ret neg long 1
+end
+
+fn protocols_emit_rpc_state is_jr ulong to void
+mc = sr_message_count
+protocols_out_reset
+if eq is_jr 1
+protocols_out_slice protocols_t_jr_pfx
+protocols_out_id
+protocols_out_slice protocols_t_jr_res
+else
+sr_success
+end
+protocols_out_slice protocols_t_rpc_st1
+protocols_out_u64 mc
+protocols_out_slice protocols_t_rpc_st2
+protocols_out_u64 get sr_generation 0
+protocols_out_slice protocols_t_rpc_st3
+protocols_out_slice protocols_t_obj_end
+fl = protocols_out_flush
+if lt fl 0
+ret
+end
+end
+
+fn protocols_emit_rpc_prompt_ok is_jr ulong to void
+mc = sr_message_count
+protocols_out_reset
+if eq is_jr 1
+protocols_out_slice protocols_t_jr_pfx
+protocols_out_id
+protocols_out_slice protocols_t_jr_res
+protocols_out_slice protocols_t_rpc_pr1
+protocols_out_json_ans
+protocols_out_slice protocols_t_rpc_pr2
+protocols_out_u64 mc
+protocols_out_slice protocols_t_rpc_pr3
+protocols_out_slice protocols_t_obj_end
+else
+protocols_out_slice protocols_t_omp_r1
+protocols_out_meth
+if eq get protocols_hasid 0 1
+protocols_out_slice protocols_t_omp_id
+protocols_out_id
+protocols_out_slice protocols_t_omp_ok
+else
+protocols_out_slice protocols_t_omp_ok_noid
+end
+protocols_out_slice protocols_t_omp_pr1
+protocols_out_json_ans
+protocols_out_slice protocols_t_omp_pr2
+protocols_out_u64 mc
+protocols_out_slice protocols_t_rpc_pr3
+protocols_out_slice protocols_t_obj_end
+end
+fl = protocols_out_flush
+if lt fl 0
+ret
+end
+end
+
+fn protocols_load_meth vs ulong ve ulong to bool
+mr = protocols_unescape_into_str1 vs ve 0 0
+if or le mr 0 gt mr long protocols_c_meth
+ret false
+end
+n = ulong mr
+for i ulong n bound 128
+put protocols_meth i get protocols_str1 i
+end
+put protocols_methlen 0 n
+ret true
+end
+
+fn protocols_handle_rpc_jr os ulong oe ulong to void
+put protocols_state 5 1
+if not protocols_key_matches get protocols_span 0 get protocols_span 1 protocols_t_20
+protocols_emit_jr_err neg long 32600 protocols_t_err_req
+ret
+end
+if ne protocols_obj_find os oe protocols_t_method 1
+protocols_emit_jr_err neg long 32600 protocols_t_err_req
+ret
+end
+if not protocols_load_meth get protocols_span 0 get protocols_span 1
+protocols_emit_jr_err neg long 32600 protocols_t_err_req
+ret
+end
+if sr_query true
+ret
+end
+if protocols_eq_meth protocols_t_m_gstate
+protocols_emit_rpc_state 1
+ret
+end
+if protocols_eq_meth protocols_t_prompt
+if ne protocols_obj_find os oe protocols_t_params 1
+protocols_emit_jr_err neg long 32602 protocols_t_err_params
+ret
+end
+ps = get protocols_span 0
+pe = get protocols_span 1
+if ne get protocols_line ps 123
+protocols_emit_jr_err neg long 32602 protocols_t_err_params
+ret
+end
+qlen = protocols_find_rpc_prompt_text ps pe
+if le qlen 0
+protocols_emit_jr_err neg long 32602 protocols_t_err_params
+ret
+end
+rc = protocols_call_sym_answer ulong qlen
+if ne rc 0
+protocols_emit_jr_err neg long 32000 protocols_t_err_ans
+ret
+end
+sr_remember ulong qlen
+put protocols_state 3 add get protocols_state 3 1
+protocols_emit_rpc_prompt_ok 1
+ret
+end
+protocols_emit_jr_err neg long 32601 protocols_t_err_meth
+end
+
+fn protocols_handle_rpc_omp os ulong oe ulong to void
+put protocols_state 5 0
+if ne protocols_obj_find os oe protocols_t_type 1
+protocols_emit_jr_err neg long 32600 protocols_t_err_req
+ret
+end
+if not protocols_load_meth get protocols_span 0 get protocols_span 1
+protocols_emit_jr_err neg long 32600 protocols_t_err_req
+ret
+end
+if ne get cy_active 0 0
+cy_dispatch os oe
+ret
+end
+if protocols_eq_meth sr_new
+sr_new_session os oe
+ret
+end
+if sr_query false
+ret
+end
+if protocols_eq_meth protocols_t_m_gstate
+protocols_emit_rpc_state 0
+ret
+end
+if protocols_eq_meth protocols_t_prompt
+qlen = protocols_find_rpc_prompt_text os oe
+if le qlen 0
+protocols_emit_omp_err protocols_t_err_params
+ret
+end
+rc = protocols_call_sym_answer ulong qlen
+if ne rc 0
+protocols_emit_omp_err protocols_t_err_ans
+ret
+end
+sr_remember ulong qlen
+put protocols_state 3 add get protocols_state 3 1
+protocols_emit_rpc_prompt_ok 0
+ret
+end
+protocols_emit_omp_err sr_unknown
+end
+
+fn protocols_handle_rpc os ulong oe ulong to void
+if eq protocols_obj_find os oe protocols_t_jsonrpc 1
+if ne get cy_active 0 0
+protocols_emit_jr_err neg long 32600 protocols_t_err_req
+ret
+end
+protocols_handle_rpc_jr os oe
+ret
+end
+protocols_handle_rpc_omp os oe
+end
+
+fn protocols_dispatch_jr os ulong oe ulong mode ulong to void
+if ne protocols_obj_find os oe protocols_t_jsonrpc 1
+protocols_emit_jr_err neg long 32600 protocols_t_err_req
+ret
+end
+if not protocols_key_matches get protocols_span 0 get protocols_span 1 protocols_t_20
+protocols_emit_jr_err neg long 32600 protocols_t_err_req
+ret
+end
+if ne protocols_obj_find os oe protocols_t_method 1
+protocols_emit_jr_err neg long 32600 protocols_t_err_req
+ret
+end
+if not protocols_load_meth get protocols_span 0 get protocols_span 1
+protocols_emit_jr_err neg long 32600 protocols_t_err_req
+ret
+end
+hasp = ulong 0
+ps = ulong 0
+pe = ulong 0
+fp = protocols_obj_find os oe protocols_t_params
+if lt fp 0
+protocols_emit_jr_err neg long 32602 protocols_t_err_params
+ret
+end
+if eq fp 1
+ps = get protocols_span 0
+pe = get protocols_span 1
+if ne get protocols_line ps 123
+protocols_emit_jr_err neg long 32602 protocols_t_err_params
+ret
+end
+hasp = 1
+end
+if eq mode 1
+protocols_handle_mcp ps pe hasp
+ret
+end
+protocols_handle_acp ps pe hasp
+end
+
+fn protocols_dispatch_line linelen ulong to void
+put protocols_hasid 0 0
+put protocols_idlen 0 0
+put protocols_methlen 0 0
+vr = protocols_json_validate linelen
+if eq vr neg long 1
+protocols_emit_jr_err neg long 32700 protocols_t_err_parse
+ret
+end
+if eq vr neg long 2
+protocols_emit_jr_err neg long 32600 protocols_t_err_req
+ret
+end
+os = ulong vr
+if lt protocols_extract_id os linelen 0
+put protocols_idlen 0 0
+protocols_emit_jr_err neg long 32600 protocols_t_err_req
+ret
+end
+mode = get protocols_state 0
+if eq mode 3
+protocols_handle_rpc os linelen
+ret
+end
+protocols_dispatch_jr os linelen mode
+end
+
+fn protocols_run mode view uchar * to int
+m = ulong 0
+if protocols_eq_view mode protocols_t_mcp
+m = 1
+end
+if protocols_eq_view mode protocols_t_acp
+m = 2
+end
+if protocols_eq_view mode protocols_t_rpc
+m = 3
+end
+if eq m 0
+ret int 2
+end
+for s ulong 8
+put protocols_state s 0
+end
+put protocols_state 0 m
+if eq m 3
+fd = int memfd sx_label 0 len sx_label 1
+if lt fd 0
+ret 74
+end
+put sr_history 0 fd
+if ne get cp_enabled 0 0
+if not cp_start_rpc
+slot_close fd
+sx_write 2 cp_failure
+sx_write 2 sx_line
+ret 73
+end
+end
+if ne get sr_welcome 0 0
+sr_notify
+end
+end
+llen = ulong 0
+over = false
+while true bound 9223372036854775807
+nr = cy_read
+if lt nr 0
+if eq nr neg long 4
+continue
+end
+ret int 1
+end
+if eq nr 0
+if over
+put protocols_idlen 0 0
+protocols_emit_jr_err neg long 32600 protocols_t_err_line
+else
+if gt llen 0
+if eq get protocols_line sub llen 1 13
+llen = sub llen 1
+end
+if gt llen 0
+protocols_dispatch_line llen
+end
+end
+end
+note A half-closed input still has an output reader. Finish the accepted
+note Carly or ACP worker just as for a client that keeps stdin open.
+while ne get ks_worker 0 0 bound 9223372036854775807
+cy_progress
+end
+if ne get cy_request_n 0 0
+note No host-tool response can arrive after EOF.
+cy_finish 130
+end
+ret int 0
+end
+cnt = ulong nr
+for i ulong cnt bound 4096
+b = get protocols_inbuf i
+if eq b 10
+if over
+put protocols_idlen 0 0
+protocols_emit_jr_err neg long 32600 protocols_t_err_line
+over = false
+llen = 0
+else
+if gt llen 0
+if eq get protocols_line sub llen 1 13
+llen = sub llen 1
+end
+if gt llen 0
+protocols_dispatch_line llen
+end
+llen = 0
+end
+end
+else
+if not over
+if lt llen protocols_c_line
+put protocols_line llen b
+llen = add llen 1
+else
+over = true
+end
+end
+end
+end
+end
+ret int 0
+end
+fn protocols_call_sym_answer qlen ulong to long
+qbuf = new uchar 16384 0
+st = new uchar 4 0
+if gt qlen len qbuf
+ret -22
+end
+for i ulong qlen
+if eq get protocols_str1 i 0
+ret -22
+end
+put qbuf i get protocols_str1 i
+end
+fd = int memfd protocols_t_mfd1 0 len protocols_t_mfd1 1
+if lt fd 0
+ret -5
+end
+pid = int fork
+if eq pid 0
+if lt dupfd fd 1 0 0
+exit 74
+end
+exit sym_answer view part qbuf 0 qlen
+end
+rc = long -5
+if gt pid 0
+if eq waitpid pid st 0 4 0 long pid
+if and eq get st 0 0 eq get st 1 0
+size = fseek fd 0 2
+if and ge size 0 le size long protocols_c_ans
+if eq fseek fd 0 0 0
+protocols_read_fd_to_ans fd
+if eq get protocols_anslen 0 ulong size
+rc = 0
+end
+end
+end
+end
+end
+end
+c = fclose fd
+ret rc
+end
+fn protocols_acp_answer to void
+protocols_out_reset
+protocols_out_slice protocols_update1
+protocols_out_json_str2
+protocols_out_slice protocols_update2
+protocols_out_json_ans
+protocols_out_slice protocols_update3
+if lt protocols_out_flush 0
+exit 74
+end
+protocols_emit_jr_raw protocols_finished
+end

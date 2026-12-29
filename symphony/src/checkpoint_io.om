@@ -1,0 +1,455 @@
+note SPDX-License-Identifier: MIT
+note Linux host storage boundary. A caller supplies an existing absolute
+note directory. Walk one component at a time with O_DIRECTORY | O_NOFOLLOW.
+note Never interpret a client-supplied session ID as an arbitrary path.
+fn cp_walk path view uchar * to bool
+  put cp_private_parent 0 0
+  if or lt len path 2 ge len path 4096
+    ret false
+  end
+  if or ne get path 0 47 eq get path sub len path 1 47
+    ret false
+  end
+  if not ks_valid path
+    ret false
+  end
+  if ne chdir cp_root 0 1 0
+    ret false
+  end
+  st = new uchar 128 0
+  p = ulong 1
+  while lt p len path bound 4096
+    q = p
+    while lt q len path bound 4096
+      if eq get path q 47
+        break
+      end
+      q = add q 1
+    end
+    n = sub q p
+    if or eq n 0 gt n 255
+      ret false
+    end
+    if or sx_equal view part path p n protocols_t_dot sync_has_dotdot view part path p n
+      ret false
+    end
+    fd = int fopen path p n slot_o_dir 0
+    if lt fd 0
+      ret false
+    end
+    if ne fstat fd st 0 128 0
+      slot_close fd
+      ret false
+    end
+    if slot_ok_dir st
+      put cp_private_parent 0 1
+    end
+    rc = fchdir fd
+    slot_close fd
+    if ne rc 0
+      ret false
+    end
+    p = add q 1
+  end
+  ret true
+end
+
+fn cp_pin path view uchar * create bool to int
+  if not cp_walk path
+    ret -1
+  end
+  st = new uchar 128 0
+  parent = int fopen protocols_t_dot 0 1 slot_o_dir 0
+  if lt parent 0
+    ret -1
+  end
+  ok = eq fstat parent st 0 128 0
+  if or ne slot_u32 st 24 ulong geteuid ne and slot_u32 st 16 2 0
+    ok = false
+  end
+  note Carly can create a 0775 sessions directory under its 0700 state
+  note directory. Require that private boundary for a group-writable parent.
+  if and ne and slot_u32 st 16 16 0 eq get cp_private_parent 0 0
+    ok = false
+  end
+  if and ok create
+    made = makedir cp_folder 0 len cp_folder 448
+    if and ne made 0 ne made -17
+      ok = false
+    end
+    if eq made 0
+      ok = eq fsync parent 0
+    end
+  end
+  slot_close parent
+  if not ok
+    ret -1
+  end
+  ret slot_open_root cp_folder len cp_folder st
+end
+
+fn cp_attach path view uchar * create bool to bool
+  r = cwd cp_workspace 0 len cp_workspace
+  if or le r 1 gt r long len cp_workspace
+    ret false
+  end
+  put cp_workspace_n 0 sub ulong r 1
+  if not ks_valid view part cp_workspace 0 get cp_workspace_n 0
+    ret false
+  end
+  home = int fopen protocols_t_dot 0 1 slot_o_dir 0
+  if lt home 0
+    ret false
+  end
+  if ne fstat home cp_stat 0 128 0
+    slot_close home
+    ret false
+  end
+  d = cp_pin path create
+  if ne fchdir home 0
+    exit 74
+  end
+  if lt d 0
+    slot_close home
+    ret false
+  end
+  for i ulong len path
+    put cp_parent i get path i
+  end
+  put cp_parent_n 0 len path
+  put cp_project 0 home
+  put cp_dir 0 d
+  put cp_enabled 0 1
+  ret true
+end
+
+note A cached descriptor must still name the launcher's original directory.
+note A renamed workspace or replaced parent requires a new connection.
+fn cp_recheck st view uchar 128 to bool
+  path = new uchar 4096 0
+  r = cwd path 0 len path
+  if ne r long add get cp_workspace_n 0 1
+    ret false
+  end
+  if not sx_equal view part path 0 get cp_workspace_n 0 view part cp_workspace 0 get cp_workspace_n 0
+    ret false
+  end
+  named = cp_pin view part cp_parent 0 get cp_parent_n 0 false
+  if ne fchdir get cp_project 0 0
+    exit 74
+  end
+  if lt named 0
+    ret false
+  end
+  recent = new uchar 128 0
+  rc = fstat named recent 0 128
+  slot_close named
+  ret and eq rc 0 slot_same_id st recent
+end
+
+fn cp_default create bool to bool
+  root = new uchar 4096 0
+  n = sx_env cp_env root
+  if eq n 0
+    n = sx_env sx_home root
+  end
+  ret cp_attach view part root 0 n create
+end
+
+note No model work or output to a client under this lock. One directory
+note transaction spans read, compare, publication and parent fsync.
+fn cp_enter to bool
+  if eq get cp_enabled 0 0
+    ret false
+  end
+  d = get cp_dir 0
+  st = new uchar 128 0
+  if ne fstat d st 0 128 0
+    ret false
+  end
+  if not slot_ok_dir st
+    ret false
+  end
+  if not cp_recheck st
+    ret false
+  end
+  if ne flock d 6 0
+    ret false
+  end
+  if ne fchdir d 0
+    unlock = flock d 8
+    ret false
+  end
+  ret true
+end
+
+fn cp_leave to void
+  if ne fchdir get cp_project 0 0
+    exit 74
+  end
+  if ne flock get cp_dir 0 8 0
+    exit 74
+  end
+end
+
+fn cp_rpc_number key view uchar * to ulong
+  if or le len key 4 gt len key 20
+    ret 0
+  end
+  if not sx_equal view part key 0 4 cp_rpc_prefix
+    ret 0
+  end
+  if eq get key 4 48
+    ret 0
+  end
+  v = ulong 0
+  for j ulong sub len key 4
+    b = get key add j 4
+    if or lt b 48 gt b 57
+      ret 0
+    end
+    v = add mul v 10 ulong sub b 48
+  end
+  ret v
+end
+
+fn cp_acp_key key view uchar * to bool
+  if ne len key 37
+    ret false
+  end
+  if not sx_equal view part key 0 5 protocols_t_sess_pfx
+    ret false
+  end
+  ret sync_is_hex32 view part key 5 32
+end
+
+fn cp_valid_key key view uchar * to bool
+  ret or cp_acp_key key ne cp_rpc_number key 0
+end
+
+fn cp_owned st view uchar 128 to bool
+  if ne slot_u32 st 16 0x8180
+    ret false
+  end
+  ret and eq slot_u32 st 20 1 eq slot_u32 st 24 ulong geteuid
+end
+
+note -2 is reserved for a missing name. Reject links, non-regular files,
+note public permissions, ownership changes, and a changed inode.
+fn cp_open name view uchar * to int
+  pre = new uchar 128 0
+  post = new uchar 128 0
+  rc = lstat name 0 len name pre 0 128
+  if eq rc -2
+    ret -2
+  end
+  if or ne rc 0 not cp_owned pre
+    ret -1
+  end
+  fd = int fopen name 0 len name slot_o_probe 0
+  if lt fd 0
+    ret -1
+  end
+  if eq fstat fd post 0 128 0
+    if and cp_owned post slot_same_id pre post
+      ret fd
+    end
+  end
+  slot_close fd
+  ret -1
+end
+
+fn cp_read_pointer dst edit uchar * to long
+  buf = new uchar 74 0
+  fd = cp_open cp_pointer
+  if lt fd 0
+    ret long fd
+  end
+  size = fseek fd 0 2
+  ok = and ge size 10 le size long len buf
+  if ok
+    ok = eq pread fd buf 0 ulong size 0 size
+  end
+  slot_close fd
+  if not ok
+    ret -1
+  end
+  n = div ulong size 2
+  if or gt n len dst ne mul n 2 ulong size
+    ret -1
+  end
+  for i ulong n
+    if ne get buf i get buf add n i
+      ret -1
+    end
+    put dst i get buf i
+  end
+  if eq cp_rpc_number view part dst 0 n 0
+    ret -1
+  end
+  ret long n
+end
+
+note Redundant pointer bytes detect a torn or corrupted selection. Publishing
+note the new file first keeps the previous selection usable until rename.
+fn cp_point key view uchar * to bool
+  buf = new uchar 74 0
+  if eq cp_rpc_number key 0
+    ret false
+  end
+  for i ulong len key
+    put buf i get key i
+    put buf add i len key get key i
+  end
+  ret cp_publish cp_pointer view part buf 0 mul len key 2 false
+end
+
+fn cp_reserve n ulong to bool
+  if gt n cp_limit
+    ret false
+  end
+  if le n len cp_image
+    ret true
+  end
+  cp_alloc = enlarge cp_image ks_capacity n
+  ret ge cp_alloc 0
+end
+
+fn cp_read_body fd int to bool
+  n = fseek fd 0 2
+  if or le n 0 gt n long cp_limit
+    ret false
+  end
+  if ne fseek fd 0 0 0
+    ret false
+  end
+  p = ulong 0
+  while lt p ulong n bound 9223372036854775807
+    take = sub ulong n p
+    if gt take 65536
+      take = 65536
+    end
+    if not cp_reserve add p take
+      ret false
+    end
+    got = read fd cp_image p take
+    if eq got -4
+      continue
+    end
+    if le got 0
+      ret false
+    end
+    p = add p ulong got
+  end
+  extra = new uchar 1 0
+  if ne read fd extra 0 1 0
+    ret false
+  end
+  put cp_size 0 p
+  ret true
+end
+
+fn cp_fetch key view uchar * to bool
+  if not cp_valid_key key
+    ret false
+  end
+  fd = cp_open key
+  if lt fd 0
+    ret false
+  end
+  ok = cp_read_body fd
+  slot_close fd
+  ret ok
+end
+
+note This name belongs only to a transaction in our private directory.
+note A power interruption can leave it behind. Never replay a staging file.
+fn cp_clean name view uchar * to bool
+  fd = cp_open name
+  if eq fd -2
+    ret true
+  end
+  if lt fd 0
+    ret false
+  end
+  slot_close fd
+  ret eq unlink name 0 len name 0
+end
+
+fn cp_write_image fd int to bool
+  p = ulong 0
+  while lt p get cp_size 0 bound 9223372036854775807
+    sent = write fd cp_image p sub get cp_size 0 p
+    if eq sent -4
+      continue
+    end
+    if le sent 0
+      ret false
+    end
+    p = add p ulong sent
+  end
+  ret true
+end
+
+note An empty data argument selects the verified image in the growable pool.
+fn cp_stage name view uchar * data view uchar * to bool
+  if not cp_clean name
+    ret false
+  end
+  fd = int fopen name 0 len name sync_o_tmp 384
+  if lt fd 0
+    ret false
+  end
+  ok = false
+  if eq len data 0
+    ok = cp_write_image fd
+  else
+    ok = eq sync_write_all fd data 0
+  end
+  if ok
+    ok = eq fsync fd 0
+  end
+  if ne fclose fd 0
+    ok = false
+  end
+  if not ok
+    removed = unlink name 0 len name
+  end
+  ret ok
+end
+
+fn cp_tmp key view uchar * tmp edit uchar 64 to ulong
+  n = add len cp_pending len key
+  for i ulong len cp_pending
+    put tmp i get cp_pending i
+  end
+  for i ulong len key
+    put tmp add len cp_pending i get key i
+  end
+  ret n
+end
+
+fn cp_publish key view uchar * data view uchar * fresh_file bool to bool
+  if not or cp_valid_key key sx_equal key cp_pointer
+    ret false
+  end
+  tmp = new uchar 64 0
+  pkt = new uchar 160 0
+  n = cp_tmp key tmp
+  pair = sync_pack_pair view part tmp 0 n key pkt
+  if le pair 0
+    ret false
+  end
+  if not cp_stage view part tmp 0 n data
+    ret false
+  end
+  flags = int 0
+  if fresh_file
+    flags = 1
+  end
+  if ne renames pkt 0 ulong pair flags 0
+    removed = unlink tmp 0 n
+    ret false
+  end
+  ret eq fsync get cp_dir 0 0
+end

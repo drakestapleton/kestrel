@@ -1,0 +1,151 @@
+note SPDX-License-Identifier: MIT
+note Only a declared function name and decimal integer literals are allowed.
+note Check each call by replacing the entry point in a private compiler input.
+fn oc_call_name expr view uchar * to ulong
+  n = br_end_word expr 0
+  if or eq n 0 gt n 63
+    ret 0
+  end
+  if sx_equal view part expr 0 n oc_entry
+    ret 0
+  end
+  for j ulong n
+    c = get expr j
+    if not or eq c 95 cx_is_alnum c
+      ret 0
+    end
+    if and eq j 0 and ge c 48 le c 57
+      ret 0
+    end
+  end
+  ret n
+end
+
+fn oc_call_valid expr view uchar * to bool
+  p = oc_call_name expr
+  if eq p 0
+    ret false
+  end
+  count = ulong 0
+  while lt p len expr bound 9223372036854775807
+    if or ne get expr p 32 ge count 8
+      ret false
+    end
+    p = add p 1
+    if eq p len expr
+      ret false
+    end
+    if eq get expr p 45
+      p = add p 1
+    end
+    start = p
+    while lt p len expr bound 9223372036854775807
+      c = get expr p
+      if or lt c 48 gt c 57
+        break
+      end
+      p = add p 1
+    end
+    if or eq p start gt sub p start 20
+      ret false
+    end
+    count = add count 1
+  end
+  ret true
+end
+
+fn oc_store_call expr view uchar * code ulong to bool
+  if not oc_call_valid expr
+    ret false
+  end
+  p = get oc_call_n 0
+  base = mul get oc_calls_n 0 3
+  if gt add base 3 len oc_calls
+    a = enlarge oc_calls ks_capacity add base 3
+    if lt a 0
+      ret false
+    end
+  end
+  if gt add p len expr len oc_call_data
+    a = enlarge oc_call_data ks_capacity add p len expr
+    if lt a 0
+      ret false
+    end
+  end
+  put oc_calls base p
+  put oc_calls add base 1 len expr
+  put oc_calls add base 2 code
+  for j ulong len expr
+    put oc_call_data add p j get expr j
+  end
+  put oc_call_n 0 add p len expr
+  put oc_calls_n 0 add get oc_calls_n 0 1
+  ret true
+end
+
+note A comment or string containing "fn main" cannot match a declaration.
+fn oc_function src view uchar * name view uchar * to ulong
+  p = ulong 0
+  while lt p len src bound 9223372036854775807
+    p = br_skip_ws src p
+    n = br_end_line view part src p sub len src p
+    if bk_prefix view part src p n oc_fn
+      i = br_skip_ws src add p len oc_fn
+      if lt i add p n
+        k = br_end_word src i
+        if sx_equal view part src i sub k i name
+          ret i
+        end
+      end
+    end
+    p = add add p n 1
+  end
+  ret len src
+end
+
+fn oc_check_call src view uchar * entry_pos ulong index ulong to int
+  line = new uchar 256 0
+  test_src = new uchar 66048 0
+  base = mul index 3
+  p = get oc_calls base
+  n = get oc_calls add base 1
+  if gt n len line
+    ret oc_fail oc_limit 64
+  end
+  for i ulong n
+    put line i get oc_call_data add p i
+  end
+  name_n = oc_call_name view part line 0 n
+  if eq oc_function src view part line 0 name_n len src
+    ret oc_fail oc_call_missing 65
+  end
+  pos = oc_add test_src 0 src
+  if gt pos len test_src
+    ret oc_fail oc_limit 64
+  end
+  put test_src add entry_pos 3 88
+  pos = oc_add test_src pos oc_call_main
+  pos = oc_add test_src pos view part line 0 n
+  pos = oc_add test_src pos oc_call_end
+  if gt pos len test_src
+    ret oc_fail oc_limit 64
+  end
+  put oc_expected 0 get oc_calls add base 2
+  ret oc_verify_once view part test_src 0 pos
+end
+
+fn oc_check_calls src view uchar * to int
+  entry_pos = oc_function src oc_entry
+  if eq entry_pos len src
+    ret oc_fail oc_call_missing 65
+  end
+  for i ulong get oc_calls_n 0
+    rc = oc_check_call src entry_pos i
+    if ne rc 0
+      oc_message oc_call_failed
+      oc_digits add i 1
+      ret rc
+    end
+  end
+  ret 0
+end

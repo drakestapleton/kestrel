@@ -1,0 +1,687 @@
+note SPDX-License-Identifier: MIT
+note Symphony native voice and extensibility adapters (Pure Seeded OM-2).
+note Local only, explicit microphone permission, direct execprog without shell.
+
+
+fn voice_write_err sx_message view uchar * to void
+off = ulong 0
+n = len sx_message
+while lt off n bound 1024
+w = write 2 sx_message off sub n off
+if eq w -4
+continue
+end
+if le w 0
+break
+end
+off = add off ulong w
+end
+end
+
+fn voice_eq a view uchar * b view uchar * to bool
+if ne len a len b
+ret false
+end
+i = ulong 0
+while lt i len a bound 65536
+if ne get a i get b i
+ret false
+end
+i = add i 1
+end
+ret true
+end
+
+fn voice_copy_bytes dst edit uchar * src view uchar * to void
+n = len src
+i = ulong 0
+while lt i n bound 65536
+put dst i get src i
+i = add i 1
+end
+end
+
+fn voice_env_match entry view uchar * key view uchar * to bool
+klen = len key
+if le len entry klen
+ret false
+end
+if ne get entry klen 61
+ret false
+end
+ret voice_eq view part entry 0 klen key
+end
+
+fn voice_env_get key view uchar * dst edit uchar * to long
+entry = new uchar 4224 0
+cnt = ulong envcnt
+i = ulong 0
+while lt i cnt bound 8192
+n = envread i entry 0 len entry
+if eq n -105
+i = add i 1
+continue
+end
+if lt n 0
+ret -2
+end
+un = ulong n
+if voice_env_match view part entry 0 un key
+voff = add len key 1
+vlen = sub un voff
+if gt vlen len dst
+ret -2
+end
+voice_copy_bytes dst view part entry voff vlen
+ret long vlen
+end
+i = add i 1
+end
+ret -1
+end
+
+fn voice_path_valid p view uchar * allow_dir bool to bool
+n = len p
+if or eq n 0 gt n 4095
+ret false
+end
+if ne get p 0 47
+ret false
+end
+if eq n 1
+ret false
+end
+if not allow_dir
+if eq get p sub n 1 47
+ret false
+end
+end
+seg_start = ulong 0
+i = ulong 0
+while lt i n bound 4096
+b = get p i
+if or eq b 0 or eq b 10 eq b 13
+ret false
+end
+if eq b 58
+if lt add i 2 n
+if eq get p add i 1 47
+if eq get p add i 2 47
+ret false
+end
+end
+end
+end
+if eq b 47
+if eq sub i seg_start 2
+if eq get p seg_start 46
+if eq get p add seg_start 1 46
+ret false
+end
+end
+end
+seg_start = add i 1
+else
+if eq add i 1 n
+if eq sub n seg_start 2
+if eq get p seg_start 46
+if eq get p add seg_start 1 46
+ret false
+end
+end
+end
+end
+end
+i = add i 1
+end
+ret true
+end
+
+fn voice_name_valid nm view uchar * to bool
+n = len nm
+if or eq n 0 gt n 128
+ret false
+end
+first = get nm 0
+if or eq first 46 eq first 45
+ret false
+end
+prev_dot = ulong 0
+i = ulong 0
+while lt i n bound 256
+b = get nm i
+ok = ulong 0
+if ge b 65
+if le b 90
+ok = ulong 1
+end
+end
+if ge b 97
+if le b 122
+ok = ulong 1
+end
+end
+if ge b 48
+if le b 57
+ok = ulong 1
+end
+end
+if or eq b 95 or eq b 45 eq b 46
+ok = ulong 1
+end
+if eq ok 0
+ret false
+end
+if eq b 46
+if eq prev_dot 1
+ret false
+end
+prev_dot = ulong 1
+else
+prev_dot = ulong 0
+end
+i = add i 1
+end
+ret true
+end
+
+fn voice_stat_kind p view uchar * follow bool to ulong
+st = new uchar 128 0
+r = long -1
+if follow
+r = stat p 0 len p st 0 128
+else
+r = lstat p 0 len p st 0 128
+end
+if ne r 0
+ret ulong 0
+end
+m = add ulong get st 16 shl ulong get st 17 ulong 8
+ret and m ulong 61440
+end
+
+fn voice_is_exec_file p view uchar * follow bool to bool
+kind = voice_stat_kind p follow
+if ne kind ulong 32768
+ret false
+end
+if ne faccess p 0 len p 1 0
+ret false
+end
+ret true
+end
+
+fn voice_read_i32_le b view uchar * off ulong to int
+x = ulong 0
+for i ulong 4 bound 4
+v = ulong get b add off i
+x = or x shl v mul i 8
+end
+ret int x
+end
+
+fn voice_pkt_put_u16 pkt edit uchar * off ulong val ulong to void
+put pkt off uchar and val ulong 255
+put pkt add off 1 uchar and shr val 8 ulong 255
+end
+
+fn voice_pkt_append pkt edit uchar * off ulong rec view uchar * to long
+rlen = len rec
+if gt rlen 65535
+ret -1
+end
+if gt rlen sub len pkt off
+ret -1
+end
+if lt sub len pkt off add rlen 2
+ret -1
+end
+i = ulong 0
+while lt i rlen bound 65536
+if eq get rec i 0
+ret -1
+end
+i = add i 1
+end
+voice_pkt_put_u16 pkt off rlen
+base = add off 2
+voice_copy_bytes part pkt base rlen rec
+ret long add base rlen
+end
+
+fn voice_pack_args pkt edit uchar * off ulong start ulong to long
+abuf = new uchar 4096 0
+ac = sx_ac
+pcount = ulong 1
+poff = off
+if gt start 0
+ei = start
+while lt ei ac bound 66
+if ge pcount 64
+ret -1
+end
+an = argread sx_arg ei abuf 0 len abuf
+if lt an 0
+ret -1
+end
+np = voice_pkt_append pkt poff view part abuf 0 ulong an
+if lt np 0
+ret -1
+end
+poff = ulong np
+pcount = add pcount 1
+ei = add ei 1
+end
+end
+voice_pkt_put_u16 pkt 0 pcount
+ret long poff
+end
+
+fn voice_wait_child pid int to int
+st = new uchar 4 0
+r = long -4
+while eq r -4 bound 1024
+r = waitpid pid st 0 4 0
+end
+if ne r long pid
+ret 1
+end
+s0 = get st 0
+sig = and s0 127
+if ne sig 0
+ret add 128 int sig
+end
+ret int get st 1
+end
+
+fn voice_prompt_mic to bool
+buf = new uchar 64 0
+voice_write_err voice_msg_prompt
+n = ulong 0
+done = ulong 0
+while eq done 0 bound 64
+if ge n 64
+done = ulong 1
+break
+end
+r = read 0 buf n sub 64 n
+if eq r -4
+continue
+end
+if le r 0
+done = ulong 1
+break
+end
+rn = ulong r
+k = ulong 0
+while lt k rn bound 64
+if eq get buf add n k 10
+n = add n k
+done = ulong 1
+break
+end
+k = add k 1
+end
+if eq done 0
+n = add n rn
+end
+end
+while gt n 0 bound 64
+last = get buf sub n 1
+if or eq last 13 or eq last 10 or eq last 32 eq last 9
+n = sub n 1
+else
+break
+end
+end
+ret voice_eq view part buf 0 n voice_val_yes
+end
+
+fn voice_check_mic allow_flag ulong prompt_flag ulong to int
+mval = new uchar 64 0
+mic_ok = allow_flag
+mr = voice_env_get voice_env_mic mval
+if eq mr -2
+voice_write_err voice_err_mic_deny
+ret 2
+end
+if gt mr 0
+if voice_eq view part mval 0 ulong mr voice_val_deny
+voice_write_err voice_err_mic_deny
+ret 2
+end
+if voice_eq view part mval 0 ulong mr voice_val_allow
+mic_ok = ulong 1
+else
+voice_write_err voice_err_mic_deny
+ret 2
+end
+end
+if eq mic_ok 0
+if eq prompt_flag 1
+if not voice_prompt_mic
+voice_write_err voice_err_mic_deny
+ret 2
+end
+else
+voice_write_err voice_err_mic_req
+ret 2
+end
+end
+ret 0
+end
+
+fn voice_dispatch_line buf view uchar * to int
+n = len buf
+s = ulong 0
+while lt s n bound 4096
+c = get buf s
+if or eq c 32 or eq c 9 eq c 13
+s = add s 1
+else
+break
+end
+end
+e = n
+while gt e s bound 4096
+c = get buf sub e 1
+if or eq c 32 or eq c 9 eq c 13
+e = sub e 1
+else
+break
+end
+end
+if eq s e
+ret 0
+end
+ret sym_answer view part buf s sub e s
+end
+
+fn voice_finish_stt rd int pid int err_code int to int
+cr = fclose rd
+if ne err_code 0
+kr = killpid pid 15
+end
+c_rc = voice_wait_child pid
+if ne err_code 0
+ret err_code
+end
+if ne c_rc 0
+voice_write_err voice_err_child
+ret c_rc
+end
+ret 0
+end
+
+fn voice_stream_stt rd int pid int to int
+chunk = new uchar 1024 0
+line = new uchar 4096 0
+llen = ulong 0
+err = int 0
+bad = ulong 0
+while eq err 0 bound 1048576
+n = read rd chunk 0 1024
+if eq n -4
+continue
+end
+if lt n 0
+voice_write_err voice_err_io
+err = int 1
+break
+end
+if eq n 0
+break
+end
+un = ulong n
+i = ulong 0
+while lt i un bound 1024
+b = get chunk i
+if eq b 10
+if ne bad 0
+voice_write_err voice_err_line
+err = int 1
+break
+end
+err = voice_dispatch_line view part line 0 llen
+llen = ulong 0
+if ne err 0
+break
+end
+else
+if eq b 0
+bad = ulong 1
+else
+if lt llen 4096
+put line llen b
+llen = add llen 1
+else
+bad = ulong 1
+end
+end
+end
+i = add i 1
+end
+end
+if eq err 0
+if ne bad 0
+voice_write_err voice_err_line
+err = int 1
+else
+if gt llen 0
+err = voice_dispatch_line view part line 0 llen
+end
+end
+end
+ret voice_finish_stt rd pid err
+end
+
+fn voice_run_child rd int wr int pkt view uchar * to void
+cr = fclose rd
+if eq wr 1
+exit 126
+end
+dr = dupfd wr 1 0
+if ne dr 1
+exit 126
+end
+cw = fclose wr
+dn = int fopen voice_devnull 0 len voice_devnull 0 0
+if ge dn 0
+if ne dn 0
+d0 = dupfd dn 0 0
+cd = fclose dn
+end
+end
+er = execprog pkt 0 len pkt
+exit 127
+end
+
+fn voice_spawn_stt pkt view uchar * to int
+fds = new uchar 8 0
+pr = pipefds fds 0 8 524288
+if ne pr 0
+voice_write_err voice_err_pipe
+ret 1
+end
+rd = voice_read_i32_le fds 0
+wr = voice_read_i32_le fds 4
+pid = fork
+if lt pid 0
+cr1 = fclose rd
+cr2 = fclose wr
+voice_write_err voice_err_fork
+ret 1
+end
+if eq pid 0
+voice_run_child rd wr pkt
+ret 127
+end
+cw = fclose wr
+ret voice_stream_stt rd int pid
+end
+
+fn voice_parse_flags flags edit ulong 3 to int
+abuf = new uchar 4096 0
+ac = sx_ac
+ai = ulong 1
+if gt ac 1
+an = argread sx_arg 1 abuf 0 len abuf
+if ge an 0
+if voice_eq view part abuf 0 ulong an voice_arg_voice
+ai = ulong 2
+end
+end
+end
+while lt ai ac bound 9223372036854775807
+an = argread sx_arg ai abuf 0 len abuf
+if lt an 0
+voice_write_err voice_err_arg
+ret 2
+end
+if voice_eq view part abuf 0 ulong an voice_flag_allow
+put flags 0 ulong 1
+else
+if voice_eq view part abuf 0 ulong an voice_flag_prompt
+put flags 1 ulong 1
+else
+if voice_eq view part abuf 0 ulong an voice_flag_sep
+put flags 2 add ai 1
+break
+else
+voice_write_err voice_err_arg
+ret 2
+end
+end
+end
+ai = add ai 1
+end
+ret 0
+end
+
+fn voice_run to int
+stt = new uchar 4096 0
+pkt = new uchar 16384 0
+flags = new ulong 3 0
+fr = voice_parse_flags flags
+if ne fr 0
+ret fr
+end
+if eq sx_ac 2
+put flags 1 1
+end
+mc = voice_check_mic get flags 0 get flags 1
+if ne mc 0
+ret mc
+end
+sr = voice_env_get voice_env_stt stt
+if le sr 0
+voice_write_err voice_err_stt_env
+ret 2
+end
+slen = ulong sr
+if not voice_path_valid view part stt 0 slen false
+voice_write_err voice_err_stt_env
+ret 2
+end
+if not voice_is_exec_file view part stt 0 slen true
+voice_write_err voice_err_stt_exec
+ret 2
+end
+p0 = voice_pkt_append pkt 2 view part stt 0 slen
+if lt p0 0
+voice_write_err voice_err_pkt
+ret 2
+end
+plen = voice_pack_args pkt ulong p0 get flags 2
+if lt plen 0
+voice_write_err voice_err_pkt
+ret 2
+end
+ret voice_spawn_stt view part pkt 0 ulong plen
+end
+
+fn voice_resolve_ext full edit uchar * to long
+dir = new uchar 3840 0
+nm = new uchar 256 0
+dr = voice_env_get voice_env_ext dir
+if le dr 0
+voice_write_err voice_err_ext_env
+ret -1
+end
+dlen = ulong dr
+if not voice_path_valid view part dir 0 dlen true
+voice_write_err voice_err_ext_env
+ret -1
+end
+while gt dlen 1 bound 3840
+if eq get dir sub dlen 1 47
+dlen = sub dlen 1
+else
+break
+end
+end
+if eq dlen 1
+voice_write_err voice_err_ext_env
+ret -1
+end
+if ne voice_stat_kind view part dir 0 dlen true ulong 16384
+voice_write_err voice_err_ext_env
+ret -1
+end
+nr = argread sx_arg 2 nm 0 len nm
+if le nr 0
+voice_write_err voice_err_ext_name
+ret -1
+end
+nlen = ulong nr
+if not voice_name_valid view part nm 0 nlen
+voice_write_err voice_err_ext_name
+ret -1
+end
+flen = add add dlen 1 nlen
+if gt flen 4095
+voice_write_err voice_err_ext_file
+ret -1
+end
+voice_copy_bytes part full 0 dlen view part dir 0 dlen
+put full dlen 47
+voice_copy_bytes part full add dlen 1 nlen view part nm 0 nlen
+if not voice_is_exec_file view part full 0 flen false
+voice_write_err voice_err_ext_file
+ret -1
+end
+ret long flen
+end
+
+fn voice_extension to int
+full = new uchar 4096 0
+pkt = new uchar 16384 0
+if lt sx_ac 3
+voice_write_err voice_err_ext_use
+ret 2
+end
+flen = voice_resolve_ext full
+if le flen 0
+ret 2
+end
+p0 = voice_pkt_append pkt 2 view part full 0 ulong flen
+if lt p0 0
+voice_write_err voice_err_ext_pkt
+ret 2
+end
+plen = voice_pack_args pkt ulong p0 3
+if lt plen 0
+voice_write_err voice_err_ext_pkt
+ret 2
+end
+pid = fork
+if lt pid 0
+voice_write_err voice_err_ext_fork
+ret 1
+end
+if eq pid 0
+er = execprog pkt 0 ulong plen
+exit 127
+end
+ret voice_wait_child int pid
+end

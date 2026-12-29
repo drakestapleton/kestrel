@@ -1,0 +1,486 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+note Pure Omega, no network or home state. Prove each consumer reads the
+note prefix actually written by the worker, also across byte boundaries.
+text kat_ok "Symphony native checks passed\n"
+text kat_stream "Stream boundaries\n"
+text kat_chunk "data: {\"object\":\"chat.completion.chunk\",\"model\":\"blue\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"💙\"},\"finish_reason\":null}]}"
+text kat_tail "data: {\"object\":\"chat.completion.chunk\",\"model\":\"blue\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
+text kat_done "data: [DONE]"
+text kat_bad_tail "data: {\"object\":\"chat.completion.chunk\",\"model\":\"blue\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"length\"}]}"
+text kat_headers "HTTP/1.1 200 OK~\nContent-Type: text/event-stream~\nConnection: close~\n~\n"
+text kat_chunked "HTTP/1.1 200 OK~\nContent-Type: text/event-stream~\nTransfer-Encoding: chunked~\n~\n"
+text kat_bad_status "HTTP/1.1 404 Sorry~\nContent-Type: text/event-stream~\n~\n"
+text kat_blue "blue"
+text kat_q4_route "qwen4-35b-a3b-nvfp4"
+text kat_q4_models "{\"data\":[{\"id\":\"dory2-4b\",\"owned_by\":\"omega-gb10-gpu\"},{\"id\":\"qwen4-35b-a3b-nvfp4\",\"owned_by\":\"omega-gb10-gpu\"}]}"
+text kat_q4_remote "{\"data\":[{\"id\":\"qwen4-35b-a3b-nvfp4\",\"owned_by\":\"remote\"}]}"
+text kat_q4_missing "{\"data\":[{\"id\":\"dory2-4b\",\"owned_by\":\"omega-gb10-gpu\"}]}"
+text kat_q4_dup "{\"data\":[{\"id\":\"qwen4-35b-a3b-nvfp4\",\"owned_by\":\"omega-gb10-gpu\"},{\"id\":\"qwen4-35b-a3b-nvfp4\",\"owned_by\":\"omega-gb10-gpu\"}]}"
+text kat_q4_reply "{\"model\":\"qwen4_moe_text\",\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"OK\"},\"finish_reason\":\"stop\"}]}"
+text kat_q4_chunk "data: {\"object\":\"chat.completion.chunk\",\"model\":\"qwen4_moe_text\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"OK\"},\"finish_reason\":null}]}"
+text kat_q4_stop "data: {\"object\":\"chat.completion.chunk\",\"model\":\"qwen4_moe_text\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}"
+text kat_heart "💙"
+
+fn kat_cr text_in view uchar * buffer_to edit uchar * to void
+  for i ulong len text_in
+    c = get text_in i
+    if eq c 126
+      c = 13
+    end
+    put buffer_to i c
+  end
+end
+
+fn kat_header template view uchar * to bool
+  buf = new uchar 512 0
+  kat_cr template buf
+  ret kst_headers view part buf 0 len template
+end
+
+fn kat_channel q4 bool to int
+  sx_write 1 kat_stream
+  if not kat_header kat_headers
+    ret 21
+  end
+  if or kat_header kat_chunked kat_header kat_bad_status
+    ret 22
+  end
+  pipe = new uchar 8 0
+  fd = int memfd ks_title 0 len ks_title 1
+  if or lt fd 0 ne pipefds pipe 0 8 524288 0
+    ret 11
+  end
+  put ks_file 0 fd
+  put ks_reader 0 int ks_u32 pipe 0
+  put kst_writer 0 int ks_u32 pipe 4
+  label = new uchar 256 0
+  if not atlas_write_all fd label 0 len label
+    ret 12
+  end
+  put kst_stop 0 0
+  put kst_visible 0 0
+  put kst_size 0 0
+  put kst_seen 0 0
+  rc = int 0
+  if q4
+    rc = kat_q4_frames
+  else
+    rc = kat_native_frames
+  end
+  a = fclose get kst_writer 0
+  if and eq rc 0 ne kst_receive_progress 0
+    ret 20
+  end
+  a = fclose get ks_reader 0
+  a = fclose fd
+  ret rc
+end
+
+fn kat_native_frames to int
+  put ks_model_n 0 ks_model_put 0 kat_blue
+  if ne kst_event kat_q4_chunk 65
+    ret 26
+  end
+  if or ne kst_event kat_done 65 ne kst_event kat_tail 65
+    ret 13
+  end
+  for j ulong 65
+    if ne kst_event kat_chunk 0
+      ret 14
+    end
+    pos = kst_receive_progress
+    if ne pos long mul add j 1 len kat_heart
+      ret 15
+    end
+    if not sx_equal view part ks_result get kst_seen 0 len kat_heart kat_heart
+      ret 16
+    end
+    put kst_seen 0 ulong pos
+  end
+  fill = new uchar 65536 65
+  space = sub len fill get kst_seen 0
+  if ne kst_publish fill space 0
+    ret 23
+  end
+  if ne kst_receive_progress long len fill
+    ret 24
+  end
+  if ne kst_publish fill 1 64
+    ret 25
+  end
+  if ne kst_event kat_bad_tail 65
+    ret 17
+  end
+  if ne kst_event kat_tail 0
+    ret 18
+  end
+  if or ne kst_event kat_chunk 65 ne kst_event kat_done 1
+    ret 19
+  end
+  ret 0
+end
+
+fn kat_q4_frames to int
+  put ks_model_n 0 ks_model_put 0 kat_q4_route
+  if ne kst_event kat_chunk 65
+    ret 27
+  end
+  if ne kst_event kat_q4_chunk 0
+    ret 28
+  end
+  if ne kst_event kat_q4_stop 0
+    ret 29
+  end
+  if ne kst_event kat_done 1
+    ret 30
+  end
+  if ne kst_receive_progress 2
+    ret 90
+  end
+  if or ne get ks_result 0 79 ne get ks_result 1 75
+    ret 91
+  end
+  ret 0
+end
+
+text kat_json "Engine identity, message validation, large JSON and session isolation\n"
+text kat_models "{\"data\":[{\"id\":\"blue\",\"owned_by\":\"omega-native\"}]}"
+text kat_port_14b "18093"
+text kat_port_last "65535"
+text kat_port_bad "65536"
+text kat_port_extra "18093x"
+text kat_port_zero "0"
+text kat_14b "{\"data\":[{\"id\":\"qwen2\",\"owned_by\":\"omega-universal\"}]}"
+text kat_14b_ok "{\"model\":\"qwen2\",\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"Blue\"},\"finish_reason\":\"stop\"}]}"
+text kat_other "{\"data\":[{\"id\":\"blue\",\"owned_by\":\"remote\"}]}"
+text kat_missing "{\"data\":[{\"id\":\"blue\"}]}"
+text kat_dup "{\"data\":[{\"id\":\"blue\",\"\\u0069d\":\"blue\",\"owned_by\":\"omega-native\"}]}"
+text kat_okay "{\"model\":\"blue\",\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"Hello \\ud83d\\udc99\"},\"finish_reason\":\"stop\"}]}"
+text kat_wrong "{\"model\":\"red\",\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"bad\"},\"finish_reason\":\"stop\"}]}"
+text kat_clash "{\"model\":\"blue\",\"mo\\u0064el\":\"red\",\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"bad\"},\"finish_reason\":\"stop\"}]}"
+text kat_nostop "{\"model\":\"blue\",\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"bad\"},\"finish_reason\":\"length\"}]}"
+text kat_empty "{\"model\":\"blue\",\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"  \\n \"},\"finish_reason\":\"stop\"}]}"
+text kat_role "{\"model\":\"blue\",\"choices\":[{\"message\":{\"role\":\"user\",\"content\":\"wrong\"},\"finish_reason\":\"stop\"}]}"
+text kat_bad_json "{\"model\":\"blue\",\"choices\":[]"
+text kat_greet "Hello 💙"
+text kat_padding "{\"padding\":["
+text kat_tab "{\"more\":0,\"rows\":[{\"title\":\"Symphony\",\"active\":true,\"panes\":[1,2]}]}"
+text kat_tab_out "Tab 1 (active) · Symphony · 2 panes"
+text kat_wrapped "<context>\nFocused on pane 4\n</context>\n\n/tabs"
+text kat_edit "Editor, line endings and explicit approvals\n"
+text kat_new "one\ntwo"
+text kat_windows "one~\ntwo~\n"
+text kat_stale "bad~edit"
+text kat_flag "a💙b"
+text kat_word "acb"
+text kat_c "c"
+
+fn kat_validate to int
+  sx_write 1 kat_json
+  ks_reset
+  if ne ks_port 18090
+    ret 81
+  end
+  if or ne ks_parse_port kat_port_14b 18093 ne ks_parse_port kat_port_last 65535
+    ret 92
+  end
+  if or ne ks_parse_port kat_port_bad 0 ne ks_parse_port kat_port_extra 0
+    ret 93
+  end
+  if or ne ks_parse_port kat_port_zero 0 ne ks_parse_port cp_empty 0
+    ret 94
+  end
+  if ne ks_payload_json kat_14b true 0
+    ret 90
+  end
+  if or ne ks_payload_json kat_14b_ok false 0 ne ks_payload_json kat_okay false 65
+    ret 91
+  end
+  put oc_mode 0 0
+  if ne ks_response_wait 18093 120000000000
+    ret 95
+  end
+  put oc_mode 0 1
+  if or ne ks_response_wait 18093 600000000000 ne ks_response_wait ks_port 120000000000
+    ret 96
+  end
+  if or ne ks_payload_json kat_q4_remote true 65 ne ks_payload_json kat_q4_missing true 65
+    ret 82
+  end
+  if ne ks_payload_json kat_q4_dup true 65
+    ret 83
+  end
+  if ne ks_payload_json kat_q4_models true 0
+    ret 84
+  end
+  if ne ks_response_wait 18093 120000000000
+    ret 97
+  end
+  put oc_mode 0 0
+  if not sx_equal view part ks_model 0 get ks_model_n 0 kat_q4_route
+    ret 85
+  end
+  if ne ks_payload_json kat_q4_reply false 0
+    ret 86
+  end
+  if ne ks_payload_json kat_okay false 65
+    ret 87
+  end
+  ks_reset
+  if or ne ks_payload_json kat_other true 65 ne ks_payload_json kat_missing true 65
+    ret 31
+  end
+  if ne ks_payload_json kat_dup true 65
+    ret 32
+  end
+  if ne ks_payload_json kat_models true 0
+    ret 33
+  end
+  if ne ks_payload_json kat_q4_reply false 65
+    ret 88
+  end
+  if or ne ks_payload_json kat_bad_json false 65 ne ks_payload_json kat_empty false 65
+    ret 34
+  end
+  if or ne ks_payload_json kat_nostop false 65 ne ks_payload_json kat_role false 65
+    ret 35
+  end
+  if or ne ks_payload_json kat_wrong false 65 ne ks_payload_json kat_clash false 65
+    ret 36
+  end
+  if ne ks_payload_json kat_okay false 0
+    ret 37
+  end
+  if not sx_equal view part ks_result 0 get ks_result_n 0 kat_greet
+    ret 38
+  end
+  padded = new uchar 4096 0
+  pos = work_piece padded 0 kat_padding
+  for i ulong 512
+    put padded pos 48
+    put padded add pos 1 44
+    pos = add pos 2
+  end
+  put padded sub pos 1 93
+  put padded pos 44
+  pos = work_piece padded add pos 1 view part kat_okay 1 sub len kat_okay 1
+  if ne ks_payload_json view part padded 0 pos false 0
+    ret 39
+  end
+  put ks_session 0 7
+  if not ks_remember kat_blue kat_word
+    ret 40
+  end
+  if le ks_encode kat_blue long len kat_blue
+    ret 41
+  end
+  put ks_session 0 8
+  if ne ks_encode kat_blue long len kat_blue
+    ret 42
+  end
+  put ks_session 0 7
+  put ks_isolated 0 1
+  if ne ks_encode kat_blue long len kat_blue
+    ret 43
+  end
+  put ks_isolated 0 0
+  ks_reset
+  if ne ks_encode kat_blue long len kat_blue
+    ret 44
+  end
+  if ne cy_text_offset kat_wrapped sub len kat_wrapped len cy_tabs
+    ret 45
+  end
+  if not cy_tab_report kat_tab
+    ret 46
+  end
+  if not sx_equal view part ks_result 0 get ks_result_n 0 kat_tab_out
+    ret 47
+  end
+  ret 0
+end
+
+fn kat_editor to int
+  sx_write 1 kat_edit
+  ui_empty
+  if not ui_splice 0 0 kat_flag
+    ret 51
+  end
+  if or ne ui_utf16 get ui_count 0 4 ne ui_byte_offset 2 -1
+    ret 52
+  end
+  if not ui_splice ulong ui_byte_offset 1 ulong ui_byte_offset 3 kat_c
+    ret 53
+  end
+  if not sx_equal view part ui_typed 0 get ui_count 0 kat_word
+    ret 54
+  end
+  bad = new uchar 4 0
+  put bad 0 237
+  put bad 1 160
+  put bad 2 128
+  if ks_valid view part bad 0 3
+    ret 55
+  end
+  put bad 0 27
+  if ks_valid view part bad 0 1
+    ret 56
+  end
+  if ne work_decide work_apply 66
+    ret 57
+  end
+  put work_staged 0 1
+  if ne work_decide kat_word 66
+    ret 58
+  end
+  if ne work_decide work_cancel 0
+    ret 59
+  end
+  if ne get work_staged 0 0
+    ret 60
+  end
+  room = enlarge tools_orig len kat_windows
+  if lt room 0
+    ret 61
+  end
+  raw_chars = new uchar 64 0
+  kat_cr kat_windows raw_chars
+  for j ulong len kat_windows
+    put tools_orig j get raw_chars j
+  end
+  put tools_lens 3 len kat_windows
+  if not work_endings ks_result_put 0 kat_new
+    ret 62
+  end
+  if not sx_equal view part ks_result 0 get ks_result_n 0 view part raw_chars 0 len kat_windows
+    ret 63
+  end
+  kat_cr kat_stale raw_chars
+  if work_endings ks_result_put 0 view part raw_chars 0 len kat_stale
+    ret 64
+  end
+  ret 0
+end
+
+text kat_u_lo4 "http://127.0.0.1:18477"
+text kat_u_loh "http://localhost:18090"
+text kat_u_lo6 "http://[::1]:18477"
+text kat_u_bad1 "https://evil.example/v1"
+text kat_u_bad2 "http://10.0.0.1:18477"
+text kat_u_bad3 "http://127.0.0.1.evil.com:80"
+text kat_p_ok1 "demo.om"
+text kat_p_ok2 "src/app.om"
+text kat_p_abs "/etc/passwd"
+text kat_p_git ".git/config"
+text kat_p_env ".env"
+text kat_p_ssh ".ssh/id_ed25519"
+text kat_p_md "README.md"
+text kat_om_good "om2\nfn main to int\nret 0\nend\n"
+text kat_om_bad "om2\nfn main to int\nnot_a_valid_stmt\nend\n"
+
+fn kat_atlas_controls to int
+  if not ac_is_loopback_url kat_u_lo4
+    ret 71
+  end
+  if not ac_is_loopback_url kat_u_loh
+    ret 72
+  end
+  if not ac_is_loopback_url kat_u_lo6
+    ret 73
+  end
+  if ac_is_loopback_url kat_u_bad1
+    ret 74
+  end
+  if ac_is_loopback_url kat_u_bad2
+    ret 75
+  end
+  if ac_is_loopback_url kat_u_bad3
+    ret 76
+  end
+  put ac_flags 1 1
+  put ac_flags 2 1
+  if not ac_path_allowed kat_p_ok1
+    ret 77
+  end
+  if not ac_path_allowed kat_p_ok2
+    ret 78
+  end
+  if ac_path_allowed kat_p_abs
+    ret 79
+  end
+  if ac_path_allowed kat_p_git
+    ret 80
+  end
+  if ac_path_allowed kat_p_env
+    ret 81
+  end
+  if ac_path_allowed kat_p_ssh
+    ret 82
+  end
+  if not ac_is_om_path kat_p_ok1
+    ret 83
+  end
+  if ac_is_om_path kat_p_md
+    ret 84
+  end
+  put ac_flags 3 1
+  room = enlarge tools_new 256
+  if lt room 0
+    ret 85
+  end
+  for i ulong len kat_om_good
+    put tools_new i get kat_om_good i
+  end
+  if not ac_verify_staged_om len kat_om_good
+    ret 86
+  end
+  for i ulong len kat_om_bad
+    put tools_new i get kat_om_bad i
+  end
+  if ac_verify_staged_om len kat_om_bad
+    ret 87
+  end
+  put ac_flags 1 0
+  put ac_flags 2 0
+  put ac_flags 3 0
+  ret 0
+end
+
+fn main to int
+  if eq argcnt 2
+    if sx_equal argview 1 ka_workspace_opt
+      ret ka_workspace
+    end
+  end
+  rc = kat_channel false
+  if ne rc 0
+    ret rc
+  end
+  rc = kat_channel true
+  if ne rc 0
+    ret rc
+  end
+  rc = kat_validate
+  if ne rc 0
+    ret rc
+  end
+  rc = kat_cooperate
+  if ne rc 0
+    ret rc
+  end
+  rc = kat_editor
+  if ne rc 0
+    ret rc
+  end
+  rc = kat_atlas_controls
+  if ne rc 0
+    ret rc
+  end
+  rc = kat_assistant
+  if ne rc 0
+    ret rc
+  end
+  sx_write 1 kat_ok
+  ret 0
+end

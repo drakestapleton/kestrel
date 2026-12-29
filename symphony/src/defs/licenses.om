@@ -1,0 +1,6 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+note The build generates lc_text from LICENSE, NOTICE and licenses/.
+text lc_word "licenses"
+text lc_alt "licences"
+text lc_flag "--licenses"

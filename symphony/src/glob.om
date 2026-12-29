@@ -1,0 +1,903 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+note Native sym glob PATTERN traversal relative to cwd.
+note Supports *, ?, **; excludes dotfiles; skips symlinks; deterministic order; no arbitrary caps.
+
+const glob_MAX_BOUND long 9223372036854775807
+const glob_NONE ulong 18446744073709551615
+const glob_O_DIR_NF int 49152
+const glob_EINTR long -4
+const glob_PATH_MAX ulong 4095
+const glob_DENT_CAP ulong 32768
+const glob_OUT_CAP ulong 65536
+
+const glob_DT_UNK ulong 0
+const glob_DT_DIR ulong 4
+const glob_DT_REG ulong 8
+const glob_DT_LNK ulong 10
+const glob_S_IFMT ulong 61440
+const glob_S_IFDIR ulong 16384
+const glob_S_IFREG ulong 32768
+
+const glob_M_PBYTES ulong 0
+const glob_M_PSEGS ulong 1
+const glob_M_FSTAR ulong 2
+const glob_M_DBYTES ulong 3
+const glob_M_DCNT ulong 4
+const glob_M_RBYTES ulong 5
+const glob_M_RCNT ulong 6
+const glob_M_SCNT ulong 7
+const glob_M_OLEN ulong 8
+const glob_M_ERR ulong 9
+
+global glob_pat_buf uchar *
+global glob_pat_off ulong *
+global glob_pat_len ulong *
+global glob_pat_star uchar *
+
+global glob_dir_buf uchar *
+global glob_dir_off ulong *
+global glob_dir_len ulong *
+global glob_dir_dep ulong *
+
+global glob_res_buf uchar *
+global glob_res_off ulong *
+global glob_res_len ulong *
+global glob_res_idx ulong *
+
+global glob_seg_off ulong *
+global glob_seg_len ulong *
+
+global glob_path_io uchar 4096
+global glob_stat_io uchar 128
+global glob_dent_io uchar 32768
+global glob_out_io uchar 65536
+global glob_meta ulong 16
+
+text glob_dot "."
+
+fn glob_next_cap cur ulong need ulong to ulong
+  cap = cur
+  if eq cap ulong 0
+    cap = ulong 64
+  end
+  while lt cap need bound glob_MAX_BOUND
+    if gt cap ulong 4611686018427387903
+      ret need
+    end
+    cap = shl cap ulong 1
+  end
+  ret cap
+end
+
+fn glob_need_pbuf need ulong to bool
+  if le need len glob_pat_buf
+    ret true
+  end
+  cap = glob_next_cap len glob_pat_buf need
+  r = enlarge glob_pat_buf cap
+  ret ge r long 0
+end
+
+fn glob_need_pseg need ulong to bool
+  if le need len glob_pat_off
+    ret true
+  end
+  cap = glob_next_cap len glob_pat_off need
+  r1 = enlarge glob_pat_off cap
+  if lt r1 long 0
+    ret false
+  end
+  r2 = enlarge glob_pat_len cap
+  if lt r2 long 0
+    ret false
+  end
+  r3 = enlarge glob_pat_star cap
+  ret ge r3 long 0
+end
+
+fn glob_need_dbuf need ulong to bool
+  if le need len glob_dir_buf
+    ret true
+  end
+  cap = glob_next_cap len glob_dir_buf need
+  r = enlarge glob_dir_buf cap
+  ret ge r long 0
+end
+
+fn glob_need_dent need ulong to bool
+  if le need len glob_dir_off
+    ret true
+  end
+  cap = glob_next_cap len glob_dir_off need
+  r1 = enlarge glob_dir_off cap
+  if lt r1 long 0
+    ret false
+  end
+  r2 = enlarge glob_dir_len cap
+  if lt r2 long 0
+    ret false
+  end
+  r3 = enlarge glob_dir_dep cap
+  ret ge r3 long 0
+end
+
+fn glob_need_rbuf need ulong to bool
+  if le need len glob_res_buf
+    ret true
+  end
+  cap = glob_next_cap len glob_res_buf need
+  r = enlarge glob_res_buf cap
+  ret ge r long 0
+end
+
+fn glob_need_rent need ulong to bool
+  if le need len glob_res_off
+    ret true
+  end
+  cap = glob_next_cap len glob_res_off need
+  r1 = enlarge glob_res_off cap
+  if lt r1 long 0
+    ret false
+  end
+  r2 = enlarge glob_res_len cap
+  if lt r2 long 0
+    ret false
+  end
+  r3 = enlarge glob_res_idx cap
+  ret ge r3 long 0
+end
+
+fn glob_need_seg need ulong to bool
+  if le need len glob_seg_off
+    ret true
+  end
+  cap = glob_next_cap len glob_seg_off need
+  r1 = enlarge glob_seg_off cap
+  if lt r1 long 0
+    ret false
+  end
+  r2 = enlarge glob_seg_len cap
+  ret ge r2 long 0
+end
+
+fn glob_close_fd fd int to void
+  cr = fclose fd
+  if lt cr long 0
+    ret
+  end
+end
+
+fn glob_reset_state to void
+  put glob_meta glob_M_PBYTES ulong 0
+  put glob_meta glob_M_PSEGS ulong 0
+  put glob_meta glob_M_FSTAR ulong 0
+  put glob_meta glob_M_DBYTES ulong 0
+  put glob_meta glob_M_DCNT ulong 0
+  put glob_meta glob_M_RBYTES ulong 0
+  put glob_meta glob_M_RCNT ulong 0
+  put glob_meta glob_M_SCNT ulong 0
+  put glob_meta glob_M_OLEN ulong 0
+  put glob_meta glob_M_ERR ulong 0
+end
+
+fn glob_add_pseg pat view uchar * s0 ulong slen ulong is_star uchar to bool
+  nseg = get glob_meta glob_M_PSEGS
+  if eq is_star uchar 1
+    if gt nseg ulong 0
+      if eq get glob_pat_star sub nseg ulong 1 uchar 1
+        ret true
+      end
+    end
+  end
+  if not glob_need_pseg add nseg ulong 1
+    ret false
+  end
+  boff = get glob_meta glob_M_PBYTES
+  if not glob_need_pbuf add boff slen
+    ret false
+  end
+  i = ulong 0
+  while lt i slen bound glob_MAX_BOUND
+    put glob_pat_buf add boff i get pat add s0 i
+    i = add i ulong 1
+  end
+  put glob_pat_off nseg boff
+  put glob_pat_len nseg slen
+  put glob_pat_star nseg is_star
+  put glob_meta glob_M_PBYTES add boff slen
+  put glob_meta glob_M_PSEGS add nseg ulong 1
+  ret true
+end
+
+fn glob_add_star_seg to bool
+  nseg = get glob_meta glob_M_PSEGS
+  if not glob_need_pseg add nseg ulong 1
+    ret false
+  end
+  boff = get glob_meta glob_M_PBYTES
+  if not glob_need_pbuf add boff ulong 1
+    ret false
+  end
+  put glob_pat_buf boff uchar 42
+  put glob_pat_off nseg boff
+  put glob_pat_len nseg ulong 1
+  put glob_pat_star nseg uchar 0
+  put glob_meta glob_M_PBYTES add boff ulong 1
+  put glob_meta glob_M_PSEGS add nseg ulong 1
+  ret true
+end
+
+fn glob_pat_has_nul pat view uchar * to bool
+  i = ulong 0
+  plen = len pat
+  while lt i plen bound glob_MAX_BOUND
+    if eq get pat i uchar 0
+      ret true
+    end
+    i = add i ulong 1
+  end
+  ret false
+end
+
+fn glob_skip_dot_slash pat view uchar * to ulong
+  pos = ulong 0
+  plen = len pat
+  while lt pos plen bound glob_MAX_BOUND
+    if ne get pat pos uchar 46
+      break
+    end
+    nxt = add pos ulong 1
+    if ge nxt plen
+      break
+    end
+    if ne get pat nxt uchar 47
+      break
+    end
+    pos = add pos ulong 2
+    while lt pos plen bound glob_MAX_BOUND
+      if ne get pat pos uchar 47
+        break
+      end
+      pos = add pos ulong 1
+    end
+  end
+  ret pos
+end
+
+fn glob_pat_is_dotdot pat view uchar * s0 ulong slen ulong to bool
+  if ne slen ulong 2
+    ret false
+  end
+  if ne get pat s0 uchar 46
+    ret false
+  end
+  ret eq get pat add s0 ulong 1 uchar 46
+end
+
+fn glob_pat_is_gstar pat view uchar * s0 ulong slen ulong to bool
+  if ne slen ulong 2
+    ret false
+  end
+  if ne get pat s0 uchar 42
+    ret false
+  end
+  ret eq get pat add s0 ulong 1 uchar 42
+end
+
+fn glob_pat_has_dot_seg to bool
+  nseg = get glob_meta glob_M_PSEGS
+  i = ulong 0
+  while lt i nseg bound glob_MAX_BOUND
+    if gt get glob_pat_len i ulong 0
+      if eq get glob_pat_buf get glob_pat_off i uchar 46
+        ret true
+      end
+    end
+    i = add i ulong 1
+  end
+  ret false
+end
+
+fn glob_find_first_star to ulong
+  nseg = get glob_meta glob_M_PSEGS
+  i = ulong 0
+  while lt i nseg bound glob_MAX_BOUND
+    if eq get glob_pat_star i uchar 1
+      ret i
+    end
+    i = add i ulong 1
+  end
+  ret nseg
+end
+
+fn glob_parse_segs pat view uchar * start_pos ulong to int
+  pos = start_pos
+  plen = len pat
+  while lt pos plen bound glob_MAX_BOUND
+    while lt pos plen bound glob_MAX_BOUND
+      if ne get pat pos uchar 47
+        break
+      end
+      pos = add pos ulong 1
+    end
+    if ge pos plen
+      break
+    end
+    s0 = pos
+    while lt pos plen bound glob_MAX_BOUND
+      if eq get pat pos uchar 47
+        break
+      end
+      pos = add pos ulong 1
+    end
+    slen = sub pos s0
+    if glob_pat_is_dotdot pat s0 slen
+      ret int 1
+    end
+    is_dot = false
+    if eq slen ulong 1
+      if eq get pat s0 uchar 46
+        is_dot = true
+      end
+    end
+    if not is_dot
+      is_st = uchar 0
+      if glob_pat_is_gstar pat s0 slen
+        is_st = uchar 1
+      end
+      if not glob_add_pseg pat s0 slen is_st
+        ret int 1
+      end
+    end
+  end
+  ret int 0
+end
+
+fn glob_parse_pattern pat view uchar * to int
+  plen = len pat
+  if eq plen ulong 0
+    ret int 1
+  end
+  if glob_pat_has_nul pat
+    ret int 1
+  end
+  if eq get pat ulong 0 uchar 47
+    ret int 1
+  end
+  pos = glob_skip_dot_slash pat
+  if ge pos plen
+    ret int 2
+  end
+  trail_slash = eq get pat sub plen ulong 1 uchar 47
+  prc = glob_parse_segs pat pos
+  if ne prc int 0
+    ret prc
+  end
+  if trail_slash
+    ret int 2
+  end
+  nseg = get glob_meta glob_M_PSEGS
+  if eq nseg ulong 0
+    ret int 2
+  end
+  if glob_pat_has_dot_seg
+    ret int 2
+  end
+  if eq get glob_pat_star sub nseg ulong 1 uchar 1
+    if not glob_add_star_seg
+      ret int 1
+    end
+  end
+  put glob_meta glob_M_FSTAR glob_find_first_star
+  ret int 0
+end
+
+fn glob_seg_match p_idx ulong soff ulong slen ulong to bool
+  poff = get glob_pat_off p_idx
+  plen = get glob_pat_len p_idx
+  pi = ulong 0
+  si = ulong 0
+  star_p = glob_NONE
+  star_s = ulong 0
+  while lt si slen bound glob_MAX_BOUND
+    if lt pi plen
+      pb = get glob_pat_buf add poff pi
+      if eq pb uchar 42
+        star_p = pi
+        star_s = si
+        pi = add pi ulong 1
+        continue
+      end
+      if eq pb uchar 63
+        pi = add pi ulong 1
+        si = add si ulong 1
+        continue
+      end
+      if eq pb get glob_path_io add soff si
+        pi = add pi ulong 1
+        si = add si ulong 1
+        continue
+      end
+    end
+    if ne star_p glob_NONE
+      star_s = add star_s ulong 1
+      si = star_s
+      pi = add star_p ulong 1
+    else
+      ret false
+    end
+  end
+  while lt pi plen bound glob_MAX_BOUND
+    if ne get glob_pat_buf add poff pi uchar 42
+      break
+    end
+    pi = add pi ulong 1
+  end
+  ret eq pi plen
+end
+
+fn glob_split_path path_len ulong to bool
+  cnt = ulong 0
+  pos = ulong 0
+  while lt pos path_len bound glob_MAX_BOUND
+    s0 = pos
+    while lt pos path_len bound glob_MAX_BOUND
+      if eq get glob_path_io pos uchar 47
+        break
+      end
+      pos = add pos ulong 1
+    end
+    if not glob_need_seg add cnt ulong 1
+      ret false
+    end
+    put glob_seg_off cnt s0
+    put glob_seg_len cnt sub pos s0
+    cnt = add cnt ulong 1
+    if lt pos path_len
+      pos = add pos ulong 1
+    end
+  end
+  put glob_meta glob_M_SCNT cnt
+  ret true
+end
+
+fn glob_match_path path_len ulong to bool
+  if not glob_split_path path_len
+    put glob_meta glob_M_ERR ulong 1
+    ret false
+  end
+  np = get glob_meta glob_M_PSEGS
+  ns = get glob_meta glob_M_SCNT
+  pi = ulong 0
+  si = ulong 0
+  star_p = glob_NONE
+  star_s = ulong 0
+  while lt si ns bound glob_MAX_BOUND
+    if lt pi np
+      if eq get glob_pat_star pi uchar 1
+        star_p = pi
+        star_s = si
+        pi = add pi ulong 1
+        continue
+      end
+      if glob_seg_match pi get glob_seg_off si get glob_seg_len si
+        pi = add pi ulong 1
+        si = add si ulong 1
+        continue
+      end
+    end
+    if ne star_p glob_NONE
+      star_s = add star_s ulong 1
+      si = star_s
+      pi = add star_p ulong 1
+    else
+      ret false
+    end
+  end
+  while lt pi np bound glob_MAX_BOUND
+    if ne get glob_pat_star pi uchar 1
+      break
+    end
+    pi = add pi ulong 1
+  end
+  ret eq pi np
+end
+
+fn glob_should_desc dep ulong name_pos ulong name_len ulong to bool
+  fstar = get glob_meta glob_M_FSTAR
+  np = get glob_meta glob_M_PSEGS
+  if eq fstar np
+    if ge add dep ulong 1 np
+      ret false
+    end
+  end
+  if lt dep fstar
+    ret glob_seg_match dep name_pos name_len
+  end
+  ret true
+end
+
+fn glob_push_dir path_len ulong dep ulong to bool
+  dcnt = get glob_meta glob_M_DCNT
+  if not glob_need_dent add dcnt ulong 1
+    ret false
+  end
+  boff = get glob_meta glob_M_DBYTES
+  if not glob_need_dbuf add boff path_len
+    ret false
+  end
+  i = ulong 0
+  while lt i path_len bound glob_MAX_BOUND
+    put glob_dir_buf add boff i get glob_path_io i
+    i = add i ulong 1
+  end
+  put glob_dir_off dcnt boff
+  put glob_dir_len dcnt path_len
+  put glob_dir_dep dcnt dep
+  put glob_meta glob_M_DBYTES add boff path_len
+  put glob_meta glob_M_DCNT add dcnt ulong 1
+  ret true
+end
+
+fn glob_push_res path_len ulong to bool
+  rcnt = get glob_meta glob_M_RCNT
+  if not glob_need_rent add rcnt ulong 1
+    ret false
+  end
+  boff = get glob_meta glob_M_RBYTES
+  if not glob_need_rbuf add boff path_len
+    ret false
+  end
+  i = ulong 0
+  while lt i path_len bound glob_MAX_BOUND
+    put glob_res_buf add boff i get glob_path_io i
+    i = add i ulong 1
+  end
+  put glob_res_off rcnt boff
+  put glob_res_len rcnt path_len
+  put glob_res_idx rcnt rcnt
+  put glob_meta glob_M_RBYTES add boff path_len
+  put glob_meta glob_M_RCNT add rcnt ulong 1
+  ret true
+end
+
+fn glob_stat_kind path_len ulong to ulong
+  sr = lstat glob_path_io ulong 0 path_len glob_stat_io ulong 0 ulong 128
+  if lt sr long 0
+    ret ulong 0
+  end
+  b0 = ulong get glob_stat_io ulong 16
+  b1 = shl ulong get glob_stat_io ulong 17 ulong 8
+  b2 = shl ulong get glob_stat_io ulong 18 ulong 16
+  b3 = shl ulong get glob_stat_io ulong 19 ulong 24
+  mode = or or b0 b1 or b2 b3
+  ft = and mode glob_S_IFMT
+  if eq ft glob_S_IFREG
+    ret ulong 1
+  end
+  if eq ft glob_S_IFDIR
+    ret ulong 2
+  end
+  ret ulong 0
+end
+
+fn glob_build_child dir_idx ulong noff ulong nlen ulong to ulong
+  d_off = get glob_dir_off dir_idx
+  d_len = get glob_dir_len dir_idx
+  if eq d_len ulong 0
+    if gt nlen glob_PATH_MAX
+      ret glob_NONE
+    end
+    i = ulong 0
+    while lt i nlen bound glob_MAX_BOUND
+      put glob_path_io i get glob_dent_io add noff i
+      i = add i ulong 1
+    end
+    ret nlen
+  end
+  if ge d_len glob_PATH_MAX
+    ret glob_NONE
+  end
+  if gt nlen sub glob_PATH_MAX add d_len ulong 1
+    ret glob_NONE
+  end
+  i = ulong 0
+  while lt i d_len bound glob_MAX_BOUND
+    put glob_path_io i get glob_dir_buf add d_off i
+    i = add i ulong 1
+  end
+  put glob_path_io d_len uchar 47
+  base = add d_len ulong 1
+  i = ulong 0
+  while lt i nlen bound glob_MAX_BOUND
+    put glob_path_io add base i get glob_dent_io add noff i
+    i = add i ulong 1
+  end
+  ret add base nlen
+end
+
+fn glob_handle_ent dir_idx ulong noff ulong nlen ulong dtype ulong to void
+  if eq dtype glob_DT_LNK
+    ret
+  end
+  kind = ulong 0
+  if eq dtype glob_DT_REG
+    kind = ulong 1
+  else
+    if eq dtype glob_DT_DIR
+      kind = ulong 2
+    else
+      if ne dtype glob_DT_UNK
+        ret
+      end
+    end
+  end
+  full_len = glob_build_child dir_idx noff nlen
+  if eq full_len glob_NONE
+    ret
+  end
+  if eq kind ulong 0
+    kind = glob_stat_kind full_len
+  end
+  if eq kind ulong 0
+    ret
+  end
+  if eq kind ulong 2
+    d_dep = get glob_dir_dep dir_idx
+    name_pos = sub full_len nlen
+    if glob_should_desc d_dep name_pos nlen
+      if not glob_push_dir full_len add d_dep ulong 1
+        put glob_meta glob_M_ERR ulong 1
+      end
+    end
+    ret
+  end
+  if glob_match_path full_len
+    if not glob_push_res full_len
+      put glob_meta glob_M_ERR ulong 1
+    end
+  end
+end
+
+fn glob_dent_nlen noff ulong max_n ulong to ulong
+  i = ulong 0
+  while lt i max_n bound glob_MAX_BOUND
+    if eq get glob_dent_io add noff i uchar 0
+      ret i
+    end
+    i = add i ulong 1
+  end
+  ret max_n
+end
+
+fn glob_proc_dents dir_idx ulong unr ulong to void
+  off = ulong 0
+  while lt off unr bound glob_MAX_BOUND
+    if gt add off ulong 19 unr
+      break
+    end
+    rlo = ulong get glob_dent_io add off ulong 16
+    rhi = shl ulong get glob_dent_io add off ulong 17 ulong 8
+    reclen = or rlo rhi
+    if lt reclen ulong 20
+      break
+    end
+    if gt add off reclen unr
+      break
+    end
+    dtype = ulong get glob_dent_io add off ulong 18
+    noff = add off ulong 19
+    nlen = glob_dent_nlen noff sub reclen ulong 19
+    if gt nlen ulong 0
+      if ne get glob_dent_io noff uchar 46
+        glob_handle_ent dir_idx noff nlen dtype
+        if ne get glob_meta glob_M_ERR ulong 0
+          break
+        end
+      end
+    end
+    off = add off reclen
+  end
+end
+
+fn glob_open_dir dir_idx ulong to long
+  d_len = get glob_dir_len dir_idx
+  if eq d_len ulong 0
+    ret fopen glob_dot ulong 0 ulong 1 glob_O_DIR_NF int 0
+  end
+  if gt d_len glob_PATH_MAX
+    ret long -36
+  end
+  d_off = get glob_dir_off dir_idx
+  i = ulong 0
+  while lt i d_len bound glob_MAX_BOUND
+    put glob_path_io i get glob_dir_buf add d_off i
+    i = add i ulong 1
+  end
+  ret fopen glob_path_io ulong 0 d_len glob_O_DIR_NF int 0
+end
+
+fn glob_scan_dir dir_idx ulong to int
+  fd = glob_open_dir dir_idx
+  if lt fd long 0
+    if eq dir_idx ulong 0
+      ret int 1
+    end
+    ret int 0
+  end
+  while true bound glob_MAX_BOUND
+    nr = getdnts int fd glob_dent_io ulong 0 glob_DENT_CAP
+    if eq nr long 0
+      break
+    end
+    if lt nr long 0
+      if eq nr glob_EINTR
+        continue
+      end
+      break
+    end
+    glob_proc_dents dir_idx ulong nr
+    if ne get glob_meta glob_M_ERR ulong 0
+      break
+    end
+  end
+  glob_close_fd int fd
+  ret int 0
+end
+
+fn glob_path_lt a ulong b ulong to bool
+  oa = get glob_res_off a
+  la = get glob_res_len a
+  ob = get glob_res_off b
+  lb = get glob_res_len b
+  mlen = la
+  if lt lb mlen
+    mlen = lb
+  end
+  i = ulong 0
+  while lt i mlen bound glob_MAX_BOUND
+    ba = get glob_res_buf add oa i
+    bb = get glob_res_buf add ob i
+    if ne ba bb
+      ret lt ba bb
+    end
+    i = add i ulong 1
+  end
+  ret lt la lb
+end
+
+fn glob_sift_down root_in ulong end_n ulong to void
+  root = root_in
+  while true bound glob_MAX_BOUND
+    if gt root shr sub end_n ulong 1 ulong 1
+      break
+    end
+    left = add shl root ulong 1 ulong 1
+    if ge left end_n
+      break
+    end
+    best = root
+    if glob_path_lt get glob_res_idx best get glob_res_idx left
+      best = left
+    end
+    right = add left ulong 1
+    if lt right end_n
+      if glob_path_lt get glob_res_idx best get glob_res_idx right
+        best = right
+      end
+    end
+    if eq best root
+      break
+    end
+    tmp = get glob_res_idx root
+    put glob_res_idx root get glob_res_idx best
+    put glob_res_idx best tmp
+    root = best
+  end
+end
+
+fn glob_sort_matches n ulong to void
+  if le n ulong 1
+    ret
+  end
+  i = shr n ulong 1
+  while gt i ulong 0 bound glob_MAX_BOUND
+    i = sub i ulong 1
+    glob_sift_down i n
+  end
+  end_i = sub n ulong 1
+  while gt end_i ulong 0 bound glob_MAX_BOUND
+    tmp = get glob_res_idx ulong 0
+    put glob_res_idx ulong 0 get glob_res_idx end_i
+    put glob_res_idx end_i tmp
+    glob_sift_down ulong 0 end_i
+    end_i = sub end_i ulong 1
+  end
+end
+
+fn glob_flush_out to bool
+  olen = get glob_meta glob_M_OLEN
+  off = ulong 0
+  while lt off olen bound glob_MAX_BOUND
+    rem_n = sub olen off
+    w = write int 1 glob_out_io off rem_n
+    if lt w long 0
+      if eq w glob_EINTR
+        continue
+      end
+      ret false
+    end
+    if eq w long 0
+      ret false
+    end
+    off = add off ulong w
+  end
+  put glob_meta glob_M_OLEN ulong 0
+  ret true
+end
+
+fn glob_out_byte b uchar to bool
+  olen = get glob_meta glob_M_OLEN
+  if ge olen glob_OUT_CAP
+    if not glob_flush_out
+      ret false
+    end
+    olen = ulong 0
+  end
+  put glob_out_io olen b
+  put glob_meta glob_M_OLEN add olen ulong 1
+  ret true
+end
+
+fn glob_emit_matches to bool
+  rcnt = get glob_meta glob_M_RCNT
+  i = ulong 0
+  while lt i rcnt bound glob_MAX_BOUND
+    idx = get glob_res_idx i
+    off = get glob_res_off idx
+    plen = get glob_res_len idx
+    j = ulong 0
+    while lt j plen bound glob_MAX_BOUND
+      if not glob_out_byte get glob_res_buf add off j
+        ret false
+      end
+      j = add j ulong 1
+    end
+    if not glob_out_byte uchar 10
+      ret false
+    end
+    i = add i ulong 1
+  end
+  ret glob_flush_out
+end
+
+fn glob_run pattern view uchar * to int
+  glob_reset_state
+  prc = glob_parse_pattern pattern
+  if eq prc int 1
+    ret int 1
+  end
+  if eq prc int 2
+    ret int 0
+  end
+  if not glob_push_dir ulong 0 ulong 0
+    ret int 1
+  end
+  q_head = ulong 0
+  while lt q_head get glob_meta glob_M_DCNT bound glob_MAX_BOUND
+    src = glob_scan_dir q_head
+    if ne src int 0
+      ret src
+    end
+    if ne get glob_meta glob_M_ERR ulong 0
+      ret int 1
+    end
+    q_head = add q_head ulong 1
+  end
+  glob_sort_matches get glob_meta glob_M_RCNT
+  if not glob_emit_matches
+    ret int 1
+  end
+  ret int 0
+end

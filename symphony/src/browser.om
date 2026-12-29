@@ -1,0 +1,1754 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+note Symphony native Chromium CDP browser client (loopback 127.0.0.1:9222 only).
+note Pure seeded Omega module: no main, no target, no om2.
+
+
+
+note Standalone unit test fixtures (declared before functions)
+
+fn browser_lower c uchar to uchar
+if and ge c 65 le c 90
+ret add c 32
+end
+ret c
+end
+
+fn browser_is_dig c uchar to bool
+ret and ge c 48 le c 57
+end
+
+fn browser_is_alp c uchar to bool
+ret or and ge c 65 le c 90 and ge c 97 le c 122
+end
+
+fn browser_is_aln c uchar to bool
+ret or browser_is_alp c browser_is_dig c
+end
+
+fn browser_hexval c uchar to int
+if and ge c 48 le c 57
+ret int sub c 48
+end
+if and ge c 65 le c 70
+ret int add sub c 65 10
+end
+if and ge c 97 le c 102
+ret int add sub c 97 10
+end
+ret int -1
+end
+
+fn browser_is_ows c uchar to bool
+ret or eq c 32 eq c 9
+end
+
+fn browser_is_jws c uchar to bool
+ret or or eq c 32 eq c 9 or eq c 10 eq c 13
+end
+
+fn browser_wrout fd int n ulong to bool
+pos = ulong 0
+while lt pos n bound 1024
+w = write fd browser_out pos sub n pos
+if gt w 0
+pos = add pos ulong w
+else
+if ne w long -4
+ret false
+end
+end
+end
+ret eq pos n
+end
+
+fn browser_err code int to void
+n = ulong 0
+if eq code 0
+n = len browser_e_use
+for i ulong n bound 64
+put browser_out i get browser_e_use i
+end
+end
+if eq code 1
+n = len browser_e_url
+for i ulong n bound 64
+put browser_out i get browser_e_url i
+end
+end
+if eq code 2
+n = len browser_e_bad
+for i ulong n bound 64
+put browser_out i get browser_e_bad i
+end
+end
+if eq code 3
+n = len browser_e_con
+for i ulong n bound 64
+put browser_out i get browser_e_con i
+end
+end
+if eq code 4
+n = len browser_e_io
+for i ulong n bound 64
+put browser_out i get browser_e_io i
+end
+end
+if eq code 5
+n = len browser_e_htp
+for i ulong n bound 64
+put browser_out i get browser_e_htp i
+end
+end
+if eq code 6
+n = len browser_e_jsn
+for i ulong n bound 64
+put browser_out i get browser_e_jsn i
+end
+end
+if eq code 7
+n = len browser_e_big
+for i ulong n bound 64
+put browser_out i get browser_e_big i
+end
+end
+if gt n 0
+ok = browser_wrout 2 n
+if ok
+ret
+end
+end
+end
+
+fn browser_err_st st ulong to void
+p = ulong 0
+for i ulong len browser_e_st bound 64
+put browser_out p get browser_e_st i
+p = add p 1
+end
+d0 = div st 100
+d1 = rem div st 10 10
+d2 = rem st 10
+put browser_out p uchar add d0 48
+p = add p 1
+put browser_out p uchar add d1 48
+p = add p 1
+put browser_out p uchar add d2 48
+p = add p 1
+put browser_out p 10
+p = add p 1
+ok = browser_wrout 2 p
+if ok
+ret
+end
+end
+
+fn browser_eq_lst n ulong to bool
+if ne n len browser_cmd_list
+ret false
+end
+for i ulong n bound 16
+if ne get browser_arg i get browser_cmd_list i
+ret false
+end
+end
+ret true
+end
+
+fn browser_eq_opn n ulong to bool
+if ne n len browser_cmd_open
+ret false
+end
+for i ulong n bound 16
+if ne get browser_arg i get browser_cmd_open i
+ret false
+end
+end
+ret true
+end
+
+fn browser_chk_prt s ulong e ulong to bool
+if ge s e
+ret false
+end
+if gt sub e s 5
+ret false
+end
+val = ulong 0
+i = s
+while lt i e bound 8
+c = get browser_url i
+if not browser_is_dig c
+ret false
+end
+val = add mul val 10 ulong sub c 48
+i = add i 1
+end
+ret and ge val 1 le val 65535
+end
+
+fn browser_fnd_rb s ulong e ulong to ulong
+i = add s 1
+while lt i e bound 256
+if eq get browser_url i 93
+ret i
+end
+i = add i 1
+end
+ret 0
+end
+
+fn browser_chk_v6 s ulong e ulong to bool
+cl = browser_fnd_rb s e
+if eq cl 0
+ret false
+end
+if le sub cl s 2
+ret false
+end
+colons = ulong 0
+j = add s 1
+while lt j cl bound 256
+c = get browser_url j
+if not or ge browser_hexval c 0 or eq c 58 eq c 46
+ret false
+end
+if eq c 58
+colons = add colons 1
+end
+j = add j 1
+end
+if eq colons 0
+ret false
+end
+nxt = add cl 1
+if eq nxt e
+ret true
+end
+if ne get browser_url nxt 58
+ret false
+end
+ret browser_chk_prt add nxt 1 e
+end
+
+fn browser_chk_lbl s ulong he ulong to bool
+first = get browser_url s
+if or eq first 46 eq first 45
+ret false
+end
+last = get browser_url sub he 1
+if or eq last 46 eq last 45
+ret false
+end
+prev = uchar 0
+lbl = ulong 0
+j = s
+while lt j he bound 256
+c = get browser_url j
+if not or browser_is_aln c or eq c 46 eq c 45
+ret false
+end
+if eq c 46
+if or eq prev 46 eq prev 45
+ret false
+end
+lbl = ulong 0
+else
+if and eq c 45 eq prev 46
+ret false
+end
+lbl = add lbl 1
+if gt lbl 63
+ret false
+end
+end
+prev = c
+j = add j 1
+end
+ret true
+end
+
+fn browser_chk_hst s ulong e ulong to bool
+he = e
+i = s
+while lt i e bound 2048
+if eq get browser_url i 58
+he = i
+break
+end
+i = add i 1
+end
+if le he s
+ret false
+end
+if gt sub he s 253
+ret false
+end
+if not browser_chk_lbl s he
+ret false
+end
+if eq he e
+ret true
+end
+ret browser_chk_prt add he 1 e
+end
+
+fn browser_bad_chr c uchar to bool
+if or lt c 33 ge c 127
+ret true
+end
+if or or eq c 60 eq c 62 or eq c 34 eq c 39
+ret true
+end
+if or or eq c 96 eq c 92 or eq c 123 eq c 125
+ret true
+end
+ret or eq c 124 eq c 94
+end
+
+fn browser_chk_pct ulen ulong to bool
+i = ulong 0
+while lt i ulen bound 2048
+c = get browser_url i
+if browser_bad_chr c
+ret false
+end
+if eq c 37
+if lt sub ulen i 3
+ret false
+end
+h1 = browser_hexval get browser_url add i 1
+h2 = browser_hexval get browser_url add i 2
+if or lt h1 0 lt h2 0
+ret false
+end
+dec = add mul h1 16 h2
+if or eq dec 0 or eq dec 10 eq dec 13
+ret false
+end
+end
+i = add i 1
+end
+ret true
+end
+
+fn browser_chk_sch ulen ulong to ulong
+if or lt ulen 8 gt ulen 2048
+ret 0
+end
+if ne browser_lower get browser_url 0 104
+ret 0
+end
+if ne browser_lower get browser_url 1 116
+ret 0
+end
+if ne browser_lower get browser_url 2 116
+ret 0
+end
+if ne browser_lower get browser_url 3 112
+ret 0
+end
+if eq browser_lower get browser_url 4 115
+if lt ulen 9
+ret 0
+end
+if ne get browser_url 5 58
+ret 0
+end
+if ne get browser_url 6 47
+ret 0
+end
+if ne get browser_url 7 47
+ret 0
+end
+ret 8
+end
+if ne get browser_url 4 58
+ret 0
+end
+if ne get browser_url 5 47
+ret 0
+end
+if ne get browser_url 6 47
+ret 0
+end
+ret 7
+end
+
+fn browser_chk_url ulen ulong to bool
+as = browser_chk_sch ulen
+if eq as 0
+ret false
+end
+if not browser_chk_pct ulen
+ret false
+end
+ae = ulen
+i = as
+while lt i ulen bound 2048
+c = get browser_url i
+if or eq c 47 or eq c 63 eq c 35
+ae = i
+break
+end
+if eq c 64
+ret false
+end
+i = add i 1
+end
+if le ae as
+ret false
+end
+if eq get browser_url as 91
+ret browser_chk_v6 as ae
+end
+ret browser_chk_hst as ae
+end
+
+fn browser_req_cr p ulong to ulong
+if gt add p 2 4096
+ret 0
+end
+put browser_req p 13
+put browser_req add p 1 10
+ret add p 2
+end
+
+fn browser_req_hdr p ulong to ulong
+if gt add p 96 4096
+ret 0
+end
+for i ulong len browser_h_ver bound 32
+put browser_req p get browser_h_ver i
+p = add p 1
+end
+p = browser_req_cr p
+for i ulong len browser_h_host bound 32
+put browser_req p get browser_h_host i
+p = add p 1
+end
+p = browser_req_cr p
+for i ulong len browser_h_ua bound 64
+put browser_req p get browser_h_ua i
+p = add p 1
+end
+p = browser_req_cr p
+ret p
+end
+
+fn browser_bld_lst to ulong
+p = ulong 0
+for i ulong len browser_m_get bound 16
+put browser_req p get browser_m_get i
+p = add p 1
+end
+for i ulong len browser_p_list bound 32
+put browser_req p get browser_p_list i
+p = add p 1
+end
+p = browser_req_hdr p
+if eq p 0
+ret 0
+end
+for i ulong len browser_h_conn bound 32
+put browser_req p get browser_h_conn i
+p = add p 1
+end
+p = browser_req_cr p
+p = browser_req_cr p
+ret p
+end
+
+fn browser_bld_opn ulen ulong use_get bool to ulong
+p = ulong 0
+if use_get
+for i ulong len browser_m_get bound 16
+put browser_req p get browser_m_get i
+p = add p 1
+end
+else
+for i ulong len browser_m_put bound 16
+put browser_req p get browser_m_put i
+p = add p 1
+end
+end
+for i ulong len browser_p_new bound 32
+put browser_req p get browser_p_new i
+p = add p 1
+end
+for i ulong ulen bound 2048
+c = get browser_url i
+if eq c 35
+if gt add p 3 3900
+ret 0
+end
+put browser_req p 37
+put browser_req add p 1 50
+put browser_req add p 2 51
+p = add p 3
+else
+if ge p 3900
+ret 0
+end
+put browser_req p c
+p = add p 1
+end
+end
+p = browser_req_hdr p
+if eq p 0
+ret 0
+end
+if not use_get
+for i ulong len browser_h_cl0 bound 32
+put browser_req p get browser_h_cl0 i
+p = add p 1
+end
+p = browser_req_cr p
+end
+for i ulong len browser_h_conn bound 32
+put browser_req p get browser_h_conn i
+p = add p 1
+end
+p = browser_req_cr p
+p = browser_req_cr p
+ret p
+end
+
+fn browser_fnd_crlf s ulong n ulong to ulong
+if lt n add s 2
+ret 0
+end
+lim = sub n 1
+i = s
+while lt i lim bound 65536
+if eq get browser_rsp i 13
+if eq get browser_rsp add i 1 10
+ret i
+end
+end
+i = add i 1
+end
+ret 0
+end
+
+fn browser_fnd_he2 s ulong n ulong to ulong
+if lt n add s 4
+ret 0
+end
+lim = sub n 3
+i = s
+while lt i lim bound 65536
+if eq get browser_rsp i 13
+if eq get browser_rsp add i 1 10
+if eq get browser_rsp add i 2 13
+if eq get browser_rsp add i 3 10
+ret add i 4
+end
+end
+end
+end
+i = add i 1
+end
+ret 0
+end
+
+fn browser_hdr_is_cl s ulong e ulong to bool
+if ne sub e s len browser_k_cl
+ret false
+end
+for i ulong len browser_k_cl bound 32
+if ne browser_lower get browser_rsp add s i get browser_k_cl i
+ret false
+end
+end
+ret true
+end
+
+fn browser_hdr_is_te s ulong e ulong to bool
+if ne sub e s len browser_k_te
+ret false
+end
+for i ulong len browser_k_te bound 32
+if ne browser_lower get browser_rsp add s i get browser_k_te i
+ret false
+end
+end
+ret true
+end
+
+fn browser_has_chk s ulong e ulong to bool
+need = len browser_v_chk
+if lt sub e s need
+ret false
+end
+lim = add sub sub e s need 1
+i = ulong 0
+while lt i lim bound 1024
+ok = true
+for j ulong need bound 16
+if ne browser_lower get browser_rsp add add s i j get browser_v_chk j
+ok = false
+break
+end
+end
+if ok
+ret true
+end
+i = add i 1
+end
+ret false
+end
+
+fn browser_prs_cl s ulong e ulong to long
+if ge s e
+ret long -1
+end
+if gt sub e s 10
+ret long -1
+end
+val = ulong 0
+i = s
+while lt i e bound 16
+c = get browser_rsp i
+if not browser_is_dig c
+ret long -1
+end
+val = add mul val 10 ulong sub c 48
+if gt val 1000000000
+ret long -1
+end
+i = add i 1
+end
+ret long val
+end
+
+fn browser_prs_st n ulong to long
+if lt n 14
+ret long -1
+end
+if ne get browser_rsp 0 72
+ret long -1
+end
+if ne get browser_rsp 1 84
+ret long -1
+end
+if ne get browser_rsp 2 84
+ret long -1
+end
+if ne get browser_rsp 3 80
+ret long -1
+end
+if ne get browser_rsp 4 47
+ret long -1
+end
+if ne get browser_rsp 5 49
+ret long -1
+end
+if ne get browser_rsp 6 46
+ret long -1
+end
+v = get browser_rsp 7
+if and ne v 48 ne v 49
+ret long -1
+end
+if ne get browser_rsp 8 32
+ret long -1
+end
+d0 = get browser_rsp 9
+d1 = get browser_rsp 10
+d2 = get browser_rsp 11
+if not browser_is_dig d0
+ret long -1
+end
+if not browser_is_dig d1
+ret long -1
+end
+if not browser_is_dig d2
+ret long -1
+end
+c12 = get browser_rsp 12
+if and ne c12 32 ne c12 13
+ret long -1
+end
+st = add add mul ulong sub d0 48 100 mul ulong sub d1 48 10 ulong sub d2 48
+if or lt st 100 gt st 599
+ret long -1
+end
+ret long st
+end
+
+fn browser_fnd_col pos ulong lend ulong to ulong
+k = pos
+while lt k lend bound 4096
+if eq get browser_rsp k 58
+ret k
+end
+k = add k 1
+end
+ret 0
+end
+
+fn browser_prs_hln pos ulong lend ulong to int
+col = browser_fnd_col pos lend
+if le col pos
+ret -1
+end
+vs = add col 1
+ve = lend
+while lt vs ve bound 1024
+if not browser_is_ows get browser_rsp vs
+break
+end
+vs = add vs 1
+end
+while gt ve vs bound 1024
+if not browser_is_ows get browser_rsp sub ve 1
+break
+end
+ve = sub ve 1
+end
+if browser_hdr_is_cl pos col
+if ne get browser_meta 4 0
+ret -1
+end
+cv = browser_prs_cl vs ve
+if lt cv 0
+ret -1
+end
+put browser_meta 4 1
+put browser_meta 5 ulong cv
+ret 0
+end
+if browser_hdr_is_te pos col
+if browser_has_chk vs ve
+put browser_meta 6 1
+end
+end
+ret 0
+end
+
+fn browser_no_nul hend ulong to bool
+for i ulong hend bound 65536
+if eq get browser_rsp i 0
+ret false
+end
+end
+ret true
+end
+
+fn browser_prs_hlp pos ulong stop ulong hend ulong to int
+while lt pos stop bound 512
+lend = browser_fnd_crlf pos hend
+if or eq lend 0 gt lend stop
+ret -1
+end
+if ne browser_prs_hln pos lend 0
+ret -1
+end
+pos = add lend 2
+end
+ret 0
+end
+
+fn browser_prs_hdrs n ulong to int
+hend = browser_fnd_he2 0 n
+if eq hend 0
+ret 1
+end
+if not browser_no_nul hend
+ret -1
+end
+st = browser_prs_st hend
+if lt st 0
+ret -1
+end
+le0 = browser_fnd_crlf 0 hend
+if or lt le0 12 ge le0 hend
+ret -1
+end
+put browser_meta 4 0
+put browser_meta 5 0
+put browser_meta 6 0
+if ne browser_prs_hlp add le0 2 sub hend 2 hend 0
+ret -1
+end
+hc = get browser_meta 4
+ic = get browser_meta 6
+if and eq hc 1 eq ic 1
+ret -1
+end
+put browser_meta 0 ulong st
+put browser_meta 3 hend
+ret 0
+end
+
+fn browser_dec_sz pos ulong lend ulong to long
+csize = ulong 0
+ndig = ulong 0
+i = pos
+while lt i lend bound 64
+c = get browser_rsp i
+if eq c 59
+break
+end
+hv = browser_hexval c
+if lt hv 0
+ret long -1
+end
+if ge ndig 8
+ret long -1
+end
+csize = add mul csize 16 ulong hv
+ndig = add ndig 1
+i = add i 1
+end
+if eq ndig 0
+ret long -1
+end
+ret long csize
+end
+
+fn browser_dec_tr dpos ulong n ulong dst ulong to int
+if lt sub n dpos 2
+ret 1
+end
+b0 = get browser_rsp dpos
+b1 = get browser_rsp add dpos 1
+if and eq b0 13 eq b1 10
+put browser_meta 1 dst
+ret 0
+end
+tr = browser_fnd_he2 dpos n
+if gt tr dpos
+put browser_meta 1 dst
+ret 0
+end
+ret 1
+end
+
+fn browser_cp_body dst ulong src ulong cnt ulong to void
+for k ulong cnt bound 65536
+put browser_body add dst k get browser_rsp add src k
+end
+end
+
+fn browser_dec_chk start ulong n ulong to int
+pos = start
+dst = ulong 0
+while lt pos n bound 4096
+lend = browser_fnd_crlf pos n
+if eq lend 0
+ret 1
+end
+csz = browser_dec_sz pos lend
+if lt csz 0
+ret -1
+end
+dpos = add lend 2
+if eq csz 0
+ret browser_dec_tr dpos n dst
+end
+if or gt ulong csz 65536 gt add dst ulong csz 65536
+ret -2
+end
+if lt sub n dpos add ulong csz 2
+ret 1
+end
+if ne get browser_rsp add dpos ulong csz 13
+ret -1
+end
+if ne get browser_rsp add add dpos ulong csz 1 10
+ret -1
+end
+browser_cp_body dst dpos ulong csz
+dst = add dst ulong csz
+pos = add add dpos ulong csz 2
+end
+ret 1
+end
+
+fn browser_prs_http n ulong to int
+hr = browser_prs_hdrs n
+if ne hr 0
+ret -1
+end
+hend = get browser_meta 3
+has_cl = get browser_meta 4
+cl_val = get browser_meta 5
+is_chk = get browser_meta 6
+rblen = sub n hend
+if eq is_chk 1
+cr = browser_dec_chk hend n
+if eq cr 0
+ret 0
+end
+if eq cr -2
+ret -2
+end
+ret -1
+end
+if eq has_cl 1
+if gt cl_val 65536
+ret -2
+end
+if lt rblen cl_val
+ret -1
+end
+for i ulong cl_val bound 65536
+put browser_body i get browser_rsp add hend i
+end
+put browser_meta 1 cl_val
+ret 0
+end
+for i ulong rblen bound 65536
+put browser_body i get browser_rsp add hend i
+end
+put browser_meta 1 rblen
+ret 0
+end
+
+fn browser_send_all fd int rlen ulong dl long to int
+sent = ulong 0
+while lt sent rlen bound 1024
+s = send fd browser_req sent sub rlen sent 0
+if gt s 0
+sent = add sent ulong s
+else
+if eq s long -4
+if ge monons dl
+ret -11
+end
+else
+if eq s long -11
+left = sub dl monons
+if le left 0
+ret -11
+end
+wr = waitio fd 4 left
+if or le wr 0 ne and wr 24 0
+ret -11
+end
+else
+ret -11
+end
+end
+end
+end
+if ne sent rlen
+ret -11
+end
+ret 0
+end
+
+fn browser_chk_done tot ulong to int
+hend = get browser_meta 3
+if eq get browser_meta 4 1
+clv = get browser_meta 5
+if gt clv sub 65536 hend
+ret -13
+end
+if ge sub tot hend clv
+ret 1
+end
+ret 0
+end
+if eq get browser_meta 6 1
+cr = browser_dec_chk hend tot
+if eq cr 0
+ret 1
+end
+if eq cr -1
+ret -12
+end
+if eq cr -2
+ret -13
+end
+end
+ret 0
+end
+
+fn browser_wait_in fd int dl long to int
+left = sub dl monons
+if le left 0
+ret -11
+end
+wr = waitio fd 1 left
+if eq wr 0
+ret -11
+end
+if lt wr 0
+if eq wr long -4
+ret 0
+end
+ret -11
+end
+ret 1
+end
+
+fn browser_cap_chk fd int hdok bool to int
+if not hdok
+ret -13
+end
+hc = get browser_meta 4
+ic = get browser_meta 6
+if or eq hc 1 eq ic 1
+ret -13
+end
+ex = recv fd browser_peek 0 1 0
+if gt ex 0
+ret -13
+end
+ret 0
+end
+
+fn browser_on_rx tot ulong hdok bool to int
+if not hdok
+hr = browser_prs_hdrs tot
+if lt hr 0
+ret -12
+end
+if ne hr 0
+ret 0
+end
+end
+dc = browser_chk_done tot
+if lt dc 0
+ret dc
+end
+if eq dc 1
+ret 2
+end
+ret 1
+end
+
+fn browser_recv_all fd int dl long to int
+tot = ulong 0
+hdok = false
+done = false
+while lt tot 65536 bound 4096
+w = browser_wait_in fd dl
+if lt w 0
+ret w
+end
+if eq w 1
+r = recv fd browser_rsp tot sub 65536 tot 0
+if gt r 0
+tot = add tot ulong r
+st = browser_on_rx tot hdok
+if lt st 0
+ret st
+end
+if ge st 1
+hdok = true
+end
+if eq st 2
+done = true
+break
+end
+else
+if eq r 0
+break
+end
+if and ne r long -4 ne r long -11
+ret -11
+end
+end
+end
+end
+if and eq tot 65536 not done
+cc = browser_cap_chk fd hdok
+if ne cc 0
+ret cc
+end
+end
+if eq tot 0
+ret -12
+end
+put browser_meta 2 tot
+ret 0
+end
+
+fn browser_conn_lo port ulong dl long to long
+fd = socknew 2 526337 0
+if lt fd 0
+ret long -10
+end
+for i ulong 16 bound 16
+put browser_sa i 0
+end
+put browser_sa 0 2
+put browser_sa 2 uchar and shr port 8 255
+put browser_sa 3 uchar and port 255
+put browser_sa 4 127
+put browser_sa 5 0
+put browser_sa 6 0
+put browser_sa 7 1
+cr = connect int fd browser_sa 0 16
+if eq cr long -115
+left = sub dl monons
+if le left 0
+z = fclose int fd
+ret long -10
+end
+wr = waitio int fd 4 left
+if or le wr 0 ne and wr 24 0
+z = fclose int fd
+ret long -10
+end
+ret fd
+end
+if lt cr 0
+z = fclose int fd
+ret long -10
+end
+ret fd
+end
+
+fn browser_exchange port ulong rlen ulong to int
+if or lt port 1 gt port 65535
+ret -10
+end
+if or lt rlen 1 gt rlen 4096
+ret -11
+end
+dl = add monons long 5000000000
+fd = browser_conn_lo port dl
+if lt fd 0
+ret -10
+end
+sr = browser_send_all int fd rlen dl
+if ne sr 0
+z = fclose int fd
+ret sr
+end
+rr = browser_recv_all int fd dl
+z = fclose int fd
+if ne rr 0
+ret rr
+end
+pr = browser_prs_http get browser_meta 2
+if eq pr -2
+ret -13
+end
+if ne pr 0
+ret -12
+end
+ret 0
+end
+
+fn browser_j_skip p ulong n ulong to ulong
+while lt p n bound 65536
+if not browser_is_jws get browser_body p
+break
+end
+p = add p 1
+end
+ret p
+end
+
+fn browser_j_put kind ulong idx ulong ch uchar to ulong
+if eq kind 1
+if lt idx 64
+put browser_jkey idx ch
+ret add idx 1
+end
+ret idx
+end
+if eq kind 2
+if lt idx 2048
+put browser_jval idx ch
+ret add idx 1
+end
+ret idx
+end
+ret idx
+end
+
+fn browser_j_uesc p ulong n ulong to int
+if lt sub n p 5
+ret -1
+end
+h0 = browser_hexval get browser_body add p 1
+h1 = browser_hexval get browser_body add p 2
+h2 = browser_hexval get browser_body add p 3
+h3 = browser_hexval get browser_body add p 4
+if or lt h0 0 or lt h1 0 or lt h2 0 lt h3 0
+ret -1
+end
+cp = add add mul h0 4096 mul h1 256 add mul h2 16 h3
+if and ge cp 32 le cp 126
+ret cp
+end
+ret 63
+end
+
+fn browser_j_str p ulong n ulong kind ulong to ulong
+if ge p n
+ret 0
+end
+if ne get browser_body p 34
+ret 0
+end
+p = add p 1
+outn = ulong 0
+while lt p n bound 65536
+c = get browser_body p
+if eq c 34
+put browser_meta 7 outn
+ret add p 1
+end
+if lt c 32
+ret 0
+end
+if eq c 92
+p = add p 1
+if ge p n
+ret 0
+end
+ec = get browser_body p
+if or eq ec 34 or eq ec 92 eq ec 47
+outn = browser_j_put kind outn ec
+p = add p 1
+else
+if or or eq ec 110 eq ec 114 or eq ec 116 or eq ec 98 eq ec 102
+outn = browser_j_put kind outn 32
+p = add p 1
+else
+if eq ec 117
+uc = browser_j_uesc p n
+if lt uc 0
+ret 0
+end
+outn = browser_j_put kind outn uchar uc
+p = add p 5
+else
+ret 0
+end
+end
+end
+else
+outn = browser_j_put kind outn c
+p = add p 1
+end
+end
+ret 0
+end
+
+fn browser_j_lit p ulong n ulong kind ulong to ulong
+if eq kind 0
+if lt sub n p 4
+ret 0
+end
+if ne get browser_body add p 1 114
+ret 0
+end
+if ne get browser_body add p 2 117
+ret 0
+end
+if ne get browser_body add p 3 101
+ret 0
+end
+ret add p 4
+end
+if eq kind 1
+if lt sub n p 5
+ret 0
+end
+if ne get browser_body add p 1 97
+ret 0
+end
+if ne get browser_body add p 2 108
+ret 0
+end
+if ne get browser_body add p 3 115
+ret 0
+end
+if ne get browser_body add p 4 101
+ret 0
+end
+ret add p 5
+end
+if lt sub n p 4
+ret 0
+end
+if ne get browser_body add p 1 117
+ret 0
+end
+if ne get browser_body add p 2 108
+ret 0
+end
+if ne get browser_body add p 3 108
+ret 0
+end
+ret add p 4
+end
+
+fn browser_j_skv p ulong n ulong to ulong
+p = browser_j_skip p n
+if ge p n
+ret 0
+end
+c = get browser_body p
+if eq c 34
+ret browser_j_str p n 0
+end
+if or eq c 123 eq c 91
+dep = ulong 1
+p = add p 1
+while and lt p n gt dep 0 bound 65536
+ch = get browser_body p
+if eq ch 34
+np = browser_j_str p n 0
+if eq np 0
+ret 0
+end
+p = np
+else
+if or eq ch 123 eq ch 91
+dep = add dep 1
+if gt dep 64
+ret 0
+end
+else
+if or eq ch 125 eq ch 93
+dep = sub dep 1
+end
+end
+p = add p 1
+end
+end
+if ne dep 0
+ret 0
+end
+ret p
+end
+if eq c 116
+ret browser_j_lit p n 0
+end
+if eq c 102
+ret browser_j_lit p n 1
+end
+if eq c 110
+ret browser_j_lit p n 2
+end
+if or eq c 45 browser_is_dig c
+hasd = false
+while lt p n bound 64
+ch = get browser_body p
+if browser_is_dig ch
+hasd = true
+p = add p 1
+else
+if or or eq ch 45 eq ch 43 or eq ch 46 or eq ch 101 eq ch 69
+p = add p 1
+else
+break
+end
+end
+end
+if not hasd
+ret 0
+end
+ret p
+end
+ret 0
+end
+
+fn browser_j_kslot klen ulong to int
+if eq klen len browser_j_id
+ok = true
+for i ulong klen bound 8
+if ne get browser_jkey i get browser_j_id i
+ok = false
+break
+end
+end
+if ok
+ret 0
+end
+end
+if eq klen len browser_j_typ
+ok = true
+for i ulong klen bound 8
+if ne get browser_jkey i get browser_j_typ i
+ok = false
+break
+end
+end
+if ok
+ret 1
+end
+end
+if eq klen len browser_j_tit
+ok = true
+for i ulong klen bound 8
+if ne get browser_jkey i get browser_j_tit i
+ok = false
+break
+end
+end
+if ok
+ret 2
+end
+end
+if eq klen len browser_j_url
+ok = true
+for i ulong klen bound 8
+if ne get browser_jkey i get browser_j_url i
+ok = false
+break
+end
+end
+if ok
+ret 3
+end
+end
+ret -1
+end
+
+fn browser_j_save slot int vlen ulong to void
+if eq slot 0
+m = vlen
+if gt m 256
+m = ulong 256
+end
+for i ulong m bound 256
+put browser_fid i get browser_jval i
+end
+put browser_flen 0 m
+end
+if eq slot 1
+m = vlen
+if gt m 64
+m = ulong 64
+end
+for i ulong m bound 64
+put browser_ftyp i get browser_jval i
+end
+put browser_flen 1 m
+end
+if eq slot 2
+m = vlen
+if gt m 1024
+m = ulong 1024
+end
+for i ulong m bound 1024
+put browser_ftit i get browser_jval i
+end
+put browser_flen 2 m
+end
+if eq slot 3
+m = vlen
+if gt m 2048
+m = ulong 2048
+end
+for i ulong m bound 2048
+put browser_furl i get browser_jval i
+end
+put browser_flen 3 m
+end
+end
+
+fn browser_j_oval p ulong n ulong klen ulong to ulong
+slot = browser_j_kslot klen
+vc = get browser_body p
+if and ge slot 0 eq vc 34
+vp = browser_j_str p n 2
+if eq vp 0
+ret 0
+end
+browser_j_save slot get browser_meta 7
+ret vp
+end
+ret browser_j_skv p n
+end
+
+fn browser_j_obj p ulong n ulong to ulong
+for i ulong 4 bound 4
+put browser_flen i 0
+end
+p = browser_j_skip p n
+if ge p n
+ret 0
+end
+if ne get browser_body p 123
+ret 0
+end
+p = browser_j_skip add p 1 n
+if ge p n
+ret 0
+end
+if eq get browser_body p 125
+ret add p 1
+end
+while lt p n bound 512
+p = browser_j_skip p n
+p = browser_j_str p n 1
+if eq p 0
+ret 0
+end
+klen = get browser_meta 7
+p = browser_j_skip p n
+if ge p n
+ret 0
+end
+if ne get browser_body p 58
+ret 0
+end
+p = browser_j_skip add p 1 n
+if ge p n
+ret 0
+end
+p = browser_j_oval p n klen
+if eq p 0
+ret 0
+end
+p = browser_j_skip p n
+if ge p n
+ret 0
+end
+sep = get browser_body p
+if eq sep 125
+ret add p 1
+end
+if ne sep 44
+ret 0
+end
+p = add p 1
+end
+ret 0
+end
+
+fn browser_app_tgt op ulong to long
+need = get browser_flen 0
+need = add need get browser_flen 1
+need = add need get browser_flen 2
+need = add need get browser_flen 3
+need = add need 4
+if gt add op need 65536
+ret long -1
+end
+for i ulong get browser_flen 0 bound 256
+put browser_out op get browser_fid i
+op = add op 1
+end
+put browser_out op 9
+op = add op 1
+for i ulong get browser_flen 1 bound 64
+put browser_out op get browser_ftyp i
+op = add op 1
+end
+put browser_out op 9
+op = add op 1
+for i ulong get browser_flen 2 bound 1024
+put browser_out op get browser_ftit i
+op = add op 1
+end
+put browser_out op 9
+op = add op 1
+for i ulong get browser_flen 3 bound 2048
+put browser_out op get browser_furl i
+op = add op 1
+end
+put browser_out op 10
+op = add op 1
+ret long op
+end
+
+fn browser_fmt_lst blen ulong to long
+p = browser_j_skip 0 blen
+if ge p blen
+ret long -1
+end
+if ne get browser_body p 91
+ret long -1
+end
+p = browser_j_skip add p 1 blen
+if ge p blen
+ret long -1
+end
+if eq get browser_body p 93
+p = browser_j_skip add p 1 blen
+if ne p blen
+ret long -1
+end
+ret long 0
+end
+op = ulong 0
+while lt p blen bound 512
+np = browser_j_obj p blen
+if eq np 0
+ret long -1
+end
+nop = browser_app_tgt op
+if lt nop 0
+ret long -1
+end
+op = ulong nop
+p = browser_j_skip np blen
+if ge p blen
+ret long -1
+end
+sep = get browser_body p
+if eq sep 93
+p = browser_j_skip add p 1 blen
+if ne p blen
+ret long -1
+end
+ret long op
+end
+if ne sep 44
+ret long -1
+end
+p = add p 1
+end
+ret long -1
+end
+
+fn browser_fmt_opn blen ulong to long
+p = browser_j_skip 0 blen
+if ge p blen
+ret long -1
+end
+if ne get browser_body p 123
+ret long -1
+end
+np = browser_j_obj p blen
+if eq np 0
+ret long -1
+end
+p = browser_j_skip np blen
+if ne p blen
+ret long -1
+end
+ret browser_app_tgt 0
+end
+
+fn browser_rep_err rc int to int
+if eq rc -10
+browser_err 3
+ret 1
+end
+if eq rc -11
+browser_err 4
+ret 1
+end
+if eq rc -12
+browser_err 5
+ret 1
+end
+if eq rc -13
+browser_err 7
+ret 1
+end
+browser_err 4
+ret 1
+end
+
+fn browser_lst_prt port ulong to int
+rlen = browser_bld_lst
+if eq rlen 0
+browser_err 4
+ret 1
+end
+rc = browser_exchange port rlen
+if ne rc 0
+ret browser_rep_err rc
+end
+st = get browser_meta 0
+if or lt st 200 gt st 299
+browser_err_st st
+ret 1
+end
+olen = browser_fmt_lst get browser_meta 1
+if lt olen 0
+browser_err 6
+ret 1
+end
+if gt olen 0
+if not browser_wrout 1 ulong olen
+ret 1
+end
+end
+ret 0
+end
+
+fn browser_opn_prt port ulong ulen ulong to int
+if not browser_chk_url ulen
+browser_err 2
+ret 2
+end
+rlen = browser_bld_opn ulen false
+if eq rlen 0
+browser_err 2
+ret 2
+end
+rc = browser_exchange port rlen
+if eq rc 0
+if eq get browser_meta 0 405
+rlen = browser_bld_opn ulen true
+if eq rlen 0
+browser_err 2
+ret 2
+end
+rc = browser_exchange port rlen
+end
+end
+if ne rc 0
+ret browser_rep_err rc
+end
+st = get browser_meta 0
+if or lt st 200 gt st 299
+browser_err_st st
+ret 1
+end
+olen = browser_fmt_opn get browser_meta 1
+if lt olen 0
+browser_err 6
+ret 1
+end
+if gt olen 0
+if not browser_wrout 1 ulong olen
+ret 1
+end
+end
+ret 0
+end
+
+fn browser_run to int
+ac = long sx_ac
+if lt ac 3
+browser_err 0
+ret 2
+end
+clen = argread sx_arg 2 browser_arg 0 128
+if le clen 0
+browser_err 0
+ret 2
+end
+if browser_eq_lst ulong clen
+if ne ac 3
+browser_err 0
+ret 2
+end
+ret browser_lst_prt 9222
+end
+if browser_eq_opn ulong clen
+if lt ac 4
+browser_err 1
+ret 2
+end
+if gt ac 4
+browser_err 0
+ret 2
+end
+ulen = argread sx_arg 3 browser_url 0 2048
+if le ulen 0
+browser_err 2
+ret 2
+end
+ret browser_opn_prt 9222 ulong ulen
+end
+browser_err 0
+ret 2
+end

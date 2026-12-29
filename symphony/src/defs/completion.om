@@ -1,0 +1,11 @@
+note SPDX-License-Identifier: MIT
+text sx_completions "completions"
+text sx_cmds "commands"
+text sx_bash "bash"
+text sx_zsh "zsh"
+text sx_fish "fish"
+text sx_bash_registration "complete -W '$(sym commands)' sym\n"
+text sx_zsh_registration "compdef '_values command ${(f)\"$(sym commands)\"}' sym\n"
+text sx_fish_registration "complete -c sym -n '__fish_use_subcommand' -a '(sym commands)'\n"
+text sx_note "note"
+text sx_stored "Saved offline.\n"

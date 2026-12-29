@@ -1,0 +1,361 @@
+note SPDX-License-Identifier: MIT
+note Loopback TCP integration test harness for browser.om (ephemeral 127.0.0.1:0 only).
+
+global lt_addr uchar 16
+global lt_buf uchar 4096
+global lt_st uchar 4
+
+text lt_r1 "HTTP/1.1 200 OK\nContent-Length: 71\nConnection: close\n\n[{\"id\":\"A1\",\"type\":\"page\",\"title\":\"Home\",\"url\":\"https://example.com/\"}]"
+text lt_r2a "HTTP/1.1 200 OK\nTransfer-Encoding: chunked\n\n12\n[{\"id\":\"C1\",\"type\"\n"
+text lt_r2b "31\n:\"page\",\"title\":\"Chk\",\"url\":\"http://127.0.0.1/\"}]\n0\n\n"
+text lt_r3 "HTTP/1.1 200 OK\nContent-Length: 68\n\n{\"id\":\"O1\",\"type\":\"page\",\"title\":\"Opened\",\"url\":\"https://ex.com/#s\"}"
+text lt_r4a "HTTP/1.1 405 Method Not Allowed\nContent-Length: 0\nConnection: close\n\n"
+text lt_r4b "HTTP/1.1 200 OK\nContent-Length: 63\n\n{\"id\":\"O2\",\"type\":\"page\",\"title\":\"Get\",\"url\":\"https://ex.com/\"}"
+text lt_r5 "HTTP/1.1 500 Internal Server Error\nContent-Length: 3\n\nerr"
+text lt_r6 "NOT_HTTP\n\n"
+text lt_r7 "HTTP/1.1 200 OK\nContent-Length: 100\n\n[]"
+text lt_r8 "HTTP/1.1 200 OK\nContent-Length: 17\n\n<html>nope</html>"
+text lt_u3 "https://example.com/p#s"
+text lt_u4 "https://example.com/"
+text lt_ubad "javascript:alert(1)"
+text lt_exp_get "GET /json/list HTTP/1.1"
+text lt_exp_put "PUT /json/new?https://example.com/p%23s HTTP/1.1"
+text lt_exp_getn "GET /json/new?https://example.com/ HTTP/1.1"
+
+fn lt_send_crlf fd int kind ulong to void
+p = ulong 0
+if eq kind 1
+for i ulong len lt_r1 bound 256
+c = get lt_r1 i
+if eq c 10
+put lt_buf p 13
+p = add p 1
+end
+put lt_buf p c
+p = add p 1
+end
+end
+if eq kind 2
+for i ulong len lt_r2a bound 256
+c = get lt_r2a i
+if eq c 10
+put lt_buf p 13
+p = add p 1
+end
+put lt_buf p c
+p = add p 1
+end
+end
+if eq kind 3
+for i ulong len lt_r2b bound 256
+c = get lt_r2b i
+if eq c 10
+put lt_buf p 13
+p = add p 1
+end
+put lt_buf p c
+p = add p 1
+end
+end
+if eq kind 4
+for i ulong len lt_r3 bound 256
+c = get lt_r3 i
+if eq c 10
+put lt_buf p 13
+p = add p 1
+end
+put lt_buf p c
+p = add p 1
+end
+end
+if eq kind 5
+for i ulong len lt_r4a bound 256
+c = get lt_r4a i
+if eq c 10
+put lt_buf p 13
+p = add p 1
+end
+put lt_buf p c
+p = add p 1
+end
+end
+if eq kind 6
+for i ulong len lt_r4b bound 256
+c = get lt_r4b i
+if eq c 10
+put lt_buf p 13
+p = add p 1
+end
+put lt_buf p c
+p = add p 1
+end
+end
+if eq kind 7
+for i ulong len lt_r5 bound 256
+c = get lt_r5 i
+if eq c 10
+put lt_buf p 13
+p = add p 1
+end
+put lt_buf p c
+p = add p 1
+end
+end
+if eq kind 8
+for i ulong len lt_r6 bound 256
+c = get lt_r6 i
+if eq c 10
+put lt_buf p 13
+p = add p 1
+end
+put lt_buf p c
+p = add p 1
+end
+end
+if eq kind 9
+for i ulong len lt_r7 bound 256
+c = get lt_r7 i
+if eq c 10
+put lt_buf p 13
+p = add p 1
+end
+put lt_buf p c
+p = add p 1
+end
+end
+if eq kind 10
+for i ulong len lt_r8 bound 256
+c = get lt_r8 i
+if eq c 10
+put lt_buf p 13
+p = add p 1
+end
+put lt_buf p c
+p = add p 1
+end
+end
+z = send fd lt_buf 0 p 0
+if lt z 0
+ret
+end
+end
+
+fn lt_rd_req conn int to ulong
+wr = waitio conn 1 2000000000
+if le wr 0
+ret 0
+end
+r = recv conn lt_buf 0 4096 0
+if le r 0
+ret 0
+end
+ret ulong r
+end
+
+fn lt_pfx_ok n ulong kind ulong to bool
+if eq kind 1
+if lt n len lt_exp_get
+ret false
+end
+for i ulong len lt_exp_get bound 64
+if ne get lt_buf i get lt_exp_get i
+ret false
+end
+end
+ret true
+end
+if eq kind 2
+if lt n len lt_exp_put
+ret false
+end
+for i ulong len lt_exp_put bound 64
+if ne get lt_buf i get lt_exp_put i
+ret false
+end
+end
+ret true
+end
+if lt n len lt_exp_getn
+ret false
+end
+for i ulong len lt_exp_getn bound 64
+if ne get lt_buf i get lt_exp_getn i
+ret false
+end
+end
+ret true
+end
+
+fn lt_serve_one lfd int mode ulong to int
+wr = waitio lfd 1 2000000000
+if le wr 0
+ret 90
+end
+c = accept lfd 0
+if lt c 0
+ret 91
+end
+rn = lt_rd_req int c
+if eq rn 0
+z = fclose int c
+ret 92
+end
+if eq mode 1
+if not lt_pfx_ok rn 1
+z = fclose int c
+ret 93
+end
+lt_send_crlf int c 1
+end
+if eq mode 2
+lt_send_crlf int c 2
+z2 = sleepns 20000000
+if lt z2 0
+z = fclose int c
+ret 94
+end
+lt_send_crlf int c 3
+end
+if eq mode 3
+if not lt_pfx_ok rn 2
+z = fclose int c
+ret 95
+end
+lt_send_crlf int c 4
+end
+if eq mode 4
+lt_send_crlf int c 5
+z = fclose int c
+wr2 = waitio lfd 1 2000000000
+if le wr2 0
+ret 96
+end
+c2 = accept lfd 0
+if lt c2 0
+ret 97
+end
+rn2 = lt_rd_req int c2
+if not lt_pfx_ok rn2 3
+z = fclose int c2
+ret 98
+end
+lt_send_crlf int c2 6
+z = fclose int c2
+ret 0
+end
+if eq mode 5
+lt_send_crlf int c 7
+end
+if eq mode 6
+lt_send_crlf int c 8
+end
+if eq mode 7
+lt_send_crlf int c 9
+end
+if eq mode 8
+lt_send_crlf int c 10
+end
+z = fclose int c
+ret 0
+end
+
+fn lt_run_case mode ulong to int
+lfd = socknew 2 1 0
+if lt lfd 0
+ret 80
+end
+for i ulong 16 bound 16
+put lt_addr i 0
+end
+put lt_addr 0 2
+put lt_addr 4 127
+put lt_addr 7 1
+if ne bind int lfd lt_addr 0 16 0
+z = fclose int lfd
+ret 81
+end
+if ne sockname int lfd lt_addr 0 16 16
+z = fclose int lfd
+ret 82
+end
+port = add mul ulong get lt_addr 2 256 ulong get lt_addr 3
+if eq mode 9
+z = fclose int lfd
+rc = browser_lst_prt port
+if eq rc 0
+ret 89
+end
+ret 0
+end
+if ne listen int lfd 4 0
+z = fclose int lfd
+ret 83
+end
+pid = fork
+if lt pid 0
+z = fclose int lfd
+ret 84
+end
+if eq pid 0
+sr = lt_serve_one int lfd mode
+z = fclose int lfd
+exit sr
+end
+z = fclose int lfd
+rc = int 0
+if or eq mode 1 eq mode 2
+rc = browser_lst_prt port
+end
+if eq mode 3
+for i ulong len lt_u3 bound 64
+put browser_url i get lt_u3 i
+end
+rc = browser_opn_prt port len lt_u3
+end
+if eq mode 4
+for i ulong len lt_u4 bound 64
+put browser_url i get lt_u4 i
+end
+rc = browser_opn_prt port len lt_u4
+end
+if ge mode 5
+rc = browser_lst_prt port
+end
+wp = waitpid int pid lt_st 0 4 0
+if ne wp pid
+ret 85
+end
+if ne get lt_st 1 0
+ret int add 100 ulong get lt_st 1
+end
+if le mode 4
+if ne rc 0
+ret int add 10 mode
+end
+else
+if eq rc 0
+ret int add 20 mode
+end
+end
+ret 0
+end
+
+fn main to int
+st = browser_selftest
+if ne st 0
+ret st
+end
+for m ulong 9 bound 16
+r = lt_run_case add m 1
+if ne r 0
+ret r
+end
+end
+for i ulong len lt_ubad bound 64
+put browser_url i get lt_ubad i
+end
+if ne browser_opn_prt 9222 len lt_ubad 2
+ret 79
+end
+ret 0
+end

@@ -1,0 +1,180 @@
+note SPDX-License-Identifier: MIT
+note A short-lived child reads the token from CORTEX_TOKEN and wipes its copy.
+note All payloads travel through private memory files.
+fn br_write fd int to bool
+  p = ulong 0
+  while lt p get br_bytes 0 bound 9223372036854775807
+    n = write fd br_out p sub get br_bytes 0 p
+    if eq n -4
+      continue
+    end
+    if le n 0
+      ret false
+    end
+    p = add p ulong n
+  end
+  ret true
+end
+
+fn br_worker to int
+  packet = new uchar 65632 0
+  n = read 0 packet 0 len packet
+  if or le n 64 ge n long len packet
+    ret 64
+  end
+  if not br_hex view part packet 0 64
+    ret 64
+  end
+  for i ulong 64
+    put br_hash i get packet i
+  end
+  if or eq cx_get_port 0 eq cx_load_tok 0
+    ret 77
+  end
+  rc = br_dispatch view part packet 64 sub ulong n 64
+  cx_wipe_tok
+  if eq rc 0
+    if not br_write 1
+      ret 74
+    end
+  end
+  ret rc
+end
+
+fn br_child input int output int to int
+  if or lt input 3 lt output 3
+    ret 74
+  end
+  if ne dupfd input 0 0 0
+    ret 74
+  end
+  if ne dupfd output 1 0 1
+    ret 74
+  end
+  d = int fopen voice_devnull 0 len voice_devnull 1 0
+  if lt d 0
+    ret 74
+  end
+  if ne dupfd d 2 0 2
+    ret 74
+  end
+  ret br_worker
+end
+
+fn br_wait pid int budget ulong to int
+  status = new uchar 4 0
+  before = ulong monons
+  while true bound 9223372036854775807
+    r = waitpid pid status 0 4 1
+    if eq r long pid
+      if ne get status 0 0
+        ret 69
+      end
+      ret int get status 1
+    end
+    if and lt r 0 ne r -4
+      ret 69
+    end
+    if ge sub ulong monons before budget
+      k = killpid pid 9
+      reaped = voice_wait_child pid
+      ret 69
+    end
+    paused = sleepns 5000000
+  end
+  ret 69
+end
+
+fn br_request input int output int line view uchar * quick bool to int
+  if not atlas_write_all input view part br_hash 0 64 0 64
+    ret 74
+  end
+  if not atlas_write_all input line 0 len line
+    ret 74
+  end
+  if ne fseek input 0 0 0
+    ret 74
+  end
+  pid = int fork
+  if eq pid 0
+    exit br_child input output
+  end
+  if lt pid 0
+    ret 71
+  end
+  budget = ulong 20000000000
+  if quick
+    budget = 8000000000
+  end
+  rc = br_wait pid budget
+  if ne rc 0
+    ret rc
+  end
+  size = fseek output 0 2
+  if or lt size 0 ne fseek output 0 0 0
+    ret 74
+  end
+  a = enlarge br_out add ulong size get br_bytes 0
+  if lt a 0
+    ret 71
+  end
+  if gt size 0
+    if ne read output br_out get br_bytes 0 ulong size size
+      ret 74
+    end
+    put br_bytes 0 add get br_bytes 0 ulong size
+  end
+  ret 0
+end
+
+fn br_call line view uchar * quick bool to int
+  if or eq len line 0 gt len line 65560
+    ret 64
+  end
+  input = int memfd br_title 0 len br_title 1
+  if lt input 0
+    ret 74
+  end
+  output = int memfd br_title 0 len br_title 1
+  if lt output 0
+    c = fclose input
+    ret 74
+  end
+  rc = br_request input output line quick
+  a = fclose input
+  b = fclose output
+  ret rc
+end
+
+fn br_error rc int to void
+  put br_bytes 0 0
+  if eq rc 64
+    br_emit br_err_args
+    ret
+  end
+  if eq rc 65
+    br_emit br_err_invalid
+    ret
+  end
+  if eq rc 66
+    br_emit br_err_missing
+    ret
+  end
+  if eq rc 73
+    br_emit br_err_exists
+    ret
+  end
+  if eq rc 74
+    br_emit br_err_uncertain
+    ret
+  end
+  if eq rc 75
+    br_emit br_err_busy
+    ret
+  end
+  if eq rc 78
+    br_emit br_err_content
+    ret
+  end
+  br_emit br_err_unavailable
+end

@@ -1,0 +1,35 @@
+note SPDX-License-Identifier: MIT
+const hive_width int 6
+text hv_cmd "hive"
+text hv_plan "plan"
+text hv_run "run"
+text hv_status "status"
+text hv_cost "--estimate"
+text hv_cal "--calibrate"
+text hv_separator "--"
+text hv_checks "verified_matches="
+text hv_sample " cases="
+text hv_weight " forecast_weight_q16="
+text hv_unverified "Calibration failed. Check executable paths and input files. No workers launched.\n"
+text hv_replay "Before goals or --estimate, use --calibrate /reference /candidate INPUT... -- to replay trusted programs on test files.\n"
+text hv_glob "glob"
+text hv_todo "todo"
+text hv_adapter "--adapter"
+text hv_help "sym hive status PARENT\nsym hive plan PARENT [--estimate] GOAL...\nsym hive run PARENT [--adapter /program --allow] [--estimate] GOAL...\nUse independent goals only. With --estimate, replace each goal with K TOTAL TRIALS OVERHEAD_MICROBITS GOAL.\n"
+text hv_room " free_host="
+text hv_parent " free_parent="
+text hv_header "max="
+text hv_count "forecast_workers="
+text hv_slots " ready="
+text hv_job " task="
+text hv_delta " net_microbits="
+text hv_no "No free agent slot. No waiting or queue.\n"
+text hv_failed "An agent failed. Inspect its output before using the result.\n"
+text hv_defer "Additional work was not dispatched. See selected task numbers.\n"
+global hv_gain long hive_width
+global hv_burden long hive_width
+global hv_tasks ulong hive_width
+global hv_pos ulong hive_width
+global hv_pids int hive_width
+global hv_exec_idx ulong 1
+global hv_num ulong 1

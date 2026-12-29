@@ -1,0 +1,174 @@
+note SPDX-License-Identifier: MIT
+note Kestrel launches the companion in the project directory. A client can
+note confirm that directory, never redirect the process to a different one.
+fn cp_acp_begin to int
+  put ks_acp 0 1
+  put cp_requested 0 1
+  if cp_default true
+    put kst_enable 0 1
+  end
+  rc = protocols_run sx_acp
+  if ne get ks_worker 0 0
+    stopped = ks_end true
+  end
+  ret rc
+end
+
+fn cp_cwd_ok ps ulong pe ulong required bool to bool
+  if eq ps pe
+    ret not required
+  end
+  found = protocols_obj_find ps pe cp_cwd_key
+  if eq found 0
+    ret not required
+  end
+  if ne found 1
+    ret false
+  end
+  n = protocols_unescape_into_str1 get protocols_span 0 get protocols_span 1 0 1
+  if le n 0
+    ret false
+  end
+  ret sx_equal view part protocols_str1 0 ulong n view part cp_workspace 0 get cp_workspace_n 0
+end
+
+fn cp_request_key ps ulong pe ulong to bool
+  if ne protocols_obj_find ps pe protocols_t_session_id 1
+    ret false
+  end
+  n = protocols_unescape_into_str2 get protocols_span 0 get protocols_span 1
+  if ne n 37
+    ret false
+  end
+  ret cp_acp_key view part protocols_str2 0 37
+end
+
+fn cp_prompt q view uchar * to void
+  if not ks_valid q
+    protocols_emit_jr_err -32602 protocols_t_err_params
+    ret
+  end
+  if dt_local q
+    cp_update view part cp_active 0 get cp_active_n 0 protocols_update2 view part ks_result 0 get ks_result_n 0
+    protocols_emit_jr_raw protocols_finished
+    ret
+  end
+  rc = ks_begin q
+  if ne rc 0
+    ks_issue rc
+    protocols_emit_jr_err -32603 view part ks_result 0 get ks_result_n 0
+    ret
+  end
+  for i ulong get protocols_idlen 0
+    put cp_prompt_id i get protocols_idbuf i
+  end
+  put cp_prompt_n 0 get protocols_idlen 0
+end
+
+fn cp_acp_done code int to void
+  for i ulong get cp_prompt_n 0
+    put protocols_idbuf i get cp_prompt_id i
+  end
+  put protocols_idlen 0 get cp_prompt_n 0
+  put cp_prompt_n 0 0
+  if eq code 130
+    protocols_emit_jr_raw cp_cancelled
+    ret
+  end
+  if ne code 0
+    ks_issue code
+    protocols_emit_jr_err -32603 view part ks_result 0 get ks_result_n 0
+    ret
+  end
+  if eq get kst_seen 0 0
+    cp_update view part cp_active 0 get cp_active_n 0 protocols_update2 view part ks_result 0 get ks_result_n 0
+  end
+  put protocols_state 3 add get protocols_state 3 1
+  protocols_emit_jr_raw protocols_finished
+end
+
+fn cp_cancel_acp ps ulong pe ulong to void
+  if ne get protocols_hasid 0 0
+    protocols_emit_jr_err -32600 protocols_t_err_req
+    ret
+  end
+  if eq get cp_prompt_n 0 0
+    ret
+  end
+  if not cp_request_key ps pe
+    ret
+  end
+  if not sx_equal view part protocols_str2 0 37 view part cp_active 0 get cp_active_n 0
+    ret
+  end
+  cp_acp_done ks_end true
+end
+
+fn cp_acp_control ps ulong pe ulong to bool
+  if protocols_eq_meth cp_cancel
+    cp_cancel_acp ps pe
+    ret true
+  end
+  if eq get protocols_hasid 0 0
+    ret true
+  end
+  if eq get protocols_state 1 0
+    protocols_emit_jr_err -32600 protocols_t_err_req
+    ret true
+  end
+  if eq get cp_enabled 0 0
+    protocols_emit_jr_err -32603 cp_failure
+    ret true
+  end
+  if ne get cp_prompt_n 0 0
+    protocols_emit_jr_err -32603 cp_busy
+    ret true
+  end
+  if protocols_eq_meth cp_load
+    if not cp_cwd_ok ps pe true
+      protocols_emit_jr_err -32602 protocols_t_err_params
+      ret true
+    end
+    if not cp_request_key ps pe
+      protocols_emit_jr_err -32602 protocols_t_err_sess
+      ret true
+    end
+    if not cp_select view part protocols_str2 0 37 true
+      protocols_emit_jr_err -32602 protocols_t_err_sess
+      ret true
+    end
+    br_acp_session get ks_session 0 ps pe
+    protocols_emit_jr_raw protocols_t_empty_obj
+    ret true
+  end
+  if protocols_eq_meth protocols_t_m_snew
+    if not cp_cwd_ok ps pe false
+      protocols_emit_jr_err -32602 protocols_t_err_params
+      ret true
+    end
+    if not cp_new_acp
+      protocols_emit_jr_err -32603 cp_failure
+      ret true
+    end
+    br_acp_session get ks_session 0 ps pe
+    protocols_out_reset
+    protocols_out_slice protocols_t_jr_pfx
+    protocols_out_id
+    protocols_out_slice protocols_t_jr_res
+    protocols_out_slice cp_id_field
+    protocols_out_slice view part cp_active 0 get cp_active_n 0
+    protocols_out_slice protocols_t_acp_snew2
+    protocols_out_slice protocols_t_obj_end
+    if lt protocols_out_flush 0
+      exit 74
+    end
+    ret true
+  end
+  if protocols_eq_meth protocols_t_m_sprompt
+    if not cp_cwd_ok ps pe false
+      protocols_emit_jr_err -32602 protocols_t_err_params
+      ret true
+    end
+  end
+  ret false
+end

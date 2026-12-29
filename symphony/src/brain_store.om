@@ -1,0 +1,283 @@
+note SPDX-License-Identifier: MIT
+note OMRZ01 returns at most 100 search results, including a space descriptor.
+note Pack 96 active notes per page. Empty pages retain the descriptor after
+note deletion. Never claim a complete export if the endpoint truncated it.
+const BR_PAGE_SIZE ulong 96
+global br_free_page ulong 1
+
+fn br_set_space page ulong to void
+  b = new uchar 128 0
+  n = atlas_put_bytes b 0 br_prefix
+  n = atlas_put_bytes b ulong n view part br_hash 0 64
+  n = atlas_put_bytes b ulong n br_dash
+  n = atlas_put_ulong b ulong n page
+  for i ulong ulong n
+    put br_space_name i get b i
+  end
+  put br_space_n 0 ulong n
+  put br_page 0 page
+end
+
+fn br_read_field b view uchar * t view uint * f ulong dest edit uchar 2048 to long
+  if ne js_type t f jsstr
+    ret -1
+  end
+  ret js_sget b js_off t f dest
+end
+
+fn br_hex s view uchar * to bool
+  for i ulong len s
+    c = get s i
+    if not or and ge c 48 le c 57 and ge c 97 le c 102
+      ret false
+    end
+  end
+  ret true
+end
+
+fn br_number_field b view uchar * t view uint * obj ulong k view uchar * to ulong
+  f = ks_member b t obj k
+  if ne js_type t f jsnum
+    ret 0
+  end
+  if not js_isu b js_off t f
+    ret 0
+  end
+  ret js_tou b js_off t f
+end
+
+fn br_fields b view uchar * t view uint * obj ulong to bool
+  tmp = new uchar 2048 0
+  n = br_read_field b t ks_member b t obj cx_k_cname tmp
+  if le n 0
+    ret false
+  end
+  if not br_safe_key view part tmp 0 ulong n
+    ret false
+  end
+  if ne br_find view part tmp 0 ulong n get br_len 0
+    ret false
+  end
+  put br_key_n 0 ulong n
+  for i ulong ulong n
+    put br_key i get tmp i
+  end
+  n = br_read_field b t ks_member b t obj cx_k_id tmp
+  if ne n long len br_id
+    ret false
+  end
+  if not and sx_equal view part tmp 0 3 br_id_prefix br_hex view part tmp 3 32
+    ret false
+  end
+  for i ulong len br_id
+    put br_id i get tmp i
+  end
+  n = br_read_field b t ks_member b t obj br_date tmp
+  if or lt n 10 gt n long len br_stamp
+    ret false
+  end
+  put br_stamp_n 0 ulong n
+  for i ulong ulong n
+    c = get tmp i
+    if not or cx_is_alnum c or eq c 45 or eq c 58 eq c 46
+      ret false
+    end
+    put br_stamp i c
+  end
+  n = br_read_field b t ks_member b t obj cx_k_content tmp
+  if le n 0
+    ret false
+  end
+  if not br_safe_note view part tmp 0 ulong n
+    ret false
+  end
+  put br_value_n 0 ulong n
+  for i ulong ulong n
+    put br_value i get tmp i
+  end
+  put br_revision 0 br_number_field b t obj br_rev
+  ret gt get br_revision 0 0
+end
+
+fn br_entry b view uchar * t view uint * obj ulong to bool
+  kind = ks_member b t obj br_kind
+  slug = ks_member b t obj br_slug
+  if ks_matches b t kind br_space
+    if not ks_matches b t slug br_realizer
+      ret false
+    end
+    ret ks_matches b t ks_member b t obj cx_k_id view part br_space_name 0 get br_space_n 0
+  end
+  if not ks_matches b t slug view part br_space_name 0 get br_space_n 0
+    ret false
+  end
+  if ne js_type t ks_member b t obj br_retracted jsfalse
+    ret false
+  end
+  if ks_matches b t kind br_pin_type
+    put br_star 0 1
+  else
+    if not ks_matches b t kind br_note_type
+      ret false
+    end
+    put br_star 0 0
+  end
+  if not br_fields b t obj
+    ret false
+  end
+  br_add_row
+  ret true
+end
+
+fn br_parse_page b view uchar * to int
+  tape = new uint 65536 0
+  if ne js_init tape len b jsdcap 0
+    ret -1
+  end
+  if lt js_parse b tape len b 0
+    ret -1
+  end
+  arr = ks_member b tape 0 cx_k_results
+  if ne js_type tape arr jsarr
+    ret -1
+  end
+  count = js_nkids tape arr
+  if ge count 100
+    ret -1
+  end
+  item = js_first tape arr
+  for i ulong count
+    if not br_entry b tape item
+      ret -1
+    end
+    item = js_enext tape item
+  end
+  ret int count
+end
+
+fn br_fetch_page page ulong to int
+  req = new uchar 512 0
+  resp = new uchar 524288 0
+  meta = new ulong 2 0
+  br_set_space page
+  n = cx_build_query_json req br_blank view part br_space_name 0 get br_space_n 0 100
+  if lt n 0
+    ret -1
+  end
+  r = cx_http_post cx_get_port cx_post_search view part req 0 ulong n resp
+  if le r 0
+    ret -2
+  end
+  if ne cx_check_http_status resp ulong r meta 0
+    ret -2
+  end
+  ret br_parse_page view part resp get meta 0 get meta 1
+end
+
+fn br_fetch to int
+  put br_len 0 0
+  put br_used 0 0
+  put br_free_page 0 0
+  page = ulong 0
+  while true bound 9223372036854775807
+    start = get br_len 0
+    count = br_fetch_page page
+    if eq count -2
+      ret 69
+    end
+    if lt count 0
+      ret 65
+    end
+    if eq count 0
+      break
+    end
+    note Keep the first available page, even if later pages contain notes.
+    if and eq get br_free_page 0 page ge sub get br_len 0 start mul BR_PAGE_SIZE BR_WIDTH
+      put br_free_page 0 add page 1
+    end
+    page = add page 1
+  end
+  ret 0
+end
+
+fn br_new_id to bool
+  bytes = new uchar 16 0
+  if ne random bytes 0 len bytes 0 long len bytes
+    ret false
+  end
+  for i ulong len br_id_prefix
+    put br_id i get br_id_prefix i
+  end
+  for i ulong len bytes
+    c = uint get bytes i
+    put br_id add 3 mul 2 i sh_hexd shr c 4
+    put br_id add 4 mul 2 i sh_hexd and c 15
+  end
+  ret true
+end
+
+note A same-key update is one atomic revision. Never supersede an id with
+note itself: Cortex then hides even the new revision from default search.
+fn br_record_json dst edit uchar * deleting bool exporting bool to ulong
+  p = atlas_put_bytes dst 0 br_j_id
+  p = atlas_put_bytes dst ulong p view part br_id 0 len br_id
+  p = atlas_put_bytes dst ulong p br_j_space
+  p = atlas_put_bytes dst ulong p view part br_space_name 0 get br_space_n 0
+  if deleting
+    ret ulong atlas_put_bytes dst ulong p cx_j_wr_end
+  end
+  p = atlas_put_bytes dst ulong p br_j_type
+  if ne get br_star 0 0
+    p = atlas_put_bytes dst ulong p br_pin_type
+  else
+    p = atlas_put_bytes dst ulong p br_note_type
+  end
+  p = atlas_put_bytes dst ulong p br_j_name
+  p = atlas_put_bytes dst ulong p view part br_key 0 get br_key_n 0
+  p = atlas_put_bytes dst ulong p br_j_body
+  p = atlas_json_escape dst ulong p view part br_value 0 get br_value_n 0
+  if not exporting
+    ret ulong atlas_put_bytes dst ulong p cx_j_wr_end
+  end
+  p = atlas_put_bytes dst ulong p br_j_date
+  p = atlas_put_bytes dst ulong p view part br_stamp 0 get br_stamp_n 0
+  p = atlas_put_bytes dst ulong p br_j_rev
+  p = atlas_put_ulong dst ulong p get br_revision 0
+  ret ulong atlas_put_bytes dst ulong p br_j_last
+end
+
+fn br_verify_receipt b view uchar * deleting bool to bool
+  tape = new uint 2048 0
+  if ne js_init tape len b jsdcap 0
+    ret false
+  end
+  if lt js_parse b tape len b 0
+    ret false
+  end
+  if deleting
+    ret eq br_number_field b tape 0 br_deleted 1
+  end
+  obj = ks_member b tape 0 cx_k_receipt
+  ret ks_matches b tape ks_member b tape obj cx_k_id view part br_id 0 len br_id
+end
+
+fn br_store deleting bool to bool
+  req = new uchar 8192 0
+  resp = new uchar 16384 0
+  meta = new ulong 2 0
+  br_set_space get br_page 0
+  n = br_record_json req deleting false
+  r = long 0
+  if deleting
+    r = cx_http_post cx_get_port br_ep_delete view part req 0 n resp
+  else
+    r = cx_http_post cx_get_port cx_post_write view part req 0 n resp
+  end
+  if le r 0
+    ret false
+  end
+  if ne cx_check_http_status resp ulong r meta 0
+    ret false
+  end
+  ret br_verify_receipt view part resp get meta 0 get meta 1 deleting
+end

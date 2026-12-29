@@ -1,0 +1,80 @@
+note SPDX-License-Identifier: MIT
+note Native Turing labor allocation policy (pure seeded Omega, external const hive_width int 6).
+
+const labor_i64_max long 9223372036854775807
+const labor_i64_min long -9223372036854775808
+const labor_scan_bound ulong 2147483648
+
+fn labor_min_int a int b int to int
+if lt a b
+ret a
+end
+ret b
+end
+
+fn labor_nonneg_ok n ulong arr view long * to int
+for i ulong n bound labor_scan_bound
+if lt get arr i 0
+ret 0
+end
+end
+ret 1
+end
+
+fn labor_prefix_best cap int gain view long * burden view long * to int
+cum = long 0
+best_sum = long 0
+best_k = int 0
+for j ulong ulong cap bound labor_scan_bound
+delta = sub get gain j get burden j
+if gt delta 0
+if gt cum sub labor_i64_max delta
+ret -1
+end
+end
+if lt delta 0
+if lt cum sub labor_i64_min delta
+ret -1
+end
+end
+cum = add cum delta
+if gt cum best_sum
+best_sum = cum
+best_k = add int j 1
+end
+end
+ret best_k
+end
+
+fn labor_pick ready int free_parent int free_host int gain view long * burden view long * to int
+if le hive_width 0
+ret -1
+end
+if lt ready 0
+ret -1
+end
+if lt free_parent 0
+ret -1
+end
+if lt free_host 0
+ret -1
+end
+glen = len gain
+if ne glen len burden
+ret -1
+end
+ready_u = ulong ready
+if lt glen ready_u
+ret -1
+end
+if eq labor_nonneg_ok ready_u view gain 0
+ret -1
+end
+if eq labor_nonneg_ok ready_u view burden 0
+ret -1
+end
+cap = labor_min_int hive_width ready
+cap = labor_min_int cap free_parent
+cap = labor_min_int cap free_host
+ret labor_prefix_best cap view gain view burden
+end

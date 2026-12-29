@@ -1,0 +1,184 @@
+note SPDX-License-Identifier: MIT
+note Local command recognition is a closed list. This unit cannot capture,
+note issue input, invoke tools or grant permission. Unrecognized arguments
+note stay on this machine. They never fall through to a model.
+fn dt_match s view uchar * word view uchar * to bool
+  if ne len s len word
+    ret false
+  end
+  for i ulong len word
+    if ne bk_lower get s i get word i
+      ret false
+    end
+  end
+  ret true
+end
+
+fn dt_text buf edit uchar * plan view uchar * help view uchar * guide bool to ulong
+  p = long 0
+  if guide
+    p = atlas_put_bytes buf 0 dt_how
+    if lt p 0
+      ret 0
+    end
+    p = atlas_put_bytes buf ulong p help
+  else
+    p = atlas_put_bytes buf 0 dt_pre
+    if lt p 0
+      ret 0
+    end
+    p = atlas_put_bytes buf ulong p plan
+  end
+  if lt p 0
+    ret 0
+  end
+  ret ulong p
+end
+
+fn dt_plan cmd view uchar * guide bool dst edit uchar * to ulong
+  if dt_match cmd dt_down
+    ret dt_text dst dt_p_down dt_g_down guide
+  end
+  if dt_match cmd dt_up
+    ret dt_text dst dt_p_up dt_g_up guide
+  end
+  if dt_match cmd dt_next
+    ret dt_text dst dt_p_next dt_g_next guide
+  end
+  if dt_match cmd dt_prev
+    ret dt_text dst dt_p_prev dt_g_prev guide
+  end
+  if dt_match cmd dt_tabs
+    ret dt_text dst dt_p_tabs dt_g_tabs guide
+  end
+  if dt_match cmd dt_folder
+    ret dt_text dst dt_p_folder dt_g_folder guide
+  end
+  if dt_match cmd dt_stop
+    ret dt_text dst dt_p_stop dt_g_stop guide
+  end
+  ret 0
+end
+
+fn dt_word q view uchar * word view uchar * to bool
+  if lt len q len word
+    ret false
+  end
+  if gt len q len word
+    if ne get q len word 32
+      ret false
+    end
+  end
+  ret dt_match view part q 0 len word word
+end
+
+fn dt_local q view uchar * to bool
+  if dt_word q dt_slash_session
+    if eq get cp_active_n 0 0
+      put ks_result_n 0 ks_result_put 0 dt_session_memory
+    else
+      p = ks_result_put 0 dt_session_local
+      p = ks_result_put p view part cp_active 0 get cp_active_n 0
+      put ks_result_n 0 ks_result_put p dt_session_hint
+    end
+    ret true
+  end
+  if or dt_word q dt_slash_drive dt_word q dt_slash_background
+    put ks_result_n 0 ks_result_put 0 dt_refused
+    ret true
+  end
+  guide = dt_word q dt_slash_guide
+  n = len dt_slash_guide
+  if not guide
+    if dt_word q dt_slash_preview
+      n = len dt_slash_preview
+    else
+      if not dt_word q dt_slash_dry
+        ret false
+      end
+      n = len dt_slash_dry
+    end
+  end
+  buf = new uchar 512 0
+  size = ulong 0
+  if gt len q n
+    if eq get q n 32
+      p = add n 1
+      size = dt_plan view part q p sub len q p guide buf
+    end
+  end
+  if eq size 0
+    put ks_result_n 0 ks_result_put 0 dt_choices
+  else
+    put ks_result_n 0 ks_result_put 0 view part buf 0 size
+  end
+  ret true
+end
+
+fn dt_run to int
+  if ne argcnt 4
+    sx_write 2 dt_usage
+    ret 64
+  end
+  guide = sx_equal argview 2 dt_guide
+  if not or guide sx_equal argview 2 dt_preview
+    sx_write 2 dt_refused
+    sx_write 2 sx_line
+    ret 64
+  end
+  buf = new uchar 512 0
+  n = dt_plan argview 3 guide buf
+  if eq n 0
+    sx_write 2 dt_choices
+    sx_write 2 sx_line
+    ret 64
+  end
+  sx_write 1 view part buf 0 n
+  sx_write 1 sx_line
+  ret 0
+end
+
+fn dt_mcp b view uchar * to bool
+  tape = new uint 128 0
+  if ne js_init tape len b 3 0
+    ret false
+  end
+  if lt js_parse b tape len b 0
+    ret false
+  end
+  if ne js_nkids tape 0 2
+    ret false
+  end
+  mode = ks_member b tape 0 dt_mode
+  guide = ks_matches b tape mode dt_guide
+  if not or guide ks_matches b tape mode dt_preview
+    ret false
+  end
+  cmd = new uchar 64 0
+  k = cp_string b tape dt_action cmd
+  if le k 0
+    ret false
+  end
+  buf = new uchar 512 0
+  n = dt_plan view part cmd 0 ulong k guide buf
+  if eq n 0
+    ret false
+  end
+  put protocols_anslen 0 0
+  protocols_ans_slice view part buf 0 n
+  protocols_emit_mcp_ok_ans
+  ret true
+end
+
+fn dt_tools to void
+  protocols_out_reset
+  protocols_out_slice protocols_t_jr_pfx
+  protocols_out_id
+  protocols_out_slice protocols_t_jr_res
+  protocols_out_slice view part protocols_t_mcp_tools 0 sub len protocols_t_mcp_tools 2
+  protocols_out_slice dt_spec
+  protocols_out_slice protocols_t_obj_end
+  if lt protocols_out_flush 0
+    exit 74
+  end
+end

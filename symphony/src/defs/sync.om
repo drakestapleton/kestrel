@@ -1,0 +1,30 @@
+note SPDX-License-Identifier: MIT
+const sync_o_dir int 573440
+const sync_o_rd int 557056
+const sync_o_tmp int 557249
+const sync_mode_dir int 448
+const sync_mode_file int 384
+const sync_ifmt ulong 61440
+const sync_ifdir ulong 16384
+const sync_ifreg ulong 32768
+const sync_max_path ulong 1900
+const sync_iobuf_cap ulong 65536
+const sync_dirbuf_cap ulong 16384
+const sync_peerfile_cap ulong 65536
+text sync_cmd_enroll "enroll"
+text sync_cmd_sync "sync"
+text sync_sub_events "events"
+text sync_sub_peers "sync_peers"
+text sync_tmp_ev ".sync_tmp_"
+text sync_tmp_cfg ".sync_peers_tmp_"
+text sync_err_usage "sync: usage: sym enroll DIRECTORY | sym sync\n"
+text sync_err_root "sync: invalid root or events directory\n"
+text sync_err_dir "sync: invalid peer directory\n"
+text sync_err_nopeer "sync: no enrolled peer\n"
+text sync_err_io "sync: reconciliation failed\n"
+global sync_seq ulong 1
+global sync_tmp_len ulong 1
+global sync_rdevino uchar 32
+global sync_iobuf uchar 65536
+global sync_dirbuf uchar 16384
+global sync_peerfile uchar 65536

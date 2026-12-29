@@ -1,0 +1,287 @@
+note SPDX-License-Identifier: MIT
+note A snapshot is canonical UTF-8 JSON Lines: workspace binding, zero or
+note more complete turns, then the SHA-256 of all preceding bytes. The
+note checksum detects damage and stale writers. Trust comes from the private
+note directory and local account. There is no key or anti-rollback counter.
+
+fn cp_quote s view uchar * to void
+  for i ulong len s
+    protocols_out_json_esc_byte get s i
+  end
+end
+
+fn cp_header key view uchar * to void
+  protocols_out_reset
+  protocols_out_slice cp_hdr
+  protocols_out_slice key
+  protocols_out_slice cp_workspace_field
+  cp_quote view part cp_workspace 0 get cp_workspace_n 0
+  protocols_out_slice cp_device_field
+  protocols_out_u64 slot_u64 cp_stat 0
+  protocols_out_slice cp_inode_field
+  protocols_out_u64 slot_u64 cp_stat 8
+  protocols_out_slice cp_eol
+end
+
+fn cp_turn name view uchar * q view uchar * a view uchar * to bool
+  if or eq len q 0 gt len q protocols_c_str
+    ret false
+  end
+  if or eq len a 0 gt len a protocols_c_ans
+    ret false
+  end
+  if or gt len name len cp_model not ks_model_ok name
+    ret false
+  end
+  if not and ks_valid q ks_valid a
+    ret false
+  end
+  protocols_out_reset
+  protocols_out_slice cp_model_field
+  cp_quote name
+  protocols_out_slice cp_user_field
+  cp_quote q
+  protocols_out_slice cp_assistant_field
+  cp_quote a
+  protocols_out_slice cp_eol
+  ret le get protocols_outlen 0 len cp_record
+end
+
+fn cp_append to bool
+  p = get cp_size 0
+  n = get protocols_outlen 0
+  if not cp_reserve add p n
+    ret false
+  end
+  for i ulong n
+    put cp_image add p i get protocols_out i
+  end
+  put cp_size 0 add p n
+  ret true
+end
+
+fn cp_equal_at p ulong to bool
+  n = get protocols_outlen 0
+  if gt add p n get cp_size 0
+    ret false
+  end
+  for j ulong n
+    if ne get cp_image add p j get protocols_out j
+      ret false
+    end
+  end
+  ret true
+end
+
+fn cp_digest n ulong to void
+  tools_sha_reset
+  off = ulong 0
+  while le add off 64 n bound 1048576
+    for j ulong 64
+      put tools_sha_blk j get cp_image add off j
+    end
+    tools_sha_compress
+    off = add off 64
+  end
+  for j ulong sub n off
+    put tools_sha_blk j get cp_image add off j
+  end
+  tools_sha_finish sub n off n
+  protocols_out_reset
+  protocols_out_slice cp_sha_field
+  for j ulong 32
+    b = ulong get tools_sha_out j
+    protocols_out_byte get sx_hex shr b 4
+    protocols_out_byte get sx_hex and b 15
+  end
+  protocols_out_slice cp_eol
+end
+
+note Check both bindings and the exact final record. Keep the body length
+note apart from the trailer so an interrupted or extra line cannot be used.
+fn cp_check key view uchar * to bool
+  cp_header key
+  if not cp_equal_at 0
+    ret false
+  end
+  h = get protocols_outlen 0
+  trailer = add len cp_sha_field add 64 len cp_eol
+  if lt get cp_size 0 add h trailer
+    ret false
+  end
+  endpos = sub get cp_size 0 trailer
+  cp_digest endpos
+  if not cp_equal_at endpos
+    ret false
+  end
+  put cp_first 0 h
+  put cp_size 0 endpos
+  ret true
+end
+
+fn cp_seal key view uchar * fresh_file bool to bool
+  cp_digest get cp_size 0
+  if not cp_append
+    ret false
+  end
+  ret cp_publish key cp_empty fresh_file
+end
+
+fn cp_string b view uchar * tape view uint * key view uchar * dst edit uchar * to long
+  v = ks_member b tape 0 key
+  if ne js_type tape v jsstr
+    ret -1
+  end
+  ret js_sget b js_off tape v dst
+end
+
+fn cp_decode b view uchar * userbuf edit uchar * replybuf edit uchar * to bool
+  tape = new uint 128 0
+  label = new uchar 256 0
+  if ne js_init tape len b 4 0
+    ret false
+  end
+  if lt js_parse b tape len b 0
+    ret false
+  end
+  if ne js_nkids tape 0 3
+    ret false
+  end
+  m = cp_string b tape ks_model_key label
+  q = cp_string b tape cp_user_key userbuf
+  a = cp_string b tape ks_assistant replybuf
+  if or le m 0 or le q 0 le a 0
+    ret false
+  end
+  if not cp_turn view part label 0 ulong m view part userbuf 0 ulong q view part replybuf 0 ulong a
+    ret false
+  end
+  if not sx_equal b view part protocols_out 0 get protocols_outlen 0
+    ret false
+  end
+  if not cp_chat_model view part label 0 ulong m
+    ret false
+  end
+  put cp_qn 0 ulong q
+  put cp_an 0 ulong a
+  ret true
+end
+
+fn cp_chat_model label view uchar * to bool
+  if eq get cp_model_n 0 0
+    for j ulong len label
+      put cp_model j get label j
+    end
+    put cp_model_n 0 len label
+    ret true
+  end
+  ret sx_equal view part cp_model 0 get cp_model_n 0 label
+end
+
+fn cp_step p ulong userbuf edit uchar * replybuf edit uchar * to ulong
+  n = ulong 0
+  while lt add p n get cp_size 0 bound 196609
+    if ge n len cp_record
+      ret 0
+    end
+    c = get cp_image add p n
+    put cp_record n c
+    n = add n 1
+    if eq c 10
+      if cp_decode view part cp_record 0 n userbuf replybuf
+        ret add p n
+      end
+      ret 0
+    end
+  end
+  ret 0
+end
+
+note Pass one validates the entire image before the first externally
+note visible event. Later passes use the same private bytes, never a reopen.
+fn cp_validate count edit ulong 1 to bool
+  userbuf = new uchar protocols_c_str 0
+  replybuf = new uchar protocols_c_ans 0
+  put cp_model_n 0 0
+  p = get cp_first 0
+  rows = ulong 0
+  while lt p get cp_size 0 bound 65537
+    if ge rows cp_max_rows
+      ret false
+    end
+    p = cp_step p userbuf replybuf
+    if eq p 0
+      ret false
+    end
+    rows = add rows 1
+  end
+  put count 0 rows
+  ret true
+end
+
+fn cp_update key view uchar * role view uchar * cp_msg view uchar * to void
+  protocols_out_reset
+  protocols_out_slice protocols_update1
+  protocols_out_slice key
+  protocols_out_slice role
+  cp_quote cp_msg
+  protocols_out_slice protocols_update3
+  if lt protocols_out_flush 0
+    exit 74
+  end
+end
+
+fn cp_rpc_replay q view uchar * a view uchar * to void
+  for i ulong len q
+    put protocols_str1 i get q i
+  end
+  put protocols_str1len 0 len q
+  for i ulong len a
+    put protocols_ansbuf i get a i
+  end
+  put protocols_anslen 0 len a
+  sr_remember len q
+  put protocols_state 3 add get protocols_state 3 1
+end
+
+fn cp_restore key view uchar * rows ulong replay bool to bool
+  userbuf = new uchar protocols_c_str 0
+  replybuf = new uchar protocols_c_ans 0
+  note Preallocate before replacing the live transcript. A refusal leaves
+  note the old session usable. Framing adds at most 63 bytes per pair.
+  if gt rows 0
+    room = add get cp_size 0 mul rows add len atlas_reply len atlas_next
+    if not ks_space room sub rows 1
+      ret false
+    end
+  end
+  ks_reset
+  put ks_session 0 1
+  put protocols_state 3 0
+  p = get cp_first 0
+  rpc = ne cp_rpc_number key 0
+  if not rpc
+    put ks_session 0 add cp_find key 1
+  end
+  for i ulong rows
+    p = cp_step p userbuf replybuf
+    if eq p 0
+      exit 74
+    end
+    q = get cp_qn 0
+    a = get cp_an 0
+    if not ks_remember view part userbuf 0 q view part replybuf 0 a
+      exit 74
+    end
+    if rpc
+      cp_rpc_replay view part userbuf 0 q view part replybuf 0 a
+    end
+    if replay
+      cp_update key cp_user_update view part userbuf 0 q
+      cp_update key protocols_update2 view part replybuf 0 a
+    end
+  end
+  put ks_model_n 0 ks_model_put 0 view part cp_model 0 get cp_model_n 0
+  put cp_rows 0 rows
+  ret true
+end

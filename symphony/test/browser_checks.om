@@ -1,0 +1,567 @@
+note SPDX-License-Identifier: MIT
+text browser_tu_ok1 "http://example.com"
+text browser_tu_ok2 "https://example.com:8443/path?a=1&b=2#top"
+text browser_tu_ok3 "HTTP://127.0.0.1:8080/ok%20test"
+text browser_tu_ok4 "http://[::1]:3000/v6"
+text browser_tu_b1 "javascript:alert(1)"
+text browser_tu_b2 "file:///etc/passwd"
+text browser_tu_b3 "data:text/html,hi"
+text browser_tu_b4 "chrome://settings"
+text browser_tu_b5 "ftp://example.com/a"
+text browser_tu_b6 "example.com"
+text browser_tu_b7 "http://"
+text browser_tu_b8 "http://user@example.com"
+text browser_tu_b9 "http://example.com:0"
+text browser_tu_b10 "http://example.com:70000"
+text browser_tu_b11 "http://example.com:abc"
+text browser_tu_b12 "http://a..b.com"
+text browser_tu_b13 "http://example.com/a b"
+text browser_tu_b14 "http://example.com/a\nX"
+text browser_tu_b15 "http://example.com/%ZZ"
+text browser_tu_b16 "http://example.com/%0d"
+text browser_tu_b17 "http://example.com/<tag>"
+text browser_tu_b18 "http://[::1]80/"
+text browser_tu_b19 "http://-bad.com"
+text browser_tu_b20 "xttp://example.com"
+text browser_tr_exp "PUT /json/new?https://example.com:8443/path?a=1&b=2%23top HTTP/1.1"
+text browser_tj_lst "[{\"id\":\"T1\",\"type\":\"page\",\"meta\":{\"k\":1},\"title\":\"Hi \\\"A\\\"\\u0021\",\"url\":\"https://ex.com\\/a\"},{\"id\":\"T2\",\"type\":\"worker\",\"title\":\"W\",\"url\":\"http://127.0.0.1:9222\"}]"
+text browser_tj_exp "T1\tpage\tHi \"A\"!\thttps://ex.com/a\nT2\tworker\tW\thttp://127.0.0.1:9222\n"
+text browser_tj_emp "  [  ] \n"
+text browser_tj_one "{\"id\":\"N1\",\"type\":\"page\",\"title\":\"New\",\"url\":\"https://example.com/\"}"
+text browser_tj_oex "N1\tpage\tNew\thttps://example.com/\n"
+text browser_tj_bad "<html>error</html>"
+text browser_tj_b2 "{{\"id\":\"1\"}]"
+text browser_tj_cut "{\"id\":\"unterminated"
+text browser_th_cl "HTTP/1.1 200 OK\nContent-Length: 2\n\n[]"
+text browser_th_ck "HTTP/1.1 200 OK\nTransfer-Encoding: chunked\n\n2\n[{\"id\":\"1\"}]\n0\n\n"
+text browser_th_ck2 "HTTP/1.1 200 OK\nTransfer-Encoding: chunked\n\n1\n[\n1\n]\n0\n\n"
+text browser_th_ck3 "HTTP/1.1 200 OK\nTransfer-Encoding: chunked\n\n2\n[]\n0\nX-Tr: 1\n\n"
+text browser_th_eof "HTTP/1.0 200 OK\n\n{}"
+text browser_th_405 "HTTP/1.1 405 Method Not Allowed\nContent-Length: 0\n\n"
+text browser_th_b1 "GARBAGE\n\n"
+text browser_th_b2 "HTTP/1.1 200 OK\nContent-Length: 2\n"
+text browser_th_b3 "HTTP/1.1 200 OK\nContent-Length: 10\n\n[]"
+text browser_th_b4 "HTTP/1.1 200 OK\nContent-Length: 2\nContent-Length: 2\n\n[]"
+text browser_th_b5 "HTTP/1.1 200 OK\nContent-Length: 2\nTransfer-Encoding: chunked\n\n0\n\n"
+text browser_th_b6 "HTTP/1.1 200 OK\nTransfer-Encoding: chunked\n\nZ\n[]\n0\n\n"
+text browser_th_b7 "HTTP/1.1 200 OK\nTransfer-Encoding: chunked\n\n4\n[]"
+note Native standalone unit tests (zero network, zero external deps)
+
+fn browser_t_crlf1 idx ulong to ulong
+p = ulong 0
+if eq idx 0
+for i ulong len browser_th_cl bound 256
+c = get browser_th_cl i
+if eq c 10
+put browser_rsp p 13
+p = add p 1
+end
+put browser_rsp p c
+p = add p 1
+end
+end
+if eq idx 1
+for i ulong len browser_th_ck2 bound 256
+c = get browser_th_ck2 i
+if eq c 10
+put browser_rsp p 13
+p = add p 1
+end
+put browser_rsp p c
+p = add p 1
+end
+end
+if eq idx 2
+for i ulong len browser_th_eof bound 256
+c = get browser_th_eof i
+if eq c 10
+put browser_rsp p 13
+p = add p 1
+end
+put browser_rsp p c
+p = add p 1
+end
+end
+if eq idx 3
+for i ulong len browser_th_405 bound 256
+c = get browser_th_405 i
+if eq c 10
+put browser_rsp p 13
+p = add p 1
+end
+put browser_rsp p c
+p = add p 1
+end
+end
+if eq idx 4
+for i ulong len browser_th_b1 bound 256
+c = get browser_th_b1 i
+if eq c 10
+put browser_rsp p 13
+p = add p 1
+end
+put browser_rsp p c
+p = add p 1
+end
+end
+if eq idx 5
+for i ulong len browser_th_b2 bound 256
+c = get browser_th_b2 i
+if eq c 10
+put browser_rsp p 13
+p = add p 1
+end
+put browser_rsp p c
+p = add p 1
+end
+end
+if eq idx 6
+for i ulong len browser_th_b3 bound 256
+c = get browser_th_b3 i
+if eq c 10
+put browser_rsp p 13
+p = add p 1
+end
+put browser_rsp p c
+p = add p 1
+end
+end
+ret p
+end
+
+fn browser_t_crlf2 idx ulong to ulong
+p = ulong 0
+if eq idx 7
+for i ulong len browser_th_b4 bound 256
+c = get browser_th_b4 i
+if eq c 10
+put browser_rsp p 13
+p = add p 1
+end
+put browser_rsp p c
+p = add p 1
+end
+end
+if eq idx 8
+for i ulong len browser_th_b5 bound 256
+c = get browser_th_b5 i
+if eq c 10
+put browser_rsp p 13
+p = add p 1
+end
+put browser_rsp p c
+p = add p 1
+end
+end
+if eq idx 9
+for i ulong len browser_th_b6 bound 256
+c = get browser_th_b6 i
+if eq c 10
+put browser_rsp p 13
+p = add p 1
+end
+put browser_rsp p c
+p = add p 1
+end
+end
+if eq idx 10
+for i ulong len browser_th_b7 bound 256
+c = get browser_th_b7 i
+if eq c 10
+put browser_rsp p 13
+p = add p 1
+end
+put browser_rsp p c
+p = add p 1
+end
+end
+if eq idx 11
+for i ulong len browser_th_ck bound 256
+c = get browser_th_ck i
+if eq c 10
+put browser_rsp p 13
+p = add p 1
+end
+put browser_rsp p c
+p = add p 1
+end
+end
+if eq idx 12
+for i ulong len browser_th_ck3 bound 256
+c = get browser_th_ck3 i
+if eq c 10
+put browser_rsp p 13
+p = add p 1
+end
+put browser_rsp p c
+p = add p 1
+end
+end
+ret p
+end
+
+fn browser_t_crlf idx ulong to ulong
+if le idx 6
+ret browser_t_crlf1 idx
+end
+ret browser_t_crlf2 idx
+end
+
+fn browser_t_url_ok to int
+for i ulong len browser_tu_ok1 bound 64
+put browser_url i get browser_tu_ok1 i
+end
+if not browser_chk_url len browser_tu_ok1
+ret 1
+end
+for i ulong len browser_tu_ok2 bound 64
+put browser_url i get browser_tu_ok2 i
+end
+if not browser_chk_url len browser_tu_ok2
+ret 2
+end
+for i ulong len browser_tu_ok3 bound 64
+put browser_url i get browser_tu_ok3 i
+end
+if not browser_chk_url len browser_tu_ok3
+ret 3
+end
+for i ulong len browser_tu_ok4 bound 64
+put browser_url i get browser_tu_ok4 i
+end
+if not browser_chk_url len browser_tu_ok4
+ret 4
+end
+ret 0
+end
+
+fn browser_t_url_b1 to int
+for i ulong len browser_tu_b1 bound 64
+put browser_url i get browser_tu_b1 i
+end
+if browser_chk_url len browser_tu_b1
+ret 10
+end
+for i ulong len browser_tu_b2 bound 64
+put browser_url i get browser_tu_b2 i
+end
+if browser_chk_url len browser_tu_b2
+ret 11
+end
+for i ulong len browser_tu_b3 bound 64
+put browser_url i get browser_tu_b3 i
+end
+if browser_chk_url len browser_tu_b3
+ret 12
+end
+for i ulong len browser_tu_b4 bound 64
+put browser_url i get browser_tu_b4 i
+end
+if browser_chk_url len browser_tu_b4
+ret 13
+end
+for i ulong len browser_tu_b5 bound 64
+put browser_url i get browser_tu_b5 i
+end
+if browser_chk_url len browser_tu_b5
+ret 14
+end
+for i ulong len browser_tu_b6 bound 64
+put browser_url i get browser_tu_b6 i
+end
+if browser_chk_url len browser_tu_b6
+ret 15
+end
+for i ulong len browser_tu_b7 bound 64
+put browser_url i get browser_tu_b7 i
+end
+if browser_chk_url len browser_tu_b7
+ret 16
+end
+for i ulong len browser_tu_b8 bound 64
+put browser_url i get browser_tu_b8 i
+end
+if browser_chk_url len browser_tu_b8
+ret 17
+end
+for i ulong len browser_tu_b9 bound 64
+put browser_url i get browser_tu_b9 i
+end
+if browser_chk_url len browser_tu_b9
+ret 18
+end
+for i ulong len browser_tu_b10 bound 64
+put browser_url i get browser_tu_b10 i
+end
+if browser_chk_url len browser_tu_b10
+ret 19
+end
+ret 0
+end
+
+fn browser_t_url_b2 to int
+for i ulong len browser_tu_b11 bound 64
+put browser_url i get browser_tu_b11 i
+end
+if browser_chk_url len browser_tu_b11
+ret 20
+end
+for i ulong len browser_tu_b12 bound 64
+put browser_url i get browser_tu_b12 i
+end
+if browser_chk_url len browser_tu_b12
+ret 21
+end
+for i ulong len browser_tu_b13 bound 64
+put browser_url i get browser_tu_b13 i
+end
+if browser_chk_url len browser_tu_b13
+ret 22
+end
+for i ulong len browser_tu_b14 bound 64
+put browser_url i get browser_tu_b14 i
+end
+if browser_chk_url len browser_tu_b14
+ret 23
+end
+for i ulong len browser_tu_b15 bound 64
+put browser_url i get browser_tu_b15 i
+end
+if browser_chk_url len browser_tu_b15
+ret 24
+end
+for i ulong len browser_tu_b16 bound 64
+put browser_url i get browser_tu_b16 i
+end
+if browser_chk_url len browser_tu_b16
+ret 25
+end
+for i ulong len browser_tu_b17 bound 64
+put browser_url i get browser_tu_b17 i
+end
+if browser_chk_url len browser_tu_b17
+ret 26
+end
+for i ulong len browser_tu_b18 bound 64
+put browser_url i get browser_tu_b18 i
+end
+if browser_chk_url len browser_tu_b18
+ret 27
+end
+for i ulong len browser_tu_b19 bound 64
+put browser_url i get browser_tu_b19 i
+end
+if browser_chk_url len browser_tu_b19
+ret 28
+end
+for i ulong len browser_tu_b20 bound 64
+put browser_url i get browser_tu_b20 i
+end
+if browser_chk_url len browser_tu_b20
+ret 29
+end
+if browser_chk_url 0
+ret 29
+end
+ret 0
+end
+
+fn browser_t_req to int
+rl = browser_bld_lst
+if lt rl 40
+ret 30
+end
+for i ulong len browser_tu_ok2 bound 64
+put browser_url i get browser_tu_ok2 i
+end
+ro = browser_bld_opn len browser_tu_ok2 false
+if lt ro len browser_tr_exp
+ret 31
+end
+for i ulong len browser_tr_exp bound 128
+if ne get browser_req i get browser_tr_exp i
+ret 32
+end
+end
+ret 0
+end
+
+fn browser_t_htp_ok to int
+n = browser_t_crlf 0
+if ne browser_prs_http n 0
+ret 40
+end
+if ne get browser_meta 0 200
+ret 40
+end
+if ne get browser_meta 1 2
+ret 40
+end
+n = browser_t_crlf 1
+if ne browser_prs_http n 0
+ret 41
+end
+if ne get browser_meta 0 200
+ret 41
+end
+if ne get browser_meta 1 2
+ret 41
+end
+if ne get browser_body 0 91
+ret 42
+end
+if ne get browser_body 1 93
+ret 42
+end
+n = browser_t_crlf 2
+if ne browser_prs_http n 0
+ret 43
+end
+if ne get browser_meta 0 200
+ret 43
+end
+if ne get browser_meta 1 2
+ret 43
+end
+n = browser_t_crlf 3
+if ne browser_prs_http n 0
+ret 44
+end
+if ne get browser_meta 0 405
+ret 44
+end
+n = browser_t_crlf 12
+if ne browser_prs_http n 0
+ret 53
+end
+if ne get browser_meta 1 2
+ret 53
+end
+ret 0
+end
+
+fn browser_t_htp_bd to int
+n = browser_t_crlf 4
+if eq browser_prs_http n 0
+ret 45
+end
+n = browser_t_crlf 5
+if eq browser_prs_http n 0
+ret 46
+end
+n = browser_t_crlf 6
+if eq browser_prs_http n 0
+ret 47
+end
+n = browser_t_crlf 7
+if eq browser_prs_http n 0
+ret 48
+end
+n = browser_t_crlf 8
+if eq browser_prs_http n 0
+ret 49
+end
+n = browser_t_crlf 9
+if eq browser_prs_http n 0
+ret 50
+end
+n = browser_t_crlf 10
+if eq browser_prs_http n 0
+ret 51
+end
+n = browser_t_crlf 11
+if eq browser_prs_http n 0
+ret 52
+end
+ret 0
+end
+
+fn browser_t_json to int
+for i ulong len browser_tj_lst bound 256
+put browser_body i get browser_tj_lst i
+end
+ol = browser_fmt_lst len browser_tj_lst
+if ne ol long len browser_tj_exp
+ret 60
+end
+for i ulong len browser_tj_exp bound 256
+if ne get browser_out i get browser_tj_exp i
+ret 61
+end
+end
+for i ulong len browser_tj_emp bound 32
+put browser_body i get browser_tj_emp i
+end
+if ne browser_fmt_lst len browser_tj_emp 0
+ret 62
+end
+for i ulong len browser_tj_one bound 128
+put browser_body i get browser_tj_one i
+end
+ol = browser_fmt_opn len browser_tj_one
+if ne ol long len browser_tj_oex
+ret 63
+end
+for i ulong len browser_tj_oex bound 128
+if ne get browser_out i get browser_tj_oex i
+ret 64
+end
+end
+if ge browser_fmt_lst len browser_tj_one 0
+ret 65
+end
+for i ulong len browser_tj_bad bound 64
+put browser_body i get browser_tj_bad i
+end
+if ge browser_fmt_lst len browser_tj_bad 0
+ret 66
+end
+if ge browser_fmt_opn len browser_tj_bad 0
+ret 67
+end
+for i ulong len browser_tj_cut bound 64
+put browser_body i get browser_tj_cut i
+end
+if ge browser_fmt_opn len browser_tj_cut 0
+ret 68
+end
+for i ulong len browser_tj_b2 bound 64
+put browser_body i get browser_tj_b2 i
+end
+if ge browser_fmt_lst len browser_tj_b2 0
+ret 69
+end
+ret 0
+end
+
+fn browser_selftest to int
+r = browser_t_url_ok
+if ne r 0
+ret r
+end
+r = browser_t_url_b1
+if ne r 0
+ret r
+end
+r = browser_t_url_b2
+if ne r 0
+ret r
+end
+r = browser_t_req
+if ne r 0
+ret r
+end
+r = browser_t_htp_ok
+if ne r 0
+ret r
+end
+r = browser_t_htp_bd
+if ne r 0
+ret r
+end
+r = browser_t_json
+if ne r 0
+ret r
+end
+ret 0
+end

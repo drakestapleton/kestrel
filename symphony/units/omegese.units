@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: MIT
+source:oc_prefix_sample test/omega-prefix.om
+source:oc_print_sample test/omega-print.om
+source:oc_count_sample test/omega-count.om
+source:oc_range_sample test/omega-range.om
+source:oc_scan_sample test/omega-scan.om
+source:oc_branch_sample test/omega-branch.om
+source:oc_while_sample test/omega-while.om
+source:oc_transform_sample test/omega-transform.om
+source:oc_select_sample test/omega-select.om

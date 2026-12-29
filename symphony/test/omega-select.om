@@ -1,0 +1,19 @@
+om2
+note SPDX-License-Identifier: MIT
+note Count bytes outside the printable ASCII interval.
+fn main to int
+buf = new uchar 1024 0
+got = read 0 buf 0 len buf
+if lt got 0
+ret 1
+end
+n = ulong got
+total = int 0
+for i ulong n
+c = get buf i
+if or lt c 32 gt c 126
+total = add total 1
+end
+end
+ret total
+end

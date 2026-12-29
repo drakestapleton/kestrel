@@ -1,0 +1,1143 @@
+note SPDX-License-Identifier: MIT
+note Symphony offline multi-device native event reconciliation module (pure seeded OM-2).
+note Public entry points:
+note   fn sync_run root view uchar * to int
+note   fn sync_auto root view uchar * to int
+
+
+
+
+fn sync_write_all fd int buf view uchar * to int
+tot = len buf
+off = ulong 0
+tries = ulong 0
+while lt off tot bound 1048576
+w = write fd buf off sub tot off
+if gt w long 0
+off = add off ulong w
+tries = ulong 0
+else
+if eq w neg long 4
+tries = add tries 1
+if gt tries 64
+ret 1
+end
+else
+ret 1
+end
+end
+end
+ret 0
+end
+
+fn sync_write_iobuf fd int cnt ulong to int
+off = ulong 0
+tries = ulong 0
+while lt off cnt bound 1048576
+w = write fd sync_iobuf off sub cnt off
+if gt w long 0
+off = add off ulong w
+tries = ulong 0
+else
+if eq w neg long 4
+tries = add tries 1
+if gt tries 64
+ret 1
+end
+else
+ret 1
+end
+end
+end
+ret 0
+end
+
+fn sync_write_peerfile fd int cnt ulong to int
+off = ulong 0
+tries = ulong 0
+while lt off cnt bound 1048576
+w = write fd sync_peerfile off sub cnt off
+if gt w long 0
+off = add off ulong w
+tries = ulong 0
+else
+if eq w neg long 4
+tries = add tries 1
+if gt tries 64
+ret 1
+end
+else
+ret 1
+end
+end
+end
+ret 0
+end
+
+fn sync_err sx_message view uchar * to void
+ig = sync_write_all 2 sx_message
+if ne ig 0
+ret
+end
+ret
+end
+
+fn sync_eq a view uchar * b view uchar * to bool
+na = len a
+if ne na len b
+ret false
+end
+for i ulong na bound 4096
+if ne get a i get b i
+ret false
+end
+end
+ret true
+end
+
+fn sync_has_dotdot p view uchar * to bool
+n = len p
+i = ulong 0
+while lt i n bound 4096
+s = i
+while lt i n bound 4096
+if eq get p i uchar 47
+break
+end
+i = add i 1
+end
+if eq sub i s 2
+if eq get p s uchar 46
+if eq get p add s 1 uchar 46
+ret true
+end
+end
+end
+if lt i n
+i = add i 1
+end
+end
+ret false
+end
+
+fn sync_path_safe p view uchar * to bool
+n = len p
+if eq n 0
+ret false
+end
+if gt n sync_max_path
+ret false
+end
+for i ulong n bound 4096
+c = get p i
+if eq c uchar 0
+ret false
+end
+if eq c uchar 10
+ret false
+end
+if eq c uchar 13
+ret false
+end
+end
+if sync_has_dotdot p
+ret false
+end
+ret true
+end
+
+fn sync_is_hex32 name view uchar * to bool
+if ne len name 32
+ret false
+end
+for i ulong 32
+c = get name i
+ok_d = and ge c uchar 48 le c uchar 57
+ok_h = and ge c uchar 97 le c uchar 102
+if not or ok_d ok_h
+ret false
+end
+end
+ret true
+end
+
+fn sync_stat_mode st view uchar * to ulong
+if lt len st 128
+ret ulong 0
+end
+b0 = ulong get st 16
+b1 = shl ulong get st 17 ulong 8
+b2 = shl ulong get st 18 ulong 16
+b3 = shl ulong get st 19 ulong 24
+ret or or b0 b1 or b2 b3
+end
+
+fn sync_is_dir_mode m ulong to bool
+ret eq and m sync_ifmt sync_ifdir
+end
+
+fn sync_is_reg_mode m ulong to bool
+ret eq and m sync_ifmt sync_ifreg
+end
+
+fn sync_matches_root_id st view uchar * to bool
+if lt len st 16
+ret true
+end
+same = true
+for i ulong 16
+if ne get st i get sync_rdevino i
+same = false
+end
+end
+if same
+ret true
+end
+same = true
+for i ulong 16
+if ne get st i get sync_rdevino add i 16
+same = false
+end
+end
+ret same
+end
+
+fn sync_join_path base view uchar * subp view uchar * dst edit uchar * to long
+nb = len base
+ns = len subp
+if or gt nb 4095 gt ns 4095
+ret neg long 1
+end
+tot = add add nb 1 ns
+if or gt tot len dst gt tot 4095
+ret neg long 1
+end
+for i ulong nb bound 4096
+put dst i get base i
+end
+put dst nb uchar 47
+off = add nb 1
+for i ulong ns bound 4096
+put dst add off i get subp i
+end
+ret long tot
+end
+
+fn sync_fmt_u64 v ulong dst edit uchar * off ulong to ulong
+digs = new uchar 24 0
+nd = ulong 0
+cur = v
+if eq cur 0
+put digs 0 uchar 48
+nd = ulong 1
+else
+while gt cur 0 bound 24
+put digs nd add uchar rem cur ulong 10 uchar 48
+nd = add nd 1
+cur = div cur ulong 10
+end
+end
+if gt add off nd len dst
+ret len dst
+end
+for i ulong nd bound 24
+put dst add off i get digs sub sub nd 1 i
+end
+ret add off nd
+end
+
+fn sync_pack_pair p1 view uchar * p2 view uchar * pkt edit uchar * to long
+n1 = len p1
+n2 = len p2
+if or eq n1 0 eq n2 0
+ret neg long 1
+end
+if or gt n1 4090 gt n2 4090
+ret neg long 1
+end
+tot = add add 6 n1 n2
+if or gt tot len pkt gt tot 4096
+ret neg long 1
+end
+put pkt 0 uchar 2
+put pkt 1 uchar 0
+put pkt 2 uchar and n1 ulong 255
+put pkt 3 uchar and shr n1 ulong 8 ulong 255
+for i ulong n1 bound 4096
+put pkt add 4 i get p1 i
+end
+off = add 4 n1
+put pkt off uchar and n2 ulong 255
+put pkt add off 1 uchar and shr n2 ulong 8 ulong 255
+off = add off 2
+for i ulong n2 bound 4096
+put pkt add off i get p2 i
+end
+ret long tot
+end
+
+fn sync_build_tmp base view uchar * pfx view uchar * dst edit uchar * to long
+nb = len base
+np = len pfx
+if or gt add add nb np 64 len dst gt add add nb np 64 2040
+ret neg long 1
+end
+for i ulong nb bound 4096
+put dst i get base i
+end
+put dst nb uchar 47
+off = add nb 1
+for i ulong np bound 64
+put dst add off i get pfx i
+end
+off = add off np
+pid = getpid
+if lt pid 0
+pid = long 0
+end
+off = sync_fmt_u64 ulong pid dst off
+if ge off len dst
+ret neg long 1
+end
+put dst off uchar 95
+off = add off 1
+seq = add get sync_seq 0 1
+put sync_seq 0 seq
+off = sync_fmt_u64 seq dst off
+if gt off 2040
+ret neg long 1
+end
+ret long off
+end
+
+fn sync_open_tmp base view uchar * pfx view uchar * dst edit uchar * to int
+for att ulong 16
+tl = sync_build_tmp base pfx dst
+if lt tl 0
+ret neg int 1
+end
+fd = fopen dst 0 ulong tl sync_o_tmp sync_mode_file
+if ge fd 0
+put sync_tmp_len 0 ulong tl
+ret int fd
+end
+if ne fd neg long 17
+ret neg int 1
+end
+end
+ret neg int 1
+end
+
+fn sync_check_root root view uchar * root_ev edit uchar * out_evlen edit ulong 1 to int
+st = new uchar 128 0
+if not sync_path_safe root
+ret 1
+end
+nr = len root
+if eq get root sub nr 1 uchar 47
+ret 1
+end
+if ne lstat root 0 nr st 0 128 0
+ret 1
+end
+if not sync_is_dir_mode sync_stat_mode st
+ret 1
+end
+for i ulong 16
+put sync_rdevino i get st i
+end
+el = sync_join_path root sync_sub_events root_ev
+if lt el 0
+ret 1
+end
+if ne lstat root_ev 0 ulong el st 0 128 0
+ret 1
+end
+if not sync_is_dir_mode sync_stat_mode st
+ret 1
+end
+for i ulong 16
+put sync_rdevino add i 16 get st i
+end
+put out_evlen 0 ulong el
+ret 0
+end
+
+fn sync_stream_copy sfd int tfd int to int
+err = int 0
+tries = ulong 0
+while true bound 1048576
+got = read sfd sync_iobuf 0 sync_iobuf_cap
+if eq got 0
+break
+end
+if lt got 0
+if eq got neg long 4
+tries = add tries 1
+if gt tries 64
+err = int 1
+break
+end
+continue
+end
+err = int 1
+break
+end
+tries = ulong 0
+if ne sync_write_iobuf tfd ulong got 0
+err = int 1
+break
+end
+end
+if eq err 0
+if ne fsync tfd 0
+err = int 1
+end
+end
+if ne fclose tfd 0
+err = int 1
+end
+if ne fclose sfd 0
+err = int 1
+end
+ret err
+end
+
+fn sync_publish_noreplace tmp_p view uchar * dst_p view uchar * to int
+pkt = new uchar 4096 0
+pl = sync_pack_pair tmp_p dst_p pkt
+if lt pl 0
+ig = unlink tmp_p 0 len tmp_p
+if ne ig 0
+ret 1
+end
+ret 1
+end
+r = renames pkt 0 ulong pl 1
+if eq r 0
+ret 0
+end
+if eq r neg long 17
+ig = unlink tmp_p 0 len tmp_p
+if ne ig 0
+ret 0
+end
+ret 0
+end
+if or eq r neg long 22 or eq r neg long 38 eq r neg long 95
+r = link pkt 0 ulong pl
+ig = unlink tmp_p 0 len tmp_p
+if or eq r 0 eq r neg long 17
+if ne ig 0
+ret 0
+end
+ret 0
+end
+ret 1
+end
+ig2 = unlink tmp_p 0 len tmp_p
+if ne ig2 0
+ret 1
+end
+ret 1
+end
+
+fn sync_open_src_reg src_p view uchar * to int
+st = new uchar 128 0
+if ne lstat src_p 0 len src_p st 0 128 0
+ret neg int 1
+end
+if not sync_is_reg_mode sync_stat_mode st
+ret neg int 1
+end
+fd = fopen src_p 0 len src_p sync_o_rd 0
+if lt fd 0
+ret neg int 1
+end
+if ne fstat int fd st 0 128 0
+ig = fclose int fd
+if ne ig 0
+ret neg int 1
+end
+ret neg int 1
+end
+if not sync_is_reg_mode sync_stat_mode st
+ig = fclose int fd
+if ne ig 0
+ret neg int 1
+end
+ret neg int 1
+end
+ret int fd
+end
+
+fn sync_dst_exists dst_p view uchar * to int
+st = new uchar 128 0
+r = lstat dst_p 0 len dst_p st 0 128
+if eq r neg long 2
+ret 0
+end
+if ne r 0
+ret 2
+end
+if not sync_is_reg_mode sync_stat_mode st
+ret 2
+end
+ret 1
+end
+
+fn sync_copy_opened sfd int dst_dir view uchar * dst_p view uchar * to int
+tmp_p = new uchar 2048 0
+tfd = sync_open_tmp dst_dir sync_tmp_ev tmp_p
+if lt tfd 0
+if ne fclose sfd 0
+ret 1
+end
+ret 1
+end
+tul = get sync_tmp_len 0
+if ne sync_stream_copy sfd tfd 0
+if ne unlink tmp_p 0 tul 0
+ret 1
+end
+ret 1
+end
+ret sync_publish_noreplace part tmp_p 0 tul dst_p
+end
+
+fn sync_copy_event src_dir view uchar * dst_dir view uchar * name view uchar * to int
+src_p = new uchar 2048 0
+dst_p = new uchar 2048 0
+if not sync_is_hex32 name
+ret 1
+end
+sl = sync_join_path src_dir name src_p
+if lt sl 0
+ret 1
+end
+dl = sync_join_path dst_dir name dst_p
+if lt dl 0
+ret 1
+end
+sfd = sync_open_src_reg part src_p 0 ulong sl
+if lt sfd 0
+ret 1
+end
+dex = sync_dst_exists part dst_p 0 ulong dl
+if eq dex 1
+ret sx_same_event sfd view part dst_p 0 ulong dl
+end
+if ne dex 0
+closed = fclose sfd
+ret 1
+end
+ret sync_copy_opened sfd dst_dir part dst_p 0 ulong dl
+end
+
+fn sync_dir_entry src_dir view uchar * dst_dir view uchar * pos ulong nlim ulong to long
+namebuf = new uchar 32 0
+if gt add pos 20 nlim
+ret neg long 1
+end
+rlo = ulong get sync_dirbuf add pos 16
+rhi = ulong get sync_dirbuf add pos 17
+reclen = or rlo shl rhi ulong 8
+if or lt reclen 20 gt add pos reclen nlim
+ret neg long 1
+end
+nlen = ulong 0
+found = false
+while lt add add pos 19 nlen add pos reclen bound 512
+if eq get sync_dirbuf add add pos 19 nlen uchar 0
+found = true
+break
+end
+nlen = add nlen 1
+end
+if and found eq nlen 32
+for j ulong 32
+put namebuf j get sync_dirbuf add add pos 19 j
+end
+if sync_is_hex32 namebuf
+if ne sync_copy_event src_dir dst_dir namebuf 0
+ret neg long 2
+end
+end
+end
+ret long reclen
+end
+
+fn sync_dir_oneway src_dir view uchar * dst_dir view uchar * to int
+dfd = fopen src_dir 0 len src_dir sync_o_dir 0
+if lt dfd 0
+ret 1
+end
+had_err = int 0
+while true bound 1000000
+nread = getdnts int dfd sync_dirbuf 0 sync_dirbuf_cap
+if eq nread 0
+break
+end
+if lt nread 0
+had_err = int 1
+break
+end
+pos = ulong 0
+while lt pos ulong nread bound 1024
+step = sync_dir_entry src_dir dst_dir pos ulong nread
+if eq step neg long 1
+had_err = int 1
+break
+end
+if eq step neg long 2
+had_err = int 1
+break
+end
+pos = add pos ulong step
+end
+if ne had_err 0
+break
+end
+end
+if ne fclose int dfd 0
+ret 1
+end
+ret had_err
+end
+
+fn sync_ensure_peer_events peer_dir view uchar * peer_ev edit uchar * out_len edit ulong 1 to int
+st = new uchar 128 0
+el = sync_join_path peer_dir sync_sub_events peer_ev
+if lt el 0
+ret 1
+end
+r = lstat peer_ev 0 ulong el st 0 128
+if eq r neg long 2
+mr = makedir peer_ev 0 ulong el sync_mode_dir
+if and ne mr 0 ne mr neg long 17
+ret 1
+end
+r = lstat peer_ev 0 ulong el st 0 128
+end
+if ne r 0
+ret 1
+end
+if not sync_is_dir_mode sync_stat_mode st
+ret 1
+end
+if sync_matches_root_id st
+ret 1
+end
+put out_len 0 ulong el
+ret 0
+end
+
+fn sync_with_peer root_ev view uchar * peer_dir view uchar * allow_missing int to int
+st = new uchar 128 0
+peer_ev = new uchar 2048 0
+pe_len = new ulong 1 0
+if not sync_path_safe peer_dir
+ret 1
+end
+np = len peer_dir
+if eq get peer_dir sub np 1 uchar 47
+ret 1
+end
+rp = lstat peer_dir 0 np st 0 128
+if ne rp 0
+if and eq allow_missing 1 eq rp neg long 2
+ret 0
+end
+ret 1
+end
+if not sync_is_dir_mode sync_stat_mode st
+ret 1
+end
+if sync_matches_root_id st
+ret 1
+end
+if ne sync_ensure_peer_events peer_dir peer_ev pe_len 0
+ret 1
+end
+err = int 0
+if ne sync_dir_oneway peer_dir root_ev 0
+err = int 1
+end
+if ne sync_dir_oneway part peer_ev 0 get pe_len 0 root_ev 0
+err = int 1
+end
+if ne sync_dir_oneway root_ev part peer_ev 0 get pe_len 0 0
+err = int 1
+end
+ret err
+end
+
+fn sync_read_peers_fd fd int out_bytes edit ulong 1 to int
+extra = new uchar 1 0
+tot = ulong 0
+tries = ulong 0
+err = int 0
+while true bound 65536
+if eq tot sync_peerfile_cap
+got = read fd extra 0 1
+if eq got 0
+break
+end
+if eq got neg long 4
+tries = add tries 1
+if gt tries 64
+err = int 1
+break
+end
+continue
+end
+err = int 1
+break
+end
+got = read fd sync_peerfile tot sub sync_peerfile_cap tot
+if eq got 0
+break
+end
+if lt got 0
+if eq got neg long 4
+tries = add tries 1
+if gt tries 64
+err = int 1
+break
+end
+continue
+end
+err = int 1
+break
+end
+tries = ulong 0
+tot = add tot ulong got
+end
+if ne err 0
+ret 1
+end
+put out_bytes 0 tot
+ret 0
+end
+
+fn sync_read_peers_file cfg_path view uchar * out_bytes edit ulong 1 to int
+st = new uchar 128 0
+r = lstat cfg_path 0 len cfg_path st 0 128
+if eq r neg long 2
+put out_bytes 0 ulong 0
+ret 2
+end
+if ne r 0
+ret 1
+end
+if not sync_is_reg_mode sync_stat_mode st
+ret 1
+end
+fd = fopen cfg_path 0 len cfg_path sync_o_rd 0
+if lt fd 0
+ret 1
+end
+if ne fstat int fd st 0 128 0
+ig = fclose int fd
+if ne ig 0
+ret 1
+end
+ret 1
+end
+if not sync_is_reg_mode sync_stat_mode st
+ig = fclose int fd
+if ne ig 0
+ret 1
+end
+ret 1
+end
+rc = sync_read_peers_fd int fd out_bytes
+if ne fclose int fd 0
+ret 1
+end
+ret rc
+end
+
+fn sync_peers_contains nbytes ulong target view uchar * to bool
+pos = ulong 0
+while lt pos nbytes bound 65536
+ls = pos
+while lt pos nbytes bound 65536
+if eq get sync_peerfile pos uchar 10
+break
+end
+pos = add pos 1
+end
+if eq sub pos ls len target
+same = true
+for i ulong len target bound 4096
+if ne get sync_peerfile add ls i get target i
+same = false
+break
+end
+end
+if same
+ret true
+end
+end
+if lt pos nbytes
+pos = add pos 1
+end
+end
+ret false
+end
+
+fn sync_join_abs cwd_v view uchar * rest view uchar * out_dir edit uchar * to long
+clen = len cwd_v
+rlen = len rest
+if eq rlen 0
+ret neg long 1
+end
+if eq clen 1
+if eq get cwd_v 0 uchar 47
+tot = add 1 rlen
+if or gt tot sync_max_path gt tot len out_dir
+ret neg long 1
+end
+put out_dir 0 uchar 47
+for i ulong rlen bound 4096
+put out_dir add 1 i get rest i
+end
+ret long tot
+end
+end
+tot = add add clen 1 rlen
+if or gt tot sync_max_path gt tot len out_dir
+ret neg long 1
+end
+for i ulong clen bound 4096
+put out_dir i get cwd_v i
+end
+put out_dir clen uchar 47
+for i ulong rlen bound 4096
+put out_dir add add clen 1 i get rest i
+end
+ret long tot
+end
+
+fn sync_join_cwd raw view uchar * out_dir edit uchar * out_len edit ulong 1 to int
+cwdbuf = new uchar 2048 0
+cl = cwd cwdbuf 0 2048
+if lt cl 2
+ret 1
+end
+clen = sub ulong cl 1
+if ne get cwdbuf clen uchar 0
+ret 1
+end
+while gt clen 1 bound 4096
+if ne get cwdbuf sub clen 1 uchar 47
+break
+end
+clen = sub clen 1
+end
+nr = len raw
+if eq nr 1
+if eq get raw 0 uchar 46
+if or gt clen sync_max_path gt clen len out_dir
+ret 1
+end
+for i ulong clen bound 4096
+put out_dir i get cwdbuf i
+end
+put out_len 0 clen
+ret 0
+end
+end
+st = ulong 0
+if gt nr 2
+if eq get raw 0 uchar 46
+if eq get raw 1 uchar 47
+st = ulong 2
+end
+end
+end
+res = sync_join_abs part cwdbuf 0 clen part raw st sub nr st out_dir
+if lt res 0
+ret 1
+end
+put out_len 0 ulong res
+ret 0
+end
+
+fn sync_norm_dir raw view uchar * out_dir edit uchar * out_len edit ulong 1 to int
+if not sync_path_safe raw
+ret 1
+end
+nr = len raw
+while gt nr 1 bound 4096
+if ne get raw sub nr 1 uchar 47
+break
+end
+nr = sub nr 1
+end
+if eq nr 1
+if eq get raw 0 uchar 47
+ret 1
+end
+end
+if eq get raw 0 uchar 47
+if or gt nr sync_max_path gt nr len out_dir
+ret 1
+end
+for i ulong nr bound 4096
+put out_dir i get raw i
+end
+put out_len 0 nr
+ret 0
+end
+ret sync_join_cwd part raw 0 nr out_dir out_len
+end
+
+fn sync_write_peers_atomic root view uchar * cfg_p view uchar * tot ulong to int
+tmp_p = new uchar 2048 0
+pkt = new uchar 4096 0
+tfd = sync_open_tmp root sync_tmp_cfg tmp_p
+if lt tfd 0
+ret 1
+end
+tul = get sync_tmp_len 0
+err = sync_write_peerfile tfd tot
+if eq err 0
+if ne fsync tfd 0
+err = int 1
+end
+end
+if ne fclose tfd 0
+err = int 1
+end
+if ne err 0
+ig = unlink tmp_p 0 tul
+if ne ig 0
+ret 1
+end
+ret 1
+end
+pl = sync_pack_pair part tmp_p 0 tul cfg_p pkt
+if lt pl 0
+ig = unlink tmp_p 0 tul
+if ne ig 0
+ret 1
+end
+ret 1
+end
+if ne renames pkt 0 ulong pl 0 0
+ig = unlink tmp_p 0 tul
+if ne ig 0
+ret 1
+end
+ret 1
+end
+ret 0
+end
+
+fn sync_append_peer root view uchar * norm view uchar * to int
+cfg_p = new uchar 2048 0
+pbytes = new ulong 1 0
+cl = sync_join_path root sync_sub_peers cfg_p
+if lt cl 0
+ret 1
+end
+rrc = sync_read_peers_file part cfg_p 0 ulong cl pbytes
+if eq rrc 1
+ret 1
+end
+cur = get pbytes 0
+if eq rrc 0
+if sync_peers_contains cur norm
+ret 0
+end
+end
+need_nl = false
+if gt cur 0
+if ne get sync_peerfile sub cur 1 uchar 10
+need_nl = true
+end
+end
+extra = add len norm 1
+if need_nl
+extra = add extra 1
+end
+if gt add cur extra sync_peerfile_cap
+ret 1
+end
+if need_nl
+put sync_peerfile cur uchar 10
+cur = add cur 1
+end
+for i ulong len norm bound 4096
+put sync_peerfile add cur i get norm i
+end
+cur = add cur len norm
+put sync_peerfile cur uchar 10
+cur = add cur 1
+ret sync_write_peers_atomic root part cfg_p 0 ulong cl cur
+end
+
+fn sync_validate_peer norm view uchar * to int
+st = new uchar 128 0
+peer_ev = new uchar 2048 0
+pe_len = new ulong 1 0
+if not sync_path_safe norm
+ret 1
+end
+if ne lstat norm 0 len norm st 0 128 0
+ret 1
+end
+if not sync_is_dir_mode sync_stat_mode st
+ret 1
+end
+if sync_matches_root_id st
+ret 1
+end
+ret sync_ensure_peer_events norm peer_ev pe_len
+end
+
+fn sync_do_enroll root view uchar * raw_dir view uchar * to int
+root_ev = new uchar 2048 0
+ev_len = new ulong 1 0
+norm = new uchar 2048 0
+nlen = new ulong 1 0
+if ne sync_check_root root root_ev ev_len 0
+sync_err sync_err_root
+ret 1
+end
+if ne sync_norm_dir raw_dir norm nlen 0
+sync_err sync_err_dir
+ret 1
+end
+nul = get nlen 0
+if ne sync_validate_peer part norm 0 nul 0
+sync_err sync_err_dir
+ret 1
+end
+if ne sync_append_peer root part norm 0 nul 0
+sync_err sync_err_io
+ret 1
+end
+ret 0
+end
+
+fn sync_reconcile_buf root_ev view uchar * nbytes ulong is_auto int to int
+linebuf = new uchar 2048 0
+pos = ulong 0
+peers = ulong 0
+had_err = int 0
+while lt pos nbytes bound 65536
+ls = pos
+while lt pos nbytes bound 65536
+if eq get sync_peerfile pos uchar 10
+break
+end
+pos = add pos 1
+end
+llen = sub pos ls
+if gt llen 0
+peers = add peers 1
+if gt llen sync_max_path
+had_err = int 1
+else
+for i ulong llen bound 4096
+put linebuf i get sync_peerfile add ls i
+end
+if ne sync_with_peer root_ev part linebuf 0 llen is_auto 0
+had_err = int 1
+end
+end
+end
+if lt pos nbytes
+pos = add pos 1
+end
+end
+if eq peers 0
+if eq is_auto 1
+ret 0
+end
+sync_err sync_err_nopeer
+ret 1
+end
+if and ne had_err 0 eq is_auto 0
+sync_err sync_err_io
+end
+ret had_err
+end
+
+fn sync_reconcile root view uchar * is_auto int to int
+root_ev = new uchar 2048 0
+ev_len = new ulong 1 0
+cfg_p = new uchar 2048 0
+pbytes = new ulong 1 0
+if ne sync_check_root root root_ev ev_len 0
+if eq is_auto 0
+sync_err sync_err_root
+end
+ret 1
+end
+cl = sync_join_path root sync_sub_peers cfg_p
+if lt cl 0
+if eq is_auto 0
+sync_err sync_err_root
+end
+ret 1
+end
+rrc = sync_read_peers_file part cfg_p 0 ulong cl pbytes
+if eq rrc 2
+if eq is_auto 1
+ret 0
+end
+sync_err sync_err_nopeer
+ret 1
+end
+if ne rrc 0
+if eq is_auto 0
+sync_err sync_err_io
+end
+ret 1
+end
+ret sync_reconcile_buf part root_ev 0 get ev_len 0 get pbytes 0 is_auto
+end
+
+fn sync_auto root view uchar * to int
+ret sync_reconcile root 1
+end
+
+fn sync_run root view uchar * to int
+cmd = new uchar 32 0
+arg = new uchar 2048 0
+ac = long sx_ac
+if lt ac 2
+sync_err sync_err_usage
+ret 1
+end
+cl = argread sx_arg 1 cmd 0 32
+if le cl 0
+sync_err sync_err_usage
+ret 1
+end
+if sync_eq part cmd 0 ulong cl sync_cmd_enroll
+if ne ac 3
+sync_err sync_err_usage
+ret 1
+end
+al = argread sx_arg 2 arg 0 2048
+if le al 0
+sync_err sync_err_dir
+ret 1
+end
+ret sync_do_enroll root part arg 0 ulong al
+end
+if sync_eq part cmd 0 ulong cl sync_cmd_sync
+if ne ac 2
+sync_err sync_err_usage
+ret 1
+end
+ret sync_reconcile root 0
+end
+sync_err sync_err_usage
+ret 1
+end

@@ -1,0 +1,89 @@
+note SPDX-License-Identifier: MIT
+note Machine-wide quota locks via Linux abstract AF_UNIX sockets (bind-only, CLOEXEC).
+note Expects external constant: const hive_width int 6
+
+const boxlock_af_unix int 1
+const boxlock_sock_stream_cloexec int 524289
+const boxlock_max_width int 1024
+const boxlock_eaddrinuse long -98
+const boxlock_fd_max long 2147483647
+
+text boxlock_prefix "symphony.sym.boxlock.v1."
+
+fn boxlock_fill_addr buf edit uchar 48 slot ulong to ulong
+put buf 0 1
+put buf 1 0
+put buf 2 0
+plen = len boxlock_prefix
+for i ulong plen bound 32
+put buf add i 3 get boxlock_prefix i
+end
+pos = add plen 3
+put buf pos uchar add 48 rem div slot 1000 10
+put buf add pos 1 uchar add 48 rem div slot 100 10
+put buf add pos 2 uchar add 48 rem div slot 10 10
+put buf add pos 3 uchar add 48 rem slot 10
+ret add pos 4
+end
+
+fn boxlock_take to int
+addr = new uchar 48 0
+if or le hive_width 0 gt hive_width boxlock_max_width
+ret neg int 1
+end
+limit = ulong hive_width
+for slot ulong limit bound 1024
+alen = boxlock_fill_addr edit addr slot
+fd = socknew boxlock_af_unix boxlock_sock_stream_cloexec 0
+if lt fd 0
+ret neg int 1
+end
+if gt fd boxlock_fd_max
+ret neg int 1
+end
+r = bind int fd addr 0 alen
+if eq r 0
+ret int fd
+end
+c = fclose int fd
+if ne c 0
+ret neg int 1
+end
+if ne r boxlock_eaddrinuse
+ret neg int 1
+end
+end
+ret neg int 2
+end
+
+fn boxlock_free to int
+addr = new uchar 48 0
+if or le hive_width 0 gt hive_width boxlock_max_width
+ret neg int 1
+end
+limit = ulong hive_width
+avail = int 0
+for slot ulong limit bound 1024
+alen = boxlock_fill_addr edit addr slot
+fd = socknew boxlock_af_unix boxlock_sock_stream_cloexec 0
+if lt fd 0
+ret neg int 1
+end
+if gt fd boxlock_fd_max
+ret neg int 1
+end
+r = bind int fd addr 0 alen
+c = fclose int fd
+if ne c 0
+ret neg int 1
+end
+if eq r 0
+avail = add avail 1
+else
+if ne r boxlock_eaddrinuse
+ret neg int 1
+end
+end
+end
+ret avail
+end

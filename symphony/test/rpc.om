@@ -1,0 +1,6 @@
+note SPDX-License-Identifier: MIT
+note Use the local note handler instead of inference so RPC framing is tested offline.
+fn main to int
+put sx_mode 0 2
+ret sx_entry 0
+end

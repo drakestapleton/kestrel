@@ -1,0 +1,339 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+note Plain terminals get a text name, a prompt and a model line, and keep
+note their scrollback. A host with surface support draws the panel instead.
+text ui_osc_start "]7501;state="
+text ui_osc_app ":app=Symphony"
+text ui_osc_model ":model="
+text ui_osc_idle "idle"
+text ui_osc_work "working"
+text ui_osc_done "done"
+text ui_osc_error "error"
+text ui_osc_clear "clear"
+text ui_colormode "[1;38;5;99m"
+text ui_cyan "[38;5;44m"
+text ui_blue "[38;5;69m"
+text ui_light "[1m"
+text ui_dim "[2m"
+text ui_warning "[38;5;215m"
+text ui_plain "[0m"
+text ui_erase "[2K"
+text ui_hide "[?25l"
+text ui_show "[?25h"
+text ui_paste_on "[?2004h"
+text ui_paste_off "[?2004l"
+text ui_back "[1A"
+text ui_hr "─"
+text ui_left " S "
+text ui_sep " › "
+text ui_mark "⬢ "
+text ui_folder "▱ "
+text ui_brand "    Symphony"
+text ui_meta " Omega · local"
+text ui_tutorial "Tip: /help for commands · /new to start over"
+text ui_greet "What are we cooking?"
+text ui_agent "Symphony  "
+text ui_you "You  "
+text ui_bottom "╰─ "
+text ui_busy_line "Thinking…   Esc to stop"
+text ui_left_move "["
+text ui_end_move "D"
+text ui_dot "…"
+global ui_cols ulong 1
+global ui_redrew ulong 1
+global ui_tty_label uchar 4096
+global ui_tty_n ulong 1
+
+fn ui_byte b uchar to void
+  buf = new uchar 1 0
+  put buf 0 b
+  sx_write 1 buf
+end
+
+fn ui_newline to void
+  ui_byte 13
+  ui_byte 10
+end
+
+fn ui_ansi s view uchar * to void
+  ui_byte 27
+  sx_write 1 s
+end
+
+fn ui_report status view uchar * to void
+  ui_ansi ui_osc_start
+  sx_write 1 status
+  sx_write 1 ui_osc_app
+  n = get ks_model_n 0
+  ok = gt n 0
+  for i ulong n
+    b = get ks_model i
+    if or eq b 58 eq b 37
+      ok = false
+    end
+  end
+  if ok
+    sx_write 1 ui_osc_model
+    sx_write 1 view part ks_model 0 n
+  end
+  ui_byte 7
+end
+
+fn ui_dimensions to void
+  size = new uchar 8 0
+  columns = ulong 80
+  if eq devctl 0 uint 21523 size 0 8 0
+    n = add ulong get size 2 shl ulong get size 3 8
+    if ne n 0
+      columns = n
+    end
+  end
+  put ui_cols 0 columns
+end
+
+fn ui_raw to bool
+  raw = new uchar 36 0
+  if ne devctl 0 uint 21505 raw 0 36 0
+    ret false
+  end
+  for j ulong 36
+    put ui_saved j get raw j
+  end
+  for j ulong 8
+    put raw j 0
+  end
+  for j ulong 4
+    put raw add j 12 0
+  end
+  put raw 22 0
+  put raw 23 1
+  ret eq devctl 0 uint 21506 raw 0 36 0
+end
+
+fn ui_restore to bool
+  raw = new uchar 36 0
+  for j ulong 36
+    put raw j get ui_saved j
+  end
+  ret eq devctl 0 uint 21506 raw 0 36 0
+end
+
+fn ui_number n ulong to void
+  digits = new uchar 21 0
+  k = atlas_put_ulong digits 0 n
+  if gt k 0
+    sx_write 1 view part digits 0 ulong k
+  end
+end
+
+fn ui_indent width ulong to void
+  if gt get ui_cols 0 width
+    for i ulong div sub get ui_cols 0 width 2
+      ui_byte 32
+    end
+  end
+end
+
+note A plain text name. No artwork from either upstream project.
+fn ui_wordmark to void
+  ui_dimensions
+  ui_newline
+  ui_indent 16
+  ui_ansi ui_light
+  sx_write 1 ui_brand
+  ui_ansi ui_plain
+  ui_newline
+  ui_indent 16
+  ui_ansi ui_dim
+  sx_write 1 ui_meta
+  ui_ansi ui_plain
+  ui_newline
+  if gt get ui_cols 0 48
+    ui_newline
+    ui_indent 43
+    ui_ansi ui_dim
+    sx_write 1 ui_tutorial
+    ui_ansi ui_plain
+    ui_newline
+  end
+  ui_newline
+end
+
+fn ui_tty_safe b view uchar * to void
+  note Never replay escape or control bytes supplied by the model or files.
+  for i ulong len b
+    c = get b i
+    if eq c 10
+      ui_newline
+    else
+      if eq c 9
+        ui_byte 32
+      else
+        if and ge c 32 ne c 127
+          ui_byte c
+        end
+      end
+    end
+  end
+end
+
+fn ui_line_reset to void
+  ui_byte 13
+  ui_ansi ui_erase
+  if ne get ui_redrew 0 0
+    ui_ansi ui_back
+    ui_ansi ui_erase
+  end
+  put ui_redrew 0 0
+end
+
+fn ui_prompt_bar to void
+  w = get ui_cols 0
+  ui_ansi ui_colormode
+  sx_write 1 ui_left
+  used = ulong 3
+  ui_ansi ui_plain
+  n = get ks_model_n 0
+  if gt w add n 10
+    ui_ansi ui_dim
+    sx_write 1 ui_sep
+    ui_ansi ui_plain
+    ui_ansi ui_cyan
+    sx_write 1 ui_mark
+    used = add used 5
+    if gt n 0
+      sx_write 1 view part ks_model 0 n
+      used = add used n
+    else
+      if ui_probing
+        if gt w add len ks_wait_label used
+          sx_write 1 ks_wait_label
+          used = add used len ks_wait_label
+        end
+      else
+      if gt w add len ks_idle_model used
+        sx_write 1 ks_idle_model
+        used = add used len ks_idle_model
+      end
+      end
+    end
+    ui_ansi ui_plain
+  end
+  ui_ansi ui_dim
+  dir = get ui_tty_n 0
+  if and gt dir 0 gt w add add used mul dir 2 10
+    sx_write 1 ui_sep
+    sx_write 1 ui_folder
+    ui_tty_safe view part ui_tty_label 0 dir
+    used = add used add dir 5
+  end
+  ui_byte 32
+  if gt w add used 2
+    for j ulong sub w add used 2
+      sx_write 1 ui_hr
+    end
+  end
+  ui_ansi ui_plain
+  ui_newline
+end
+
+fn ui_tty_draw to void
+  ui_dimensions
+  ui_ansi ui_hide
+  ui_line_reset
+  ui_prompt_bar
+  put ui_redrew 0 1
+  ui_ansi ui_blue
+  sx_write 1 ui_bottom
+  ui_ansi ui_plain
+  n = get ui_count 0
+  w = get ui_cols 0
+  if eq n 0
+    ui_ansi ui_dim
+    if ui_sending
+      if gt w add len ui_busy_line 5
+        sx_write 1 ui_busy_line
+      end
+    else
+      if gt w add len ui_greet 5
+        sx_write 1 ui_greet
+      end
+    end
+    ui_ansi ui_plain
+    ui_byte 13
+    ui_ansi ui_blue
+    sx_write 1 ui_bottom
+    ui_ansi ui_plain
+  else
+    from = ulong 0
+    span = ulong 1
+    if gt w 6
+      span = sub w 6
+    end
+    cursor = get ui_offset 0
+    if gt cursor span
+      from = sub cursor span
+      while lt from n bound 65536
+        if ne and get ui_typed from 192 128
+          break
+        end
+        from = add from 1
+      end
+    end
+    if gt from 0
+      sx_write 1 ui_dot
+    end
+    to_pos = add from span
+    if gt to_pos n
+      to_pos = n
+    end
+    if lt to_pos n
+      while gt to_pos from bound 65536
+        if ne and get ui_typed to_pos 192 128
+          break
+        end
+        to_pos = sub to_pos 1
+      end
+    end
+    for i ulong sub to_pos from
+      c = get ui_typed add from i
+      if or lt c 32 eq c 127
+        ui_byte 32
+      else
+        ui_byte c
+      end
+    end
+    if gt to_pos cursor
+      ui_ansi ui_left_move
+      ui_number sub ui_utf16 to_pos ui_utf16 cursor
+      sx_write 1 ui_end_move
+    end
+  end
+  ui_ansi ui_show
+  put ui_changed 0 0
+end
+
+fn ui_tty_post s view uchar * to void
+  ui_line_reset
+  ui_ansi ui_cyan
+  sx_write 1 ui_you
+  ui_ansi ui_plain
+  ui_tty_safe s
+  ui_newline
+  ui_tty_draw
+end
+
+fn ui_tty_answer code int to void
+  ui_line_reset
+  if eq code 0
+    ui_ansi ui_colormode
+  else
+    ui_ansi ui_warning
+  end
+  sx_write 1 ui_agent
+  ui_ansi ui_plain
+  ui_tty_safe view part ks_result 0 get ks_result_n 0
+  ui_newline
+  ui_newline
+  ui_tty_draw
+end

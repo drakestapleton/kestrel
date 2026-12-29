@@ -1,0 +1,26 @@
+note SPDX-License-Identifier: MIT
+note Infix and prefix are two native surfaces of the same Omega release.
+text oi_env "SYMPHONY_FMT="
+text oi_surface_env "SYMPHONY_SURFACE="
+text oi_prefix_val "prefix"
+text oi_path "/.local/opt/symphony/om-fmt"
+text oi_flag "--to-prefix"
+text oi_reverse "--to-infix"
+text oi_comment "//"
+text oi_missing "Cannot verify the Omega formatter. Check the Symphony installation."
+text oi_invalid "Invalid infix Omega. Use typed arguments, braces, explicit return and fn main() -> int. Declare with s = int(0), never var or let."
+text oi_guide "Write executable Omegese in Omega's native infix syntax. Start with om2. Syntax: fn name(x: int, y: int) -> int { return x + y }. Call it with parentheses: return name(2, 4). Use + - * / % == != < <= > >= && ||. Types: int long ulong uchar. Assignment declares a variable, without var or let. Type a standalone initial value: s = int(0). No imports or libraries. Example for a different task:\n"
+text oi_loop "\nfor i: int in 0..n { ... } starts at 0 and excludes n. To visit 1 through n use x = i + 1. A for loop can only start at 0. For any other start use while: i = int(2) then while i < n bound 1000000 { ... i = i + 1 }. Use while condition bound 1000000 { ... } for a conditional loop.\n"
+text oi_range_error "error 12:"
+text oi_range_fix "Unsupported range, bound or number. A for loop can only start at 0. Replace a loop such as for i in 2..n with: i = int(2) then while i < n bound 1000000 { ... i = i + 1 }. Change every such loop. A bound must be a positive number."
+text oi_io "\nread and write return long. Index bytes with ulong indices. Byte values are uchar. Always assign the result of write. Keep the requested size and check empty input.\n"
+text oi_print "\nThe supplied helper print_num(x: ulong) -> int prints an unsigned decimal line and returns 0. Use return print_num(ulong(total)). Do not define it.\n"
+text oi_tally "\nFor a count increment the total by 1 per match. For a sum add the value. Do not confuse a numeric exit status with printing text. Check every alternative in the task.\n"
+text oi_task "\nTask: Output just one complete infix Omega program with fn main() -> int. Use these exact braces and type annotations even if a function name or old source uses prefix notation. No prose or fences. Preserve the requested behavior, inputs and function names. Do not hardcode test results.\n"
+text oi_fix "\nRewrite the corrected program in infix Omega. The previous program and diagnostics may be in canonical prefix form. Return the complete infix source, with braces.\n"
+text oi_id_types "uchar|ushort|uint|ulong|byte|short|int|long|f32|f64|bool"
+text oi_to "to"
+text oi_open_paren "("
+text oi_end_params ") -> "
+global oi_fd int 1
+global oi_style ulong 1

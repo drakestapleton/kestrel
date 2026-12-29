@@ -1,0 +1,362 @@
+om2
+note SPDX-License-Identifier: MIT
+note Pure-OM-2 ephemeral AF_UNIX mock Kestrel daemon.proto server for local tests.
+note Speaks 4-byte LE framed Proto3 Request.Hello -> Reply.Welcome -> Request.Open -> Reply.Open.
+note Usage: daemon_open_mock SOCKET_PATH CAPTURE_FILE ok|unrouted|fail [COUNT]
+
+const dm_af_unix int 1
+const dm_sock_stream int 524289
+const dm_o_create int 557249
+const dm_mode_rw int 384
+text dm_ok "ok"
+text dm_unrouted "unrouted"
+text dm_rep_ok "{\"reply\":\"opened\",\"blocks\":[9]}"
+text dm_rep_unrouted "{\"unrouted\":true}"
+text dm_rep_fail "{\"reply\":\"failed\",\"error\":\"mock denied\"}"
+text dm_nl "\n"
+
+fn dm_eq a view uchar * b view uchar * to bool
+if ne len a len b
+ret false
+end
+for i ulong len a bound 64
+if ne get a i get b i
+ret false
+end
+end
+ret true
+end
+
+fn dm_write_all fd int data view uchar * to bool
+tot = len data
+off = ulong 0
+while lt off tot bound 65536
+w = write fd data off sub tot off
+if gt w long 0
+off = add off ulong w
+else
+if ne w neg long 4
+ret false
+end
+end
+end
+ret true
+end
+
+fn dm_read_exact fd int dst edit uchar * want ulong to bool
+got = ulong 0
+while lt got want bound 65536
+r = read fd dst got sub want got
+if lt r 0
+if eq r neg long 4
+continue
+end
+ret false
+end
+if eq r 0
+ret false
+end
+got = add got ulong r
+end
+ret eq got want
+end
+
+fn dm_parse_count s view uchar * to ulong
+n = len s
+if or eq n 0 gt n 6
+ret 0
+end
+acc = ulong 0
+for i ulong n bound 6
+b = get s i
+if or lt b 48 gt b 57
+ret 0
+end
+acc = add mul acc 10 ulong sub b 48
+end
+ret acc
+end
+
+fn dm_copy src view uchar * dst edit uchar * cap ulong to ulong
+n = len src
+if gt n cap
+ret 0
+end
+for i ulong n bound 512
+put dst i get src i
+end
+ret n
+end
+
+fn dm_read_frame fd int buf edit uchar * cap ulong to long
+hdr = new uchar 4 0
+if not dm_read_exact fd edit hdr 4
+ret neg long 1
+end
+flen = or or ulong get hdr 0 shl ulong get hdr 1 8 or shl ulong get hdr 2 16 shl ulong get hdr 3 24
+if or eq flen 0 gt flen cap
+ret neg long 1
+end
+if not dm_read_exact fd buf flen
+ret neg long 1
+end
+ret long flen
+end
+
+fn dm_pb_varint buf view uchar * pos ulong lim ulong out_val edit ulong * to ulong
+acc = ulong 0
+sh = ulong 0
+p = pos
+for step ulong 10 bound 10
+if ge p lim
+ret add lim 1
+end
+b = ulong get buf p
+p = add p 1
+acc = or acc shl and b 127 sh
+if eq and b 128 0
+put out_val 0 acc
+ret p
+end
+sh = add sh 7
+end
+ret add lim 1
+end
+
+fn dm_put_varint dst edit uchar * pos ulong v ulong to ulong
+cur = v
+p = pos
+for step ulong 10 bound 10
+low = and cur 127
+cur = shr cur 7
+if gt cur 0
+put dst p uchar or low 128
+p = add p 1
+else
+put dst p uchar low
+p = add p 1
+break
+end
+end
+ret p
+end
+
+fn dm_put_u32le dst edit uchar * v ulong to void
+put dst 0 uchar and v 255
+put dst 1 uchar and shr v 8 255
+put dst 2 uchar and shr v 16 255
+put dst 3 uchar and shr v 24 255
+end
+
+fn dm_send_large_welcome fd int to bool
+note Send a >20 KiB Welcome frame so client drain logic is exercised.
+pad_len = ulong 20000
+wbuf = new uchar 20100 0
+p = ulong 4
+put wbuf p 10
+p = add p 1
+note Inner Welcome: field 7 version=98 (2B) + field 99 padding bytes (tag 2B + len 3B + 20000B).
+inner_len = add 2 add 5 pad_len
+p = dm_put_varint edit wbuf p inner_len
+put wbuf p 56
+p = add p 1
+put wbuf p 98
+p = add p 1
+p = dm_put_varint edit wbuf p 794
+p = dm_put_varint edit wbuf p pad_len
+for i ulong pad_len bound 20000
+put wbuf add p i 65
+end
+p = add p pad_len
+dm_put_u32le edit wbuf sub p 4
+ret dm_write_all fd view part wbuf 0 p
+end
+
+fn dm_send_open_reply fd int req_id ulong rep view uchar * to bool
+obuf = new uchar 512 0
+p = ulong 4
+p = dm_put_varint edit obuf p 226
+rlen = len rep
+inner_len = add 4 rlen
+if ge rlen 128
+inner_len = add inner_len 1
+end
+p = dm_put_varint edit obuf p inner_len
+put obuf p 8
+p = add p 1
+p = dm_put_varint edit obuf p req_id
+put obuf p 18
+p = add p 1
+p = dm_put_varint edit obuf p rlen
+for i ulong rlen bound 400
+put obuf add p i get rep i
+end
+p = add p rlen
+dm_put_u32le edit obuf sub p 4
+ret dm_write_all fd view part obuf 0 p
+end
+
+fn dm_handle_conn conn int cfd int mode ulong to bool
+buf = new uchar 8192 0
+hn = dm_read_frame conn edit buf 8192
+if le hn 2
+ret false
+end
+if ne get buf 0 10
+ret false
+end
+if not dm_send_large_welcome conn
+ret false
+end
+on = dm_read_frame conn edit buf 8192
+if le on 4
+ret false
+end
+lim = ulong on
+key = new ulong 1 0
+mlen = new ulong 1 0
+p1 = dm_pb_varint view part buf 0 lim 0 lim edit key
+if gt p1 lim
+ret false
+end
+if ne get key 0 290
+ret false
+end
+p2 = dm_pb_varint view part buf 0 lim p1 lim edit mlen
+if gt p2 lim
+ret false
+end
+mend = add p2 get mlen 0
+if gt mend lim
+ret false
+end
+ipos = p2
+req_id = ulong 0
+joff = ulong 0
+jlen = ulong 0
+ik = new ulong 1 0
+iv = new ulong 1 0
+while lt ipos mend bound 32
+ip1 = dm_pb_varint view part buf 0 lim ipos mend edit ik
+if gt ip1 mend
+ret false
+end
+k = get ik 0
+if eq k 8
+ip2 = dm_pb_varint view part buf 0 lim ip1 mend edit iv
+if gt ip2 mend
+ret false
+end
+req_id = get iv 0
+ipos = ip2
+else
+if eq k 18
+ip2 = dm_pb_varint view part buf 0 lim ip1 mend edit iv
+if gt ip2 mend
+ret false
+end
+rv = get iv 0
+if gt rv sub mend ip2
+ret false
+end
+joff = ip2
+jlen = rv
+ipos = add ip2 rv
+else
+ret false
+end
+end
+end
+if or eq req_id 0 eq jlen 0
+ret false
+end
+if not dm_write_all cfd view part buf joff jlen
+ret false
+end
+if not dm_write_all cfd dm_nl
+ret false
+end
+if eq mode 0
+ret dm_send_open_reply conn req_id dm_rep_ok
+end
+if eq mode 1
+ret dm_send_open_reply conn req_id dm_rep_unrouted
+end
+ret dm_send_open_reply conn req_id dm_rep_fail
+end
+
+fn main to int
+if or lt argcnt 4 gt argcnt 5
+ret 64
+end
+count = ulong 1
+if eq argcnt 5
+count = dm_parse_count argview 4
+if or eq count 0 gt count 16
+ret 64
+end
+end
+mode = ulong 2
+if dm_eq argview 3 dm_ok
+mode = 0
+else
+if dm_eq argview 3 dm_unrouted
+mode = 1
+end
+end
+sp = new uchar 128 0
+slen = dm_copy argview 1 sp 106
+if eq slen 0
+ret 64
+end
+cp = new uchar 512 0
+clen = dm_copy argview 2 cp 500
+if eq clen 0
+ret 64
+end
+sun = new uchar 128 0
+put sun 0 1
+put sun 1 0
+for i ulong slen bound 108
+put sun add i 2 get sp i
+end
+put sun add slen 2 0
+ig = unlink sp 0 slen
+fd = socknew dm_af_unix dm_sock_stream 0
+if lt fd 0
+ret 74
+end
+if ne bind int fd sun 0 add slen 3 0
+c = fclose int fd
+ret 74
+end
+if ne listen int fd 8 0
+c = fclose int fd
+ret 74
+end
+ig2 = unlink cp 0 clen
+cfd = fopen cp 0 clen dm_o_create dm_mode_rw
+if lt cfd 0
+c = fclose int fd
+ret 74
+end
+ok_all = true
+for iter ulong count bound 16
+conn = accept int fd 0
+if lt conn 0
+ok_all = false
+break
+end
+if not dm_handle_conn int conn int cfd mode
+ok_all = false
+end
+cc = fclose int conn
+end
+c1 = fclose int cfd
+c2 = fclose int fd
+u = unlink sp 0 slen
+if not ok_all
+ret 1
+end
+ret 0
+end

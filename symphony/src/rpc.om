@@ -1,0 +1,122 @@
+note SPDX-License-Identifier: MIT
+note Each saved turn contains a user and an assistant message.
+fn sr_message_count to ulong
+ret mul get protocols_state 3 2
+end
+
+fn sr_begin to int
+put sr_welcome 0 1
+ret protocols_run sx_rpc
+end
+
+fn sr_notify to void
+ob_txt sr_ready
+ob_u64 protocols_c_line
+ob_txt sr_end
+ob_flush
+end
+
+fn sr_remember qlen ulong to void
+protocols_out_reset
+if gt get protocols_state 3 0
+protocols_out_byte 44
+end
+protocols_out_slice sr_user
+for i ulong qlen
+protocols_out_json_esc_byte get protocols_str1 i
+end
+protocols_out_slice sr_bot
+protocols_out_json_ans
+protocols_out_slice sr_done
+sx_write get sr_history 0 view part protocols_out 0 get protocols_outlen 0
+end
+
+fn sr_query jr bool to bool
+messages = protocols_eq_meth sr_get
+if not or messages protocols_eq_meth sr_stats
+ret false
+end
+protocols_out_reset
+if jr
+protocols_out_slice protocols_t_jr_pfx
+protocols_out_id
+protocols_out_slice protocols_t_jr_res
+else
+sr_success
+end
+if messages
+fd = get sr_history 0
+if lt fseek fd 0 0 0
+exit 74
+end
+protocols_out_slice sr_list
+sx_write 1 view part protocols_out 0 get protocols_outlen 0
+while true bound 9223372036854775807
+n = read fd sx_io 0 len sx_io
+if lt n 0
+exit 74
+end
+if eq n 0
+break
+end
+sx_write 1 view part sx_io 0 ulong n
+end
+sx_write 1 sr_tail
+else
+cnt = get protocols_state 3
+protocols_out_slice sr_start
+protocols_out_u64 get sr_generation 0
+protocols_out_slice sr_users
+protocols_out_u64 cnt
+protocols_out_slice sr_answer
+protocols_out_u64 cnt
+protocols_out_slice sr_count
+protocols_out_u64 sr_message_count
+protocols_out_slice sr_close
+sx_write 1 view part protocols_out 0 get protocols_outlen 0
+end
+ret true
+end
+
+fn sr_success to void
+protocols_out_slice protocols_t_omp_r1
+protocols_out_meth
+if eq get protocols_hasid 0 1
+protocols_out_slice protocols_t_omp_id
+protocols_out_id
+protocols_out_slice protocols_t_omp_ok
+else
+protocols_out_slice protocols_t_omp_ok_noid
+end
+end
+
+note Carly sends an unqualified reset. Refuse unsupported session options before discarding history.
+fn sr_new_session os ulong oe ulong to void
+if or ne protocols_obj_find os oe sr_parent 0 ne protocols_obj_find os oe protocols_t_session_id 0
+protocols_emit_omp_err protocols_t_err_params
+ret
+end
+fd = int memfd sx_label 0 len sx_label 1
+if lt fd 0
+protocols_emit_omp_err sr_failed
+ret
+end
+old = get sr_history 0
+if ne get cp_enabled 0 0
+if not cp_new_rpc
+slot_close fd
+protocols_emit_omp_err cp_failure
+ret
+end
+else
+put sr_generation 0 add get sr_generation 0 1
+end
+put sr_history 0 fd
+put protocols_state 3 0
+rc = fclose old
+protocols_out_reset
+sr_success
+protocols_out_slice sr_created
+protocols_out_slice protocols_t_obj_end
+fl = protocols_out_flush
+end

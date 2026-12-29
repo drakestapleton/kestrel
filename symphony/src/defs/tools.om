@@ -1,0 +1,80 @@
+note SPDX-License-Identifier: MIT
+const tools_o_rdonly int 0
+const tools_o_wronly int 1
+const tools_o_rdwr int 2
+const tools_o_creat int 64
+const tools_o_excl int 128
+const tools_o_dir int 16384
+const tools_o_nofol int 32768
+const tools_mode_dir int 448
+const tools_mode_priv int 384
+const tools_mode_file int 420
+const tools_ifmt ulong 61440
+const tools_ifreg ulong 32768
+const tools_ifdir ulong 16384
+const tools_lock_ex int 2
+const tools_lock_un int 8
+const tools_eintr long -4
+const tools_enoent long -2
+text tools_dot "."
+text tools_sym_dir ".sym"
+text tools_sym_lock ".sym/lock"
+text tools_sym_head ".sym/head"
+text tools_sym_htmp ".sym/head.tmp"
+text tools_sym_mpfx ".sym/m_"
+text tools_sym_msfx ".bin"
+text tools_sym_mtmp ".sym/m.tmp"
+text tools_sym_bpfx ".sym/b_"
+text tools_sym_bsfx ".dat"
+text tools_mag_head "SYMH0001"
+text tools_mag_meta "SYMM0001"
+text tools_colon ":"
+text tools_nl "\n"
+text tools_err_usage "tools: usage: sym read|write|edit|undo|grep|ls ...\n"
+text tools_err_path "tools: invalid or unsafe path\n"
+text tools_err_sym "tools: unsafe or inaccessible .sym directory\n"
+text tools_err_io "tools: i/o error\n"
+text tools_err_edit0 "tools: edit target not found\n"
+text tools_err_edit2 "tools: edit target ambiguous\n"
+text tools_err_noun "tools: nothing to undo\n"
+text tools_err_chg "tools: undo refused: file changed since edit\n"
+text tools_err_bak "tools: undo refused: backup integrity failed\n"
+text tools_err_conc "tools: write refused: file changed concurrently\n"
+text tools_err_arg "tools: invalid or oversized argument\n"
+global tools_path uchar 4096
+global tools_subp uchar 4096
+global tools_subp2 uchar 64
+global tools_a1 uchar 131072
+global tools_a2 uchar 131072
+global tools_io uchar 65536
+global tools_st uchar 128
+global tools_st2 uchar 128
+global tools_pkt uchar 256
+global tools_hdr uchar 16
+global tools_meta uchar 4352
+global tools_meta2 uchar 4352
+global tools_num uchar 32
+global tools_orig uchar *
+global tools_new uchar *
+global tools_ls_buf uchar *
+global tools_ls_off ulong *
+global tools_ls_len ulong *
+global tools_lens ulong 8
+global tools_ls_used ulong 1
+global tools_lock_fd long 1
+global tools_sha_ready ulong 1
+global tools_sha_k uint 64
+global tools_sha_h uint 8
+global tools_sha_v uint 8
+global tools_sha_w uint 64
+global tools_sha_blk uchar 64
+global tools_sha_out uchar 32
+global tools_sha_orig uchar 32
+global tools_sha_post uchar 32
+global tools_mf ulong 16
+global tools_last_commit ulong 1
+global tools_last_stamp uchar 32
+global tools_snap ulong 8
+global tools_lchk ulong 4
+global tools_reviewed ulong 1
+global tools_changed ulong 1

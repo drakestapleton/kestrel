@@ -1,0 +1,934 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+note Client for an optional Cortex notes service. Off until the person sets
+note SYM_CORTEX_PORT and CORTEX_TOKEN. Loopback only, with no default port.
+note Never logs, prints, or persists CORTEX_TOKEN.
+
+fn cx_parse_ulong s view uchar * to ulong
+if eq len s 0
+ret 0
+end
+v = ulong 0
+for i ulong len s bound 20
+c = get s i
+if or lt c 48 gt c 57
+ret 0
+end
+v = add mul v 10 ulong sub c 48
+end
+ret v
+end
+
+fn cx_get_port to ulong
+buf = new uchar 32 0
+n = sx_env cx_env_port buf
+if eq n 0
+ret 0
+end
+p = cx_parse_ulong view part buf 0 n
+if or eq n 0 or gt n 5 gt p 65535
+ret 0
+end
+ret p
+end
+
+fn cx_get_space dst edit uchar * to ulong
+n = sx_env cx_env_space dst
+ret n
+end
+
+note Recall during chat needs an exact, explicit yes.
+fn cx_recall_on to bool
+buf = new uchar 32 0
+n = sx_env cx_env_auto buf
+ret sx_equal view part buf 0 n cx_val_one
+end
+
+fn cx_load_tok to ulong
+tmp = new uchar 512 0
+n = sx_env cx_env_tok tmp
+for i ulong n bound 512
+put cx_tok_buf i get tmp i
+end
+put cx_tok_len 0 n
+ret n
+end
+
+fn cx_wipe_tok to void
+for i ulong 512
+put cx_tok_buf i 0
+end
+put cx_tok_len 0 0
+end
+
+fn cx_put_tok dst edit uchar * pos ulong to long
+tlen = get cx_tok_len 0
+p = long pos
+for i ulong tlen bound 512
+p = atlas_put_byte dst ulong p get cx_tok_buf i
+if lt p 0
+ret -1
+end
+end
+ret p
+end
+
+fn cx_http_post port ulong head view uchar * body view uchar * resp edit uchar * to long
+req = new uchar 65536 0
+p = atlas_put_bytes req 0 head
+if lt p 0
+ret -2
+end
+p = atlas_put_crlf req ulong p
+if lt p 0
+ret -2
+end
+p = atlas_put_bytes req ulong p atlas_hdr_host
+if lt p 0
+ret -2
+end
+p = atlas_put_ulong req ulong p port
+if lt p 0
+ret -2
+end
+p = atlas_put_crlf req ulong p
+if lt p 0
+ret -2
+end
+if gt get cx_tok_len 0 0
+p = atlas_put_bytes req ulong p cx_hdr_auth
+if lt p 0
+ret -2
+end
+p = cx_put_tok req ulong p
+if lt p 0
+ret -2
+end
+p = atlas_put_crlf req ulong p
+if lt p 0
+ret -2
+end
+end
+p = atlas_put_bytes req ulong p cx_hdr_ctype
+if lt p 0
+ret -2
+end
+p = atlas_put_crlf req ulong p
+if lt p 0
+ret -2
+end
+p = atlas_put_bytes req ulong p cx_hdr_clen
+if lt p 0
+ret -2
+end
+p = atlas_put_ulong req ulong p len body
+if lt p 0
+ret -2
+end
+p = atlas_put_crlf req ulong p
+if lt p 0
+ret -2
+end
+p = atlas_put_bytes req ulong p atlas_hdr_close
+if lt p 0
+ret -2
+end
+p = atlas_put_crlf req ulong p
+if lt p 0
+ret -2
+end
+p = atlas_put_crlf req ulong p
+if lt p 0
+ret -2
+end
+p = atlas_put_bytes req ulong p body
+if lt p 0
+ret -2
+end
+ret atlas_http_exchange port view part req 0 ulong p resp
+end
+
+fn cx_http_get port ulong path_line view uchar * resp edit uchar * to long
+req = new uchar 8192 0
+p = atlas_put_bytes req 0 path_line
+if lt p 0
+ret -2
+end
+p = atlas_put_crlf req ulong p
+if lt p 0
+ret -2
+end
+p = atlas_put_bytes req ulong p atlas_hdr_host
+if lt p 0
+ret -2
+end
+p = atlas_put_ulong req ulong p port
+if lt p 0
+ret -2
+end
+p = atlas_put_crlf req ulong p
+if lt p 0
+ret -2
+end
+if gt get cx_tok_len 0 0
+p = atlas_put_bytes req ulong p cx_hdr_auth
+if lt p 0
+ret -2
+end
+p = cx_put_tok req ulong p
+if lt p 0
+ret -2
+end
+p = atlas_put_crlf req ulong p
+if lt p 0
+ret -2
+end
+end
+p = atlas_put_bytes req ulong p atlas_hdr_close
+if lt p 0
+ret -2
+end
+p = atlas_put_crlf req ulong p
+if lt p 0
+ret -2
+end
+p = atlas_put_crlf req ulong p
+if lt p 0
+ret -2
+end
+ret atlas_http_exchange port view part req 0 ulong p resp
+end
+
+fn cx_check_http_status resp edit uchar * rlen ulong out_meta edit ulong * to int
+if lt rlen 12
+ret 69
+end
+bend = atlas_http_find_body resp rlen
+if lt bend 0
+ret 69
+end
+st = atlas_http_status resp ulong bend
+if or eq st 401 eq st 403
+ret 77
+end
+hrc = atlas_http_parse_ok resp rlen out_meta
+if ne hrc 0
+ret 69
+end
+ret 0
+end
+
+fn cx_build_query_json dst edit uchar * q view uchar * space view uchar * lim ulong to long
+p = atlas_put_bytes dst 0 cx_j_q_a
+if lt p 0
+ret -1
+end
+p = atlas_json_escape dst ulong p q
+if lt p 0
+ret -1
+end
+p = atlas_put_bytes dst ulong p cx_j_sp_m
+if lt p 0
+ret -1
+end
+p = atlas_json_escape dst ulong p space
+if lt p 0
+ret -1
+end
+p = atlas_put_bytes dst ulong p cx_j_lim_m
+if lt p 0
+ret -1
+end
+p = atlas_put_ulong dst ulong p lim
+if lt p 0
+ret -1
+end
+ret atlas_put_bytes dst ulong p cx_j_end
+end
+
+fn cx_build_write_json dst edit uchar * space view uchar * title view uchar * content view uchar * to long
+sup_loc = new uchar 128 0
+p = atlas_put_bytes dst 0 cx_j_wr_a
+if lt p 0
+ret -1
+end
+p = atlas_json_escape dst ulong p space
+if lt p 0
+ret -1
+end
+p = atlas_put_bytes dst ulong p cx_j_wr_b
+if lt p 0
+ret -1
+end
+p = atlas_json_escape dst ulong p title
+if lt p 0
+ret -1
+end
+p = atlas_put_bytes dst ulong p cx_j_wr_c
+if lt p 0
+ret -1
+end
+p = atlas_json_escape dst ulong p content
+if lt p 0
+ret -1
+end
+suplen = get cx_sup_len 0
+if gt suplen 0
+for i ulong suplen bound 128
+put sup_loc i get cx_sup_buf i
+end
+p = atlas_put_bytes dst ulong p cx_j_wr_sup
+if lt p 0
+ret -1
+end
+p = atlas_json_escape dst ulong p view part sup_loc 0 suplen
+if lt p 0
+ret -1
+end
+end
+ret atlas_put_bytes dst ulong p cx_j_wr_end
+end
+
+fn cx_save_query q view uchar * to void
+n = len q
+if gt n 512
+n = ulong 512
+end
+for i ulong n bound 512
+put cx_q_buf i get q i
+end
+put cx_q_len 0 n
+end
+
+fn cx_is_alnum c uchar to bool
+if and ge c 48 le c 57
+ret true
+end
+if and ge c 65 le c 90
+ret true
+end
+if and ge c 97 le c 122
+ret true
+end
+ret false
+end
+
+fn cx_has_word_ci hay view uchar * qoff ulong qlen ulong to bool
+if or eq qlen 0 gt qlen len hay
+ret false
+end
+lim = add sub len hay qlen 1
+for i ulong lim bound 4096
+ok = true
+for j ulong qlen bound 64
+a = atlas_ascii_lower get hay add i j
+b = atlas_ascii_lower get cx_q_buf add qoff j
+if ne a b
+ok = false
+break
+end
+end
+if ok
+ret true
+end
+end
+ret false
+end
+
+fn cx_query_matches_text text_s view uchar * to bool
+qn = get cx_q_len 0
+if eq qn 0
+ret true
+end
+i = ulong 0
+while lt i qn bound 512
+while and lt i qn not cx_is_alnum get cx_q_buf i bound 512
+i = add i 1
+end
+st = i
+while and lt i qn cx_is_alnum get cx_q_buf i bound 512
+i = add i 1
+end
+wl = sub i st
+if and ge wl 4 le wl 64
+if cx_has_word_ci text_s st wl
+ret true
+end
+end
+end
+ret false
+end
+
+fn cx_score_is_relevant body view uchar * obj ulong bend ulong to bool
+sp = atlas_json_find_key body obj bend cx_k_fscore
+if lt sp 0
+sp = atlas_json_find_key body obj bend cx_k_score
+end
+if lt sp 0
+ret true
+end
+p = atlas_json_skip_ws body ulong sp bend
+if ge p bend
+ret true
+end
+c0 = get body p
+if eq c0 49
+ret true
+end
+if eq c0 48
+if lt add p 2 bend
+if eq get body add p 1 46
+c2 = get body add p 2
+if and ge c2 53 le c2 57
+ret true
+end
+ret false
+end
+end
+ret false
+end
+ret true
+end
+
+fn cx_format_results body view uchar * boff ulong bend ulong dst edit uchar * compact bool to long
+tmp = new uchar 4096 0
+p0 = atlas_json_skip_ws body boff bend
+rp = atlas_json_find_key body p0 bend cx_k_results
+if lt rp 0
+ret 0
+end
+if ge ulong rp bend
+ret 0
+end
+if ne get body ulong rp 91
+ret 0
+end
+i = atlas_json_skip_ws body add ulong rp 1 bend
+if ge i bend
+ret 0
+end
+if eq get body i 93
+ret 0
+end
+olen = ulong 0
+for items ulong 32 bound 32
+if ge i bend
+break
+end
+if ne get body i 123
+break
+end
+high_sc = cx_score_is_relevant body i bend
+ep = atlas_json_find_key body i bend cx_k_entity
+obj = i
+if ge ep 0
+obj = ulong ep
+end
+idp = atlas_json_find_key body obj bend cx_k_id
+cnp = atlas_json_find_key body obj bend cx_k_cname
+ctp = atlas_json_find_key body obj bend cx_k_content
+if not high_sc
+matched = false
+if ge cnp 0
+cnl_chk = atlas_json_decode_str body ulong cnp bend tmp
+if gt cnl_chk 0
+if cx_query_matches_text view part tmp 0 ulong cnl_chk
+matched = true
+end
+end
+end
+if and not matched ge ctp 0
+ctl_chk = atlas_json_decode_str body ulong ctp bend tmp
+if gt ctl_chk 0
+if cx_query_matches_text view part tmp 0 ulong ctl_chk
+matched = true
+end
+end
+end
+if not matched
+nv_skip = atlas_json_skip_val body i bend
+if lt nv_skip 0
+break
+end
+i = atlas_json_skip_ws body ulong nv_skip bend
+if ge i bend
+break
+end
+if eq get body i 93
+break
+end
+if ne get body i 44
+break
+end
+i = atlas_json_skip_ws body add i 1 bend
+continue
+end
+end
+if compact
+if ge cnp 0
+cnl = atlas_json_decode_str body ulong cnp bend tmp
+if gt cnl 0
+p = atlas_put_bytes dst olen cx_dash_pfx
+if lt p 0
+break
+end
+olen = ulong p
+p = atlas_put_bytes dst olen view part tmp 0 ulong cnl
+if lt p 0
+break
+end
+olen = ulong p
+if ge ctp 0
+ctl = atlas_json_decode_str body ulong ctp bend tmp
+if gt ctl 0
+take = ulong ctl
+if gt take 360
+take = ulong 360
+end
+p = atlas_put_bytes dst olen cx_colon_sp
+if lt p 0
+break
+end
+olen = ulong p
+p = atlas_put_bytes dst olen view part tmp 0 take
+if lt p 0
+break
+end
+olen = ulong p
+end
+end
+p = atlas_put_bytes dst olen cx_nl
+if lt p 0
+break
+end
+olen = ulong p
+end
+end
+else
+if ge idp 0
+idl = atlas_json_decode_str body ulong idp bend tmp
+if gt idl 0
+p = atlas_put_bytes dst olen cx_lb
+if lt p 0
+break
+end
+olen = ulong p
+p = atlas_put_bytes dst olen view part tmp 0 ulong idl
+if lt p 0
+break
+end
+olen = ulong p
+p = atlas_put_bytes dst olen cx_rb
+if lt p 0
+break
+end
+olen = ulong p
+end
+end
+if ge cnp 0
+cnl = atlas_json_decode_str body ulong cnp bend tmp
+if gt cnl 0
+p = atlas_put_bytes dst olen view part tmp 0 ulong cnl
+if lt p 0
+break
+end
+olen = ulong p
+p = atlas_put_bytes dst olen cx_nl
+if lt p 0
+break
+end
+olen = ulong p
+end
+end
+if ge ctp 0
+ctl = atlas_json_decode_str body ulong ctp bend tmp
+if gt ctl 0
+p = atlas_put_bytes dst olen view part tmp 0 ulong ctl
+if lt p 0
+break
+end
+olen = ulong p
+end
+end
+p = atlas_put_bytes dst olen cx_sep_line
+if lt p 0
+break
+end
+olen = ulong p
+end
+nv = atlas_json_skip_val body i bend
+if lt nv 0
+break
+end
+i = atlas_json_skip_ws body ulong nv bend
+if ge i bend
+break
+end
+if eq get body i 93
+break
+end
+if ne get body i 44
+break
+end
+i = atlas_json_skip_ws body add i 1 bend
+end
+ret long olen
+end
+
+fn cx_do_health to int
+resp = new uchar 32768 0
+meta = new ulong 2 0
+put cx_tok_len 0 0
+rlen = cx_http_get cx_get_port cx_get_health resp
+if lt rlen 0
+sx_write 2 cx_err_conn
+ret 69
+end
+rc = cx_check_http_status resp ulong rlen meta
+if ne rc 0
+sx_write 2 cx_err_conn
+ret rc
+end
+boff = get meta 0
+blen = get meta 1
+if gt blen 0
+if not atlas_write_all 1 resp boff blen
+ret 74
+end
+sx_write 1 cx_nl
+end
+ret 0
+end
+
+fn cx_copy_slice dst edit uchar * src view uchar * to ulong
+n = len src
+if or eq n 0 gt n len dst
+ret 0
+end
+for k ulong n bound 128
+put dst k get src k
+end
+ret n
+end
+
+fn cx_copy_sup src view uchar * to ulong
+n = len src
+if or eq n 0 gt n 128
+ret 0
+end
+for k ulong n bound 128
+put cx_sup_buf k get src k
+end
+put cx_sup_len 0 n
+ret n
+end
+
+fn cx_do_query is_recall bool to int
+sp_buf = new uchar 128 0
+jbuf = new uchar 65536 0
+resp = new uchar 262144 0
+meta = new ulong 2 0
+if lt sx_ac 4
+sx_write 2 cx_err_usage
+ret 64
+end
+if eq cx_load_tok 0
+sx_write 2 cx_err_notok
+ret 77
+end
+splen = cx_get_space sp_buf
+lim = ulong 5
+raw_json = false
+idx = ulong 4
+while lt idx sx_ac bound 32
+if sx_equal argview sx_arg idx cx_flag_json
+raw_json = true
+idx = add idx 1
+continue
+end
+if and sx_equal argview sx_arg idx cx_flag_space lt add idx 1 sx_ac
+ns = cx_copy_slice sp_buf argview sx_arg add idx 1
+if gt ns 0
+splen = ns
+end
+idx = add idx 2
+continue
+end
+if and sx_equal argview sx_arg idx cx_flag_limit lt add idx 1 sx_ac
+lv = cx_parse_ulong argview sx_arg add idx 1
+if and gt lv 0 le lv 32
+lim = lv
+end
+idx = add idx 2
+continue
+end
+sx_write 2 cx_err_usage
+cx_wipe_tok
+ret 64
+end
+if eq splen 0
+sx_write 2 cx_err_space
+cx_wipe_tok
+ret 64
+end
+cx_save_query argview sx_arg 3
+jlen = cx_build_query_json jbuf argview sx_arg 3 view part sp_buf 0 splen lim
+if lt jlen 0
+cx_wipe_tok
+ret 64
+end
+rlen = long 0
+if is_recall
+rlen = cx_http_post cx_get_port cx_post_recall view part jbuf 0 ulong jlen resp
+else
+rlen = cx_http_post cx_get_port cx_post_search view part jbuf 0 ulong jlen resp
+end
+cx_wipe_tok
+if lt rlen 0
+sx_write 2 cx_err_conn
+ret 69
+end
+rc = cx_check_http_status resp ulong rlen meta
+if eq rc 77
+sx_write 2 cx_err_auth
+ret 77
+end
+if ne rc 0
+sx_write 2 cx_err_conn
+ret 69
+end
+boff = get meta 0
+blen = get meta 1
+if raw_json
+if gt blen 0
+if not atlas_write_all 1 resp boff blen
+ret 74
+end
+sx_write 1 cx_nl
+end
+ret 0
+end
+olen = cx_format_results resp boff add boff blen jbuf false
+if gt olen 0
+if not atlas_write_all 1 jbuf 0 ulong olen
+ret 74
+end
+end
+ret 0
+end
+
+fn cx_do_remember to int
+sp_buf = new uchar 128 0
+jbuf = new uchar 65536 0
+resp = new uchar 65536 0
+meta = new ulong 2 0
+if lt sx_ac 5
+sx_write 2 cx_err_usage
+ret 64
+end
+if eq cx_load_tok 0
+sx_write 2 cx_err_notok
+ret 77
+end
+splen = cx_get_space sp_buf
+put cx_sup_len 0 0
+raw_json = false
+idx = ulong 5
+while lt idx sx_ac bound 32
+if sx_equal argview sx_arg idx cx_flag_json
+raw_json = true
+idx = add idx 1
+continue
+end
+if and sx_equal argview sx_arg idx cx_flag_space lt add idx 1 sx_ac
+ns = cx_copy_slice sp_buf argview sx_arg add idx 1
+if gt ns 0
+splen = ns
+end
+idx = add idx 2
+continue
+end
+if and sx_equal argview sx_arg idx cx_flag_sup lt add idx 1 sx_ac
+ns2 = cx_copy_sup argview sx_arg add idx 1
+idx = add idx 2
+continue
+end
+sx_write 2 cx_err_usage
+cx_wipe_tok
+ret 64
+end
+if eq splen 0
+sx_write 2 cx_err_space
+cx_wipe_tok
+ret 64
+end
+jlen = cx_build_write_json jbuf view part sp_buf 0 splen argview sx_arg 3 argview sx_arg 4
+if lt jlen 0
+cx_wipe_tok
+ret 64
+end
+rlen = cx_http_post cx_get_port cx_post_write view part jbuf 0 ulong jlen resp
+cx_wipe_tok
+if lt rlen 0
+sx_write 2 cx_err_conn
+ret 69
+end
+rc = cx_check_http_status resp ulong rlen meta
+if eq rc 77
+sx_write 2 cx_err_auth
+ret 77
+end
+if ne rc 0
+sx_write 2 cx_err_conn
+ret 69
+end
+boff = get meta 0
+blen = get meta 1
+if raw_json
+if gt blen 0
+if not atlas_write_all 1 resp boff blen
+ret 74
+end
+sx_write 1 cx_nl
+end
+ret 0
+end
+p0 = atlas_json_skip_ws resp boff add boff blen
+rcp = atlas_json_find_key resp p0 add boff blen cx_k_receipt
+idp = long -1
+if ge rcp 0
+idp = atlas_json_find_key resp ulong rcp add boff blen cx_k_id
+end
+if lt idp 0
+idp = atlas_json_find_key resp p0 add boff blen cx_k_id
+end
+if ge idp 0
+idl = atlas_json_decode_str resp ulong idp add boff blen sp_buf
+if gt idl 0
+if not atlas_write_all 1 sp_buf 0 ulong idl
+ret 74
+end
+sx_write 1 cx_nl
+ret 0
+end
+end
+if gt blen 0
+if not atlas_write_all 1 resp boff blen
+ret 74
+end
+sx_write 1 cx_nl
+end
+ret 0
+end
+
+fn cx_do_get to int
+sp_buf = new uchar 128 0
+pline = new uchar 1024 0
+resp = new uchar 131072 0
+meta = new ulong 2 0
+if lt sx_ac 4
+sx_write 2 cx_err_usage
+ret 64
+end
+if eq cx_load_tok 0
+sx_write 2 cx_err_notok
+ret 77
+end
+splen = cx_get_space sp_buf
+idx = ulong 4
+while lt idx sx_ac bound 16
+if and sx_equal argview sx_arg idx cx_flag_space lt add idx 1 sx_ac
+ns = cx_copy_slice sp_buf argview sx_arg add idx 1
+if gt ns 0
+splen = ns
+end
+idx = add idx 2
+continue
+end
+sx_write 2 cx_err_usage
+cx_wipe_tok
+ret 64
+end
+if eq splen 0
+sx_write 2 cx_err_space
+cx_wipe_tok
+ret 64
+end
+p = atlas_put_bytes pline 0 cx_get_ep_a
+if lt p 0
+cx_wipe_tok
+ret 64
+end
+p = atlas_put_bytes pline ulong p argview sx_arg 3
+if lt p 0
+cx_wipe_tok
+ret 64
+end
+p = atlas_put_bytes pline ulong p cx_get_ep_sp
+if lt p 0
+cx_wipe_tok
+ret 64
+end
+p = atlas_put_bytes pline ulong p view part sp_buf 0 splen
+if lt p 0
+cx_wipe_tok
+ret 64
+end
+p = atlas_put_bytes pline ulong p cx_http_11
+if lt p 0
+cx_wipe_tok
+ret 64
+end
+rlen = cx_http_get cx_get_port view part pline 0 ulong p resp
+cx_wipe_tok
+if lt rlen 0
+sx_write 2 cx_err_conn
+ret 69
+end
+rc = cx_check_http_status resp ulong rlen meta
+if eq rc 77
+sx_write 2 cx_err_auth
+ret 77
+end
+if ne rc 0
+sx_write 2 cx_err_conn
+ret 69
+end
+boff = get meta 0
+blen = get meta 1
+if gt blen 0
+if not atlas_write_all 1 resp boff blen
+ret 74
+end
+sx_write 1 cx_nl
+end
+ret 0
+end
+
+fn cx_run to int
+if lt sx_ac 3
+sx_write 2 cx_err_usage
+ret 64
+end
+if eq cx_get_port 0
+sx_write 2 cx_err_off
+ret 69
+end
+if sx_equal argview sx_arg 2 cx_sub_health
+ret cx_do_health
+end
+if sx_equal argview sx_arg 2 cx_sub_recall
+ret cx_do_query true
+end
+if sx_equal argview sx_arg 2 cx_sub_search
+ret cx_do_query false
+end
+if sx_equal argview sx_arg 2 cx_sub_remember
+ret cx_do_remember
+end
+if sx_equal argview sx_arg 2 cx_sub_get
+ret cx_do_get
+end
+sx_write 2 cx_err_usage
+ret 64
+end

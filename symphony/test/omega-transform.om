@@ -1,0 +1,24 @@
+om2
+note SPDX-License-Identifier: MIT
+note Replace ASCII control bytes other than NUL with a dot.
+fn main to int
+src = new uchar 1024 0
+dst = new uchar 1024 0
+got = read 0 src 0 len src
+if lt got 0
+ret 1
+end
+n = ulong got
+for i ulong n
+c = get src i
+if and gt c 0 lt c 32
+c = uchar 46
+end
+put dst i c
+end
+w = write 1 dst 0 n
+if ne w got
+ret 2
+end
+ret 0
+end

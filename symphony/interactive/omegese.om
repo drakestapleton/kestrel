@@ -1,0 +1,260 @@
+note SPDX-License-Identifier: MIT
+fn oc_read_source to bool
+  buf = new uchar 65537 0
+  n = ulong 0
+  while lt n len buf bound 9223372036854775807
+    r = read 0 buf n sub len buf n
+    if eq r -4
+      continue
+    end
+    if lt r 0
+      ret false
+    end
+    if eq r 0
+      break
+    end
+    n = add n ulong r
+  end
+  if or eq n 0 gt n len oc_initial
+    ret false
+  end
+  if not ks_valid view part buf 0 n
+    ret false
+  end
+  for i ulong n
+    put oc_initial i get buf i
+  end
+  put oc_initial_n 0 n
+  ret true
+end
+
+fn oc_exit_ok val view uchar * to bool
+  if or eq len val 0 gt len val 3
+    ret false
+  end
+  for i ulong len val
+    if or lt get val i 48 gt get val i 57
+      ret false
+    end
+  end
+  code = cx_parse_ulong val
+  if or gt code 255 or eq code 126 eq code 127
+    ret false
+  end
+  ret not and ge code 101 le code 114
+end
+
+fn oc_option key view uchar * val view uchar * to bool
+  if sx_equal key oc_opt_exit
+    if not oc_exit_ok val
+      ret false
+    end
+    put oc_expected 0 cx_parse_ulong val
+    put oc_test 0 1
+    ret true
+  end
+  if sx_equal key oc_opt_input
+    if gt len val len oc_input
+      ret false
+    end
+    for i ulong len val
+      put oc_input i get val i
+    end
+    put oc_input_n 0 len val
+    ret true
+  end
+  line = sx_equal key oc_opt_line
+  if or line sx_equal key oc_opt_stdout
+    if ge len val len oc_output
+      ret false
+    end
+    for i ulong len val
+      put oc_output i get val i
+    end
+    n = len val
+    if line
+      put oc_output n 10
+      n = add n 1
+    end
+    put oc_output_n 0 n
+    put oc_match_out 0 1
+    put oc_test 0 1
+    ret true
+  end
+  ret false
+end
+
+fn oc_usage to int
+  sx_write 2 oc_help
+  ret 64
+end
+
+note Store the exact cases outside the model prompt. A new --input starts
+note a new case. A missing expectation never silently turns into exit 0.
+fn oc_store_case to bool
+  if eq get oc_test 0 0
+    ret false
+  end
+  base = mul get oc_cases_n 0 5
+  p = get oc_samples_n 0
+  n = get oc_input_n 0
+  m = get oc_output_n 0
+  if ge add base 4 len oc_cases
+    alloc = enlarge oc_cases ks_capacity add base 5
+    if lt alloc 0
+      ret false
+    end
+  end
+  if gt add p add n m len oc_samples
+    alloc = enlarge oc_samples ks_capacity add p add n m
+    if lt alloc 0
+      ret false
+    end
+  end
+  put oc_cases base p
+  put oc_cases add base 1 n
+  put oc_cases add base 2 m
+  put oc_cases add base 3 get oc_match_out 0
+  put oc_cases add base 4 get oc_expected 0
+  for j ulong n
+    put oc_samples add p j get oc_input j
+  end
+  for j ulong m
+    put oc_samples add add p n j get oc_output j
+  end
+  put oc_cases_n 0 add get oc_cases_n 0 1
+  put oc_samples_n 0 add p add n m
+  ret true
+end
+
+fn oc_parse_cases start ulong stop ulong to bool
+  if eq start stop
+    ret true
+  end
+  if or gt start stop ne rem sub stop start 2 0
+    ret false
+  end
+  pos = start
+  have_exit = false
+  while lt pos stop bound 9223372036854775807
+    if and ne pos start sx_equal argview pos oc_opt_input
+      if not oc_store_case
+        ret false
+      end
+      put oc_output_n 0 0
+      put oc_expected 0 0
+      put oc_test 0 0
+      put oc_match_out 0 0
+      have_exit = false
+    end
+    if sx_equal argview pos oc_opt_exit
+      if have_exit
+        ret false
+      end
+      have_exit = true
+    else
+      if ne get oc_match_out 0 0
+        ret false
+      end
+    end
+    if not oc_option argview pos argview add pos 1
+      ret false
+    end
+    pos = add pos 2
+  end
+  ret oc_store_case
+end
+
+fn oc_status to void
+  if or ne get oc_test 0 0 ne get oc_calls_n 0 0
+    sx_write 2 oc_pass
+  else
+    sx_write 2 oc_good
+  end
+end
+
+note Function checks follow the optional stdin cases. They do not implicitly
+note run the original main and never add the example calls to a model prompt.
+fn oc_parse_checks start ulong stop ulong to bool
+  pos = start
+  while lt pos stop bound 9223372036854775807
+    if sx_equal argview pos oc_opt_call
+      break
+    end
+    pos = add pos 2
+  end
+  if gt pos stop
+    ret false
+  end
+  if not oc_parse_cases start pos
+    ret false
+  end
+  while lt pos stop bound 9223372036854775807
+    if lt sub stop pos 4
+      ret false
+    end
+    if not and sx_equal argview pos oc_opt_call sx_equal argview add pos 2 oc_opt_exit
+      ret false
+    end
+    if not oc_exit_ok argview add pos 3
+      ret false
+    end
+    if not oc_store_call argview add pos 1 cx_parse_ulong argview add pos 3
+      ret false
+    end
+    pos = add pos 4
+  end
+  ret true
+end
+
+fn oc_cli action view uchar * to int
+  check_only = sx_equal action oc_check
+  repair = sx_equal action oc_repair
+  n = ulong argcnt
+  if eq n 3
+    if sx_equal argview 2 sx_hh
+      sx_write 1 oc_help
+      ret 0
+    end
+  end
+  i = ulong 2
+  last = n
+  if not check_only
+    last = sub last 1
+  end
+  if not oc_parse_checks i last
+    ret oc_usage
+  end
+  i = last
+  if or check_only repair
+    if not oc_read_source
+      ret oc_usage
+    end
+    rc = oc_verify view part oc_initial 0 get oc_initial_n 0
+    if or check_only and ne rc 0 ne rc 65
+      if ne rc 0
+        sx_write 2 view part oc_diag 0 get oc_diag_n 0
+        sx_write 2 sx_line
+        ret rc
+      end
+      oc_status
+      ret 0
+    end
+    put oc_repairing 0 1
+  end
+  if or not ks_valid argview i ui_blank_text argview i
+    ret oc_usage
+  end
+  put oc_cli_mode 0 1
+  put oc_force 0 1
+  rc = ks_blocking argview i
+  if ne rc 0
+    sx_write 2 view part ks_result 0 get ks_result_n 0
+    sx_write 2 sx_line
+    ret rc
+  end
+  br_report_code
+  oc_status
+  sx_write 1 view part ks_result 0 get ks_result_n 0
+  ret 0
+end

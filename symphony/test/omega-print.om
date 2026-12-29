@@ -1,0 +1,25 @@
+om2
+note SPDX-License-Identifier: MIT
+note Print a decimal unsigned integer without a library.
+fn print_num x ulong to int
+digits = new uchar 21 0
+put digits 20 10
+i = ulong 20
+while true bound 20
+i = sub i 1
+put digits i uchar add 48 rem x 10
+x = div x 10
+if eq x 0
+break
+end
+end
+n = sub ulong 21 i
+w = write 1 digits i n
+if ne w long n
+ret 1
+end
+ret 0
+end
+fn main to int
+ret print_num 12345
+end

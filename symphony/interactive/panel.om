@@ -1,0 +1,267 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+note The original Oh My Pi terminal and surface interfaces are MIT licensed.
+note See NOTICE and licenses/oh-my-pi.MIT. The host owns the styles, icons, wave,
+note layout, colors, send target and editor. Symphony owns the conversation.
+text ui_env "TERN_PANE="
+text ui_event "tsp;e;"
+note The omp.* role names below are part of the surface protocol. The host uses
+note them to choose styles. They carry no upstream artwork: the welcome card is
+note plain text. The title and OSC 7501 status identify the process as Symphony.
+text ui_hello "q;{\"q\":\"hello\",\"v\":[1],\"features\":[\"edit\",\"send\"],\"ver\":\"0.1.0-dev\"}"
+text ui_open "o;{\"id\":\"symphony\",\"mode\":\"inline\",\"title\":\"Symphony\",\"role\":\"omp.session\"}"
+text ui_close "x;{\"id\":\"symphony\",\"keep\":true}"
+text ui_sid "symphony"
+text ui_frame "{\"sf\":\"symphony\",\"s\":"
+text ui_ops ",\"ops\":["
+text ui_end "]}"
+text ui_main "[\"add\",\"main\",\"symphony\",null,{\"id\":\"main\",\"k\":\"col\"}]"
+text ui_regions ",[\"add\",\"dock\",\"symphony\",null,{\"id\":\"dock\",\"k\":\"col\"}],[\"add\",\"layer\",\"symphony\",null,{\"id\":\"layer\",\"k\":\"col\"}]"
+text ui_landing ",[\"add\",\"welcome\",\"main\",null,{\"id\":\"welcome\",\"k\":\"card\",\"p\":{\"role\":\"omp.welcome\"},\"c\":[{\"id\":\"lockup\",\"k\":\"row\",\"p\":{\"role\":\"omp.welcome.lockup\",\"align\":\"center\",\"gap\":\"md\"},\"c\":[{\"id\":\"brand\",\"k\":\"col\",\"p\":{\"role\":\"omp.welcome.mark\"},\"c\":[{\"id\":\"wordmark\",\"k\":\"text\",\"p\":{\"role\":\"omp.welcome.wordmark\",\"spans\":[{\"t\":\"Symphony\",\"s\":\"strong\"}],\"wrap\":\"none\"}},{\"id\":\"version\",\"k\":\"text\",\"p\":{\"role\":\"omp.welcome.version\",\"spans\":[{\"t\":\"Omega · local\",\"s\":\"dim mono\"}],\"wrap\":\"none\"}}]}]},"
+text ui_tip "{\"id\":\"tip\",\"k\":\"row\",\"p\":{\"role\":\"omp.welcome.tip\",\"align\":\"start\",\"gap\":\"sm\"},\"c\":[{\"id\":\"bulb\",\"k\":\"icon\",\"p\":{\"role\":\"omp.welcome.tip-icon\",\"name\":\"lightbulb\"}},{\"id\":\"hint\",\"k\":\"text\",\"p\":{\"role\":\"omp.welcome.tip-text\",\"text\":\"Type /help for commands. Press Esc to stop a reply.\",\"wrap\":\"word\"}}]}]}]"
+text ui_box ",[\"add\",\"editor\",\"dock\",null,{\"id\":\"editor\",\"k\":\"col\",\"p\":{\"transition\":\"layout\"},\"c\":[{\"id\":\"composer\",\"k\":\"col\",\"p\":{\"role\":\"omp.editor\"},\"c\":[{\"id\":\"line\",\"k\":\"row\",\"p\":{\"role\":\"omp.composer.line\",\"align\":\"start\",\"gap\":\"sm\"},\"c\":[{\"id\":\"input\",\"k\":\"editor\",\"p\":{\"text\":\"\",\"cursor\":0,\"maxLines\":12,\"placeholder\":\"What are we cooking?\",\"sendable\":true}}]},"
+text ui_bar "{\"id\":\"bar\",\"k\":\"row\",\"p\":{\"role\":\"omp.composer.bar\",\"align\":\"center\",\"gap\":\"sm\",\"hostChips\":[\"place\",\"git\",\"pull\"]},\"c\":[{\"id\":\"model\",\"k\":\"row\",\"p\":{\"role\":\"omp.composer.model\",\"align\":\"center\",\"gap\":\"xs\",\"title\":\"Local model details\",\"actions\":{\"click\":\"status.model\"}},\"c\":[{\"id\":\"star\",\"k\":\"icon\",\"p\":{\"name\":\"model\"}},{\"id\":\"modelName\",\"k\":\"text\",\"p\":{\"spans\":[{\"t\":\""
+text ui_extras "\",\"s\":\"statusLineModel\"}],\"wrap\":\"none\"}},{\"id\":\"chev\",\"k\":\"icon\",\"p\":{\"name\":\"chev\"}}]},{\"id\":\"extras\",\"k\":\"status\",\"p\":{\"role\":\"omp.composer.extras\",\"transparent\":true,\"grow\":1}},{\"id\":\"send\",\"k\":\"kbd\",\"p\":{\"actions\":{\"click\":\"submit\"},\"keys\":[\"enter\"],\"role\":\"omp.composer.send\",\"title\":\"Send  ⏎\"}}]}]}]}],[\"focus\",\"input\"]"
+text ui_name "[\"set\",\"modelName\",{\"spans\":[{\"t\":\""
+text ui_name_end "\",\"s\":\"statusLineModel\"}]}]"
+text ui_draft "[\"set\",\"input\",{\"text\":\""
+text ui_cursor "\",\"cursor\":"
+text ui_ready ",\"sendable\":true}]"
+text ui_busy ",\"sendable\":false}]"
+text ui_target ",[\"focus\",\"input\"]"
+text ui_clear ",[\"del\",\"welcome\"]"
+text ui_clear_main "[\"del\",\"main\"],"
+text ui_user ",[\"add\",\"u"
+text ui_user2 "\",\"main\",null,{\"id\":\"u"
+text ui_user3 "\",\"k\":\"card\",\"p\":{\"role\":\"omp.user\"},\"c\":[{\"id\":\"q"
+text ui_user4 "\",\"k\":\"text\",\"p\":{\"wrap\":\"word\",\"text\":\""
+text ui_end_user "\"}}]}]"
+text ui_thinking ",[\"add\",\"working\",\"dock\",\"editor\",{\"id\":\"working\",\"k\":\"row\",\"p\":{\"role\":\"omp.working\",\"align\":\"center\",\"gap\":\"sm\"},\"c\":[{\"id\":\"thinking\",\"k\":\"text\",\"p\":{\"role\":\"omp.working.label\",\"text\":\"Thinking…\"}},{\"id\":\"stop\",\"k\":\"kbd\",\"p\":{\"keys\":[\"esc\"],\"actions\":{\"click\":\"stop\"},\"title\":\"Stop\"}}]}]"
+text ui_stream_begin "[\"add\",\"a"
+text ui_stream_close "\"}}]}]"
+text ui_stream_next "[\"text\",\"m"
+text ui_stream_append "\",\"append\",\""
+text ui_stream_replace "\",\"replace\",\""
+text ui_stream_end "\"]"
+text ui_stream_settle ",[\"settle\",\"a"
+text ui_remove_spinner ",[\"del\",\"working\"]"
+text ui_answer ",[\"add\",\"a"
+text ui_answer2 "\",\"main\",null,{\"id\":\"a"
+text ui_answer3 "\",\"k\":\"col\",\"p\":{\"role\":\"omp.assistant\"},\"c\":[{\"id\":\"m"
+text ui_markdown "\",\"k\":\"md\",\"p\":{\"text\":\""
+text ui_problem "\",\"k\":\"text\",\"p\":{\"role\":\"omp.notice.warning\",\"tone\":\"warning\",\"wrap\":\"word\",\"text\":\""
+text ui_settle "\"}}]}],[\"settle\",\"a"
+text ui_tail "\"],[\"reveal\",\"a"
+text ui_follow "\",\"end\"]"
+text ui_ev "ev"
+text ui_sf "sf"
+text ui_input "input"
+text ui_send "send"
+text ui_act "act"
+text ui_action "action"
+text ui_model_action "status.model"
+text ui_submit "submit"
+text ui_stop "stop"
+text ui_edit "edit"
+text ui_from "from"
+text ui_to "to"
+text ui_len "len"
+text ui_caret "cursor"
+
+global ui_surface ulong 1
+global ui_frame_n ulong 1
+global ui_current ulong 1
+global ui_typed uchar 65536
+global ui_count ulong 1
+global ui_offset ulong 1
+global ui_done ulong 1
+global ui_changed ulong 1
+global ui_saved uchar 36
+global ui_inputbuf uchar 16384
+global ui_apc uchar 65536
+global ui_apc_n ulong 1
+global ui_escape ulong 1
+global ui_paste ulong 1
+global ui_bad ulong 1
+global ui_rawseq uchar 32
+global ui_seq_len ulong 1
+text ui_startpaste "200~"
+text ui_endpaste "201~"
+text ui_arrow_up "A"
+text ui_arrow_down "B"
+text ui_arrow_right "C"
+text ui_arrow_left "D"
+text ui_home "H"
+text ui_endkey "F"
+text ui_del "3~"
+
+fn ui_start_frame to void
+  bk_tsp_reset
+  put ui_frame_n 0 add get ui_frame_n 0 1
+  bk_tsp_slice ui_frame
+  bk_tsp_u64 get ui_frame_n 0
+  bk_tsp_slice ui_ops
+end
+
+fn ui_flush to void
+  bk_tsp_slice ui_end
+  if ge get bk_tsplen 0 bk_cap_out
+    exit 74
+  end
+  bk_send_tsp_frame get ui_frame_n 0
+end
+
+fn ui_model_name to void
+  if eq get ks_model_n 0 0
+    if ui_probing
+      bk_tsp_slice ks_wait_label
+    else
+      bk_tsp_slice ks_idle_model
+    end
+  else
+    bk_tsp_json_slice view part ks_model 0 get ks_model_n 0
+  end
+end
+
+fn ui_welcome clear bool to void
+  ui_start_frame
+  if clear
+    bk_tsp_slice ui_clear_main
+  end
+  bk_tsp_slice ui_main
+  if not clear
+    bk_tsp_slice ui_regions
+  end
+  bk_tsp_slice ui_landing
+  bk_tsp_slice ui_tip
+  if not clear
+    bk_tsp_slice ui_box
+    bk_tsp_slice ui_bar
+    ui_model_name
+    bk_tsp_slice ui_extras
+  else
+    bk_tsp_byte 44
+    ui_editor
+    bk_tsp_byte 44
+    ui_name_op
+    work_buttons
+    bk_tsp_slice ui_target
+  end
+  ui_flush
+end
+
+fn ui_name_op to void
+  bk_tsp_slice ui_name
+  ui_model_name
+  bk_tsp_slice ui_name_end
+end
+
+fn ui_editor to void
+  bk_tsp_slice ui_draft
+  bk_tsp_json_slice view part ui_typed 0 get ui_count 0
+  bk_tsp_slice ui_cursor
+  bk_tsp_u64 ui_utf16 get ui_offset 0
+  if ui_sending
+    bk_tsp_slice ui_busy
+  else
+    bk_tsp_slice ui_ready
+  end
+  put ui_changed 0 0
+end
+
+fn ui_post q view uchar * to void
+  ui_start_frame
+  ui_editor
+  if eq get ui_current 0 1
+    bk_tsp_slice ui_clear
+  end
+  bk_tsp_slice ui_user
+  bk_tsp_u64 get ui_current 0
+  bk_tsp_slice ui_user2
+  bk_tsp_u64 get ui_current 0
+  bk_tsp_slice ui_user3
+  bk_tsp_u64 get ui_current 0
+  bk_tsp_slice ui_user4
+  bk_tsp_json_slice q
+  bk_tsp_slice ui_end_user
+  if ui_sending
+    bk_tsp_slice ui_thinking
+  end
+  ui_flush
+end
+
+fn ui_response_id to void
+  bk_tsp_u64 get ui_current 0
+  bk_tsp_slice ui_answer2
+  bk_tsp_u64 get ui_current 0
+  bk_tsp_slice ui_answer3
+  bk_tsp_u64 get ui_current 0
+end
+
+fn ui_stream_prefix total ulong to void
+  from = get kst_seen 0
+  ui_start_frame
+  if eq from 0
+    bk_tsp_slice ui_stream_begin
+    ui_response_id
+    bk_tsp_slice ui_markdown
+  else
+    bk_tsp_slice ui_stream_next
+    bk_tsp_u64 get ui_current 0
+    bk_tsp_slice ui_stream_append
+  end
+  bk_tsp_json_slice view part ks_result from sub total from
+  if eq from 0
+    bk_tsp_slice ui_stream_close
+  else
+    bk_tsp_slice ui_stream_end
+  end
+  ui_flush
+  put kst_seen 0 total
+end
+
+fn ui_answer_frame had_spinner bool code int to void
+  ui_start_frame
+  ui_editor
+  ui_flush
+  ui_start_frame
+  ui_name_op
+  if had_spinner
+    bk_tsp_slice ui_remove_spinner
+  end
+  if and had_spinner gt get kst_seen 0 0
+    if or ne code 0 ne get kst_seen 0 get ks_result_n 0
+      bk_tsp_byte 44
+      bk_tsp_slice ui_stream_next
+      bk_tsp_u64 get ui_current 0
+      bk_tsp_slice ui_stream_replace
+      bk_tsp_json_slice view part ks_result 0 get ks_result_n 0
+      bk_tsp_slice ui_stream_end
+    end
+    bk_tsp_slice ui_stream_settle
+    put kst_seen 0 0
+  else
+    bk_tsp_slice ui_answer
+    ui_response_id
+    if eq code 0
+      if ne get work_literal 0 0
+        bk_tsp_slice work_text
+      else
+        bk_tsp_slice ui_markdown
+      end
+    else
+      bk_tsp_slice ui_problem
+    end
+    bk_tsp_json_slice view part ks_result 0 get ks_result_n 0
+    bk_tsp_slice ui_settle
+  end
+  bk_tsp_u64 get ui_current 0
+  bk_tsp_slice ui_tail
+  bk_tsp_u64 get ui_current 0
+  bk_tsp_slice ui_follow
+  work_buttons
+  bk_tsp_slice ui_target
+  ui_flush
+end
+
+text ui_usage "Symphony · local Omega\n\n  symphony                     Open the interactive assistant\n  symphony ask 'question'      Ask once\n  symphony kestrel-acp         Serve private local sessions over standard I/O\n  symphony --mode rpc          Serve Kestrel's side assistant\n  symphony sessions export ID  Print a verified local transcript\n  symphony sessions forget ID  Delete that local transcript\n  symphony desktop preview 'scroll down'  Preview without taking action\n  symphony guide user list     Browse the built-in handbook\n  symphony mcp                 Serve read-only workspace tools\n  symphony licenses            Print the licenses\n\n"

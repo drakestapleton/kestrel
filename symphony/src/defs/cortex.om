@@ -1,0 +1,70 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+note Optional Cortex notes service. No default port, space or credential.
+
+global cx_tok_buf uchar 512
+global cx_tok_len ulong 1
+global cx_sup_buf uchar 128
+global cx_sup_len ulong 1
+global cx_q_buf uchar 512
+global cx_q_len ulong 1
+
+text cx_cmd "cortex"
+text cx_sub_health "health"
+text cx_sub_recall "recall"
+text cx_sub_search "search"
+text cx_sub_remember "remember"
+text cx_sub_get "get"
+text cx_flag_space "--space"
+text cx_flag_limit "--limit"
+text cx_flag_sup "--supersedes"
+text cx_flag_json "--json"
+
+text cx_env_tok "CORTEX_TOKEN="
+text cx_env_port "SYM_CORTEX_PORT="
+text cx_env_space "SYM_CORTEX_SPACE="
+text cx_env_auto "SYM_CORTEX_AUTO="
+
+text cx_get_health "GET /health HTTP/1.1"
+text cx_get_ep_a "GET /api/cortex/get?id="
+text cx_get_ep_sp "&space="
+text cx_http_11 " HTTP/1.1"
+text cx_post_recall "POST /api/cortex/recall HTTP/1.1"
+text cx_post_search "POST /api/cortex/search HTTP/1.1"
+text cx_post_write "POST /api/cortex/write HTTP/1.1"
+text cx_hdr_auth "Authorization: Bearer "
+text cx_hdr_ctype "Content-Type: application/json"
+text cx_hdr_clen "Content-Length: "
+
+text cx_j_q_a "{\"query\":\""
+text cx_j_sp_m "\",\"space\":\""
+text cx_j_lim_m "\",\"limit\":"
+text cx_j_end "}"
+text cx_j_wr_a "{\"space\":\""
+text cx_j_wr_b "\",\"entityType\":\"fact\",\"canonicalName\":\""
+text cx_j_wr_c "\",\"content\":\""
+text cx_j_wr_sup "\",\"supersedes\":\""
+text cx_j_wr_end "\"}"
+
+text cx_k_results "results"
+text cx_k_entity "entity"
+text cx_k_receipt "receipt"
+text cx_k_id "id"
+text cx_k_cname "canonicalName"
+text cx_k_content "content"
+text cx_k_fscore "finalScore"
+text cx_k_score "score"
+
+text cx_err_notok "Set CORTEX_TOKEN to the token of your own notes service.\n"
+text cx_err_off "Notes are off. Set SYM_CORTEX_PORT and CORTEX_TOKEN to use your own notes service.\n"
+text cx_err_space "Choose a notes space with --space NAME or SYM_CORTEX_SPACE.\n"
+text cx_val_one "1"
+text cx_err_auth "Cortex authentication failed (HTTP 401/403).\n"
+text cx_err_conn "Cortex unreachable on loopback.\n"
+text cx_err_usage "Usage: sym cortex <health|recall|search|remember|get> ...\n"
+text cx_dash_pfx "- "
+text cx_colon_sp ": "
+text cx_sep_line "\n---\n"
+text cx_lb "["
+text cx_rb "] "
+text cx_nl "\n"

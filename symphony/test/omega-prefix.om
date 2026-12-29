@@ -1,0 +1,20 @@
+om2
+note SPDX-License-Identifier: MIT
+text greeting "Hello\n"
+fn twice x int to int
+ret mul x 2
+end
+fn main to int
+total = int 0
+for i int 4
+total = add total twice i
+end
+if ne total 12
+ret 1
+end
+n = write 1 greeting 0 len greeting
+if ne n long len greeting
+ret 2
+end
+ret 0
+end

@@ -1,0 +1,84 @@
+om2
+note SPDX-License-Identifier: MIT
+note Given git paths, emit the packer manifest, path constants or direct lookup calls.
+text bk_source "source:bk_d"
+text bk_name "text bk_p"
+text bk_call "bk_item bk_p"
+text bk_body " bk_d"
+text bk_fn "fn bk_index to void\n"
+text bk_end "end\n"
+text bk_nl "\n"
+text bk_q "\""
+text bk_s " "
+fn bk_send data view uchar * to void
+if ne write 1 data 0 len data long len data
+exit 74
+end
+end
+fn bk_id index ulong to void
+buf = new uchar 20 0
+pos = ulong 20
+v = index
+while gt v 0 bound 20
+pos = sub pos 1
+put buf pos uchar add 48 rem v 10
+v = div v 10
+end
+bk_send view part buf pos sub ulong 20 pos
+end
+fn bk_valid name view uchar * to bool
+if eq len name 0
+ret false
+end
+for i ulong len name
+v = get name i
+if or lt v 33 or eq v 34 eq v 92
+ret false
+end
+end
+ret true
+end
+fn main to int
+if lt argcnt 3
+ret 64
+end
+kind = new uchar 1 0
+if ne argread 1 kind 0 1 1
+ret 64
+end
+mode = get kind 0
+if eq mode 99
+bk_send bk_fn
+end
+for j ulong sub ulong argcnt 2
+i = add j 2
+if not bk_valid argview i
+ret 64
+end
+if eq mode 99
+bk_send bk_call
+bk_id i
+bk_send bk_body
+bk_id i
+else
+if eq mode 109
+bk_send bk_source
+bk_id i
+bk_send bk_s
+bk_send argview i
+else
+bk_send bk_name
+bk_id i
+bk_send bk_s
+bk_send bk_q
+bk_send argview i
+bk_send bk_q
+end
+end
+bk_send bk_nl
+end
+if eq mode 99
+bk_send bk_end
+end
+ret 0
+end

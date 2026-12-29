@@ -1,0 +1,49 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+note
+note Scheduling cost/benefit estimator using the canonical TURING binary split scorer
+note (ty_split_ig_ub from turing_score.om). Returns a pre-trial scheduling forecast in
+note integer micro-bits (1 bit = 1,000,000 ub), not a sealed Turing measurement.
+note
+note Required authoritative pure arithmetic helpers from turing_score.om (embedded by caller):
+note   global g_u128 ulong 10
+note   fn ty_mul128 a ulong b ulong to void
+note   fn ty_div128_u64 d ulong to void
+note   fn ty_clz64 x ulong to ulong
+note   fn ty_log2_q32 x ulong to ulong
+note   fn ty_q32_to_ub v ulong to long
+note   fn ty_split_ig_ub k ulong m ulong to long
+note
+note Domain: total >= 1, 0 <= positive <= total, repeats >= 0.
+note Returns repeats * H_2(positive / total) in micro-bits, or -1 on invalid input or
+note signed 64-bit overflow.
+
+fn estimate_gain positive long total long repeats long to long
+  if le total long 0
+    ret long -1
+  end
+  if lt positive long 0
+    ret long -1
+  end
+  if gt positive total
+    ret long -1
+  end
+  if lt repeats long 0
+    ret long -1
+  end
+  ig = ty_split_ig_ub ulong positive ulong total
+  if lt ig long 0
+    ret long -1
+  end
+  if eq ig long 0
+    ret long 0
+  end
+  if eq repeats long 0
+    ret long 0
+  end
+  lim = div long 9223372036854775807 ig
+  if gt repeats lim
+    ret long -1
+  end
+  ret mul repeats ig
+end

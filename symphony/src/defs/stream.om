@@ -1,0 +1,16 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+text kst_request "\",\"stream\":true,\"messages\":[{\"role\":\"user\",\"content\":\""
+text kst_mime "content-type: text/event-stream"
+text kst_data "data: "
+text kst_done "[DONE]"
+text kst_type "object"
+text kst_object "chat.completion.chunk"
+text kst_delta "delta"
+text kst_index "index"
+global kst_enable ulong 1
+global kst_writer int 1
+global kst_seen ulong 1
+global kst_stop ulong 1
+global kst_visible ulong 1
+global kst_size ulong 1

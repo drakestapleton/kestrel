@@ -1,0 +1,11 @@
+om2
+note SPDX-License-Identifier: MIT
+fn smaller left int right int to int
+if lt left right
+ret left
+end
+ret right
+end
+fn main to int
+ret smaller 13 8
+end

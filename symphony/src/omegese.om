@@ -1,0 +1,386 @@
+note SPDX-License-Identifier: MIT
+note Code requests use local models. Only complete, checked source
+note reaches the editor. General explanations and language comparisons stay chat.
+
+fn oc_words q view uchar * terms view uchar * to bool
+  i = ulong 0
+  while lt i len q bound 9223372036854775807
+    if not br_isword get q i
+      i = add i 1
+      continue
+    end
+    begin = i
+    while lt i len q bound 9223372036854775807
+      if not br_isword get q i
+        break
+      end
+      i = add i 1
+    end
+    if br_in view part q begin sub i begin terms false
+      ret true
+    end
+  end
+  ret false
+end
+
+fn oc_pick q view uchar * to ulong
+  if or ne get oc_force 0 0 bk_prefix q oc_slash
+    ret 1
+  end
+  omega = or oc_words q oc_topics br_in q oc_marker true
+  if and not omega oc_words q oc_foreign
+    ret 0
+  end
+  if or oc_words q oc_fragments br_in q oc_line_only true
+    if omega
+      ret 2
+    end
+    ret 0
+  end
+  if not oc_words q oc_reading
+    if oc_words q oc_translate
+      if br_in q oc_targets true
+        ret 1
+      end
+      if oc_words q oc_foreign
+        ret 0
+      end
+    end
+    if and oc_words q oc_verbs oc_words q oc_things
+      ret 1
+    end
+  end
+  if omega
+    ret 2
+  end
+  ret 0
+end
+
+fn oc_prepare q view uchar * mode ulong to void
+  put oc_mode 0 mode
+  put oc_task_n 0 0
+  if eq mode 0
+    ret
+  end
+  start = ulong 0
+  if and eq mode 1 eq get ks_isolated 0 0
+    if bk_prefix q oc_slash
+      start = len oc_slash
+    end
+  end
+  for i ulong sub len q start
+    put oc_task i get q add start i
+  end
+  put oc_task_n 0 sub len q start
+end
+
+fn oc_add dst edit uchar * start ulong piece view uchar * to ulong
+  if gt add start len piece len dst
+    ret add len dst 1
+  end
+  for i ulong len piece
+    put dst add start i get piece i
+  end
+  ret add start len piece
+end
+
+fn oc_decimal q view uchar * to bool
+  if br_in q oc_no_output true
+    ret false
+  end
+  ret and oc_words q oc_outputs oc_words q oc_numbers
+end
+
+fn oc_reference dst edit uchar * q view uchar * to ulong
+  p = oc_add dst 0 oc_rule
+  p = oc_add dst p oc_guide
+  p = oc_add dst p oc_example_title
+  p = oc_add dst p oc_prefix_sample
+  if oc_decimal q
+    p = oc_add dst p oc_print_guide
+    p = oc_add dst p oc_example_title
+    p = oc_add dst p oc_scan_sample
+  else
+    if oc_words q oc_buffers
+      p = oc_add dst p oc_example_title
+      p = oc_add dst p oc_count_sample
+    end
+  end
+  if or oc_words q oc_loop_words oc_words q oc_buffers
+    p = oc_add dst p oc_for_hint
+  end
+  ret p
+end
+
+fn oc_teach n ulong to ulong
+  prefix = new uchar 8192 0
+  p = oc_reference prefix view part oc_task 0 get oc_task_n 0
+  p = oc_add prefix p oc_q_label
+  if gt p len prefix
+    ret n
+  end
+  ret br_insert n view part prefix 0 p
+end
+
+fn oc_standalone data view uchar * to bool
+  for i ulong len data
+    if gt i 0
+      if ne get data sub i 1 10
+        continue
+      end
+    end
+    j = br_skip_ws data i
+    if bk_prefix view part data j sub len data j oc_full
+      ret true
+    end
+    if bk_prefix view part data j sub len data j oc_other_target
+      if not bk_prefix view part data j sub len data j oc_target
+        ret false
+      end
+    end
+  end
+  ret false
+end
+
+fn oc_prompt repair bool to long
+  prompt_buf = new uchar 65536 0
+  size = get oc_task_n 0
+  p = ulong 0
+  infix = oi_wanted
+  if infix
+    p = oi_examples prompt_buf view part oc_task 0 size
+    p = oc_add prompt_buf p oi_task
+  else
+    p = oc_reference prompt_buf view part oc_task 0 size
+    p = oc_add prompt_buf p oc_instruction
+  end
+  p = oc_add prompt_buf p view part oc_task 0 size
+  if repair
+    p = oc_add prompt_buf p oc_bad_source
+    p = oi_previous prompt_buf p infix
+    if gt get oc_diag_n 0 0
+      p = oc_add prompt_buf p oc_fix_error
+      p = oc_add prompt_buf p view part oc_diag 0 get oc_diag_n 0
+    end
+    if infix
+      p = oc_add prompt_buf p oi_fix
+    else
+      p = oc_add prompt_buf p oc_fix_tail
+    end
+  end
+  if gt p len prompt_buf
+    ret -1
+  end
+  put ks_isolated 0 1
+  encoded = ks_encode view part prompt_buf 0 p
+  if le encoded 0
+    ret encoded
+  end
+  ret long br_attach ulong encoded
+end
+
+fn oc_candidate repair bool to int
+  buf = new uchar 262144 0
+  encoded = oc_prompt repair
+  if le encoded 0
+    ret oc_fail oc_limit 64
+  end
+  port = ks_backend_port
+  if eq port 0
+    ret oc_fail oc_decline 69
+  end
+  fd = int atlas_connect_loopback port
+  if lt fd 0
+    ret oc_fail oc_decline 69
+  end
+  n = ks_transfer fd ulong encoded port buf
+  a = fclose fd
+  if le n 0
+    ret oc_fail oc_decline 69
+  end
+  if ne ks_response buf ulong n false 0
+    ret oc_fail ks_wrong_error 69
+  end
+  ret 0
+end
+
+fn oc_native_start data view uchar * to bool
+  if or bk_prefix data oc_om2 bk_prefix data oc_note
+    ret true
+  end
+  if or bk_prefix data oc_fn bk_prefix data oc_text
+    ret true
+  end
+  ret or bk_prefix data oc_const or bk_prefix data oc_global or bk_prefix data oc_struct bk_prefix data oc_target
+end
+
+fn oc_needs_header data view uchar * to bool
+  p = ulong 0
+  while lt p len data bound 65536
+    p = br_skip_ws data p
+    if ge p len data
+      break
+    end
+    if not bk_prefix view part data p sub len data p oc_note
+      ret not or bk_prefix view part data p sub len data p oc_om2 bk_prefix view part data p sub len data p oc_other_target
+    end
+    p = add p br_end_line view part data p sub len data p
+  end
+  ret false
+end
+
+note Only model proposals get the missing helper. The ordinary check command
+note and /apply always verify the exact bytes supplied by the user or preview.
+fn oc_complete n ulong to bool
+  put ks_result_n 0 n
+  if not br_has view part ks_result 0 n oc_print_call
+    ret true
+  end
+  if br_in view part ks_result 0 n oc_print_fn true
+    ret true
+  end
+  start = ulong 0
+  for i ulong len oc_print_sample
+    if bk_prefix view part oc_print_sample i sub len oc_print_sample i oc_print_fn
+      start = i
+    end
+    if bk_prefix view part oc_print_sample i sub len oc_print_sample i oc_full
+      count = sub i start
+      if or eq start 0 gt add n count len ks_result
+        ret false
+      end
+      put ks_result_n 0 ks_result_put n view part oc_print_sample start count
+      ret true
+    end
+  end
+  ret false
+end
+
+note Strip one outer Markdown fence only. Non-source preambles, extra prose
+note or an incomplete final fence go back to the model for correction.
+fn oc_clean to bool
+  put oc_diag_n 0 0
+  n = get ks_result_n 0
+  s = br_skip_ws view part ks_result 0 n 0
+  while gt n s bound 65536
+    if gt get ks_result sub n 1 32
+      break
+    end
+    n = sub n 1
+  end
+  if bk_prefix view part ks_result s sub n s oc_backtick
+    if lt sub n s 7
+      ret false
+    end
+    if not sx_equal view part ks_result sub n 3 3 oc_backtick
+      ret false
+    end
+    n = sub n 3
+    while lt s n bound 65536
+      if eq get ks_result s 10
+        break
+      end
+      s = add s 1
+    end
+    s = br_skip_ws view part ks_result 0 n s
+    while gt n s bound 65536
+      if gt get ks_result sub n 1 32
+        break
+      end
+      n = sub n 1
+    end
+  end
+  if le n s
+    ret false
+  end
+  size = sub n s
+  if ge size len ks_result
+    ret false
+  end
+  if not or oc_native_start view part ks_result s size bk_prefix view part ks_result s size oi_comment
+    ret false
+  end
+  for i ulong size
+    put ks_result i get ks_result add s i
+  end
+  if oc_needs_header view part ks_result 0 size
+    if ge add size len oc_mark len ks_result
+      ret false
+    end
+    for i ulong size
+      j = sub sub size 1 i
+      put ks_result add j len oc_mark get ks_result j
+    end
+    p = ks_result_put 0 oc_mark
+    size = add size p
+  end
+  put ks_result size 10
+  if oi_looks_like view part ks_result 0 size
+    put ks_result_n 0 add size 1
+    if not oi_convert true
+      ret false
+    end
+    ret oc_complete get ks_result_n 0
+  end
+  ret oc_complete add size 1
+end
+
+fn oc_failure to int
+  n = ks_result_put 0 oc_stop
+  n = ks_result_put n view part oc_diag 0 get oc_diag_n 0
+  if not atlas_write_all get ks_file 0 ks_result 0 n
+    ret 74
+  end
+  ret 68
+end
+
+fn oc_network to int
+  if not oc_pin_compiler
+    r = oc_fail oc_not_pinned 69
+    ret oc_failure
+  end
+  repairing = ne get oc_repairing 0 0
+  if repairing
+    put ks_result_n 0 ks_result_put 0 view part oc_initial 0 get oc_initial_n 0
+  end
+  note One generation and up to two targeted repair attempts.
+  for turn ulong 3
+    if and repairing ne get oc_cli_mode 0 0
+      sx_write 2 oc_retry_msg
+      n = br_end_line view part oc_diag 0 get oc_diag_n 0
+      sx_write 2 view part oc_diag 0 n
+      sx_write 2 sx_line
+    end
+    if ne oc_candidate repairing 0
+      ret oc_failure
+    end
+    rc = int 65
+    if oc_clean
+      rc = oc_verify view part ks_result 0 get ks_result_n 0
+    else
+      if eq get oc_diag_n 0 0
+        rc = oc_fail oc_unusable 65
+      end
+    end
+    if eq rc 0
+      if not atlas_write_all get ks_file 0 ks_result 0 get ks_result_n 0
+        ret 74
+      end
+      ret 0
+    end
+    if ne rc 65
+      break
+    end
+    repairing = true
+  end
+  ret oc_failure
+end
+
+fn br_end_line v view uchar * to ulong
+  for i ulong len v
+    if eq get v i 10
+      ret i
+    end
+  end
+  ret len v
+end

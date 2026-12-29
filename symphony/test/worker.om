@@ -1,0 +1,25 @@
+om2
+note SPDX-License-Identifier: MIT
+note Deterministic rendezvous for the worker limit test.
+text w_ready "ready"
+text w_hold "hold"
+text w_signal "ready\n"
+fn main to int
+b = new uchar 1 0
+fd = int fopen w_ready 0 len w_ready 1 0
+if lt fd 0
+ret 1
+end
+if ne write fd w_signal 0 len w_signal long len w_signal
+ret 1
+end
+c = fclose fd
+h = int fopen w_hold 0 len w_hold 0 0
+if lt h 0
+ret 1
+end
+if ne read h b 0 1 1
+ret 1
+end
+ret 0
+end

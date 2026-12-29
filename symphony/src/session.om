@@ -1,0 +1,395 @@
+note SPDX-License-Identifier: MIT
+note Symphony keeps one immutable plain text record per turn.
+
+fn sx_env key view uchar * dst edit uchar * to ulong
+n = sx_lookup key dst
+if lt n 0
+ret 0
+end
+ret ulong n
+end
+
+note Distinguish an absent variable from an explicitly empty destination.
+fn sx_lookup key view uchar * dst edit uchar * to long
+for i ulong ulong envcnt
+k = envread i sx_envbuf 0 len sx_envbuf
+if lt k 0
+exit 64
+end
+if lt k long len key
+continue
+end
+hit = true
+for j ulong len key
+if ne get sx_envbuf j get key j
+hit = false
+break
+end
+end
+if hit
+n = sub ulong k len key
+if ge n len dst
+exit 64
+end
+for j ulong n
+put dst j get sx_envbuf add j len key
+end
+put dst n 0
+ret long n
+end
+end
+ret -1
+end
+
+fn sx_join chunk view uchar * to ulong
+n = get sx_base 0
+for i ulong len chunk
+put sx_path add n i get chunk i
+end
+ret add n len chunk
+end
+
+fn sx_mkdir n ulong to bool
+r = makedir sx_path 0 n 448
+if and lt r 0 ne r -17
+ret false
+end
+d = int fopen sx_path 0 n 49152 0
+if lt d 0
+ret false
+end
+st = new uchar 144 0
+s = fstat d st 0 len st
+c = fclose d
+if lt s 0
+ret false
+end
+note Linux ARM64 st_mode and st_uid. Reject any group or other access.
+uid = uint 0
+for i ulong 4
+uid = or uid shl uint get st add i 24 mul i 8
+end
+ret and eq uid uint geteuid eq and get st 16 63 0
+end
+
+fn sx_init root edit uchar * to bool
+n = sx_env sx_cfg root
+if eq n 0
+n = sx_env sx_home root
+if or eq n 0 ge add n len sx_default len root
+ret false
+end
+for i ulong len sx_default
+put root add n i get sx_default i
+end
+n = add n len sx_default
+end
+if or ne get root 0 47 gt n sync_max_path
+ret false
+end
+if eq get root sub n 1 47
+ret false
+end
+put sx_base 0 n
+for i ulong n
+put sx_path i get root i
+end
+if not sx_mkdir n
+ret false
+end
+ret sx_mkdir sx_join sx_events
+end
+
+fn sx_activity probe bool to int
+n = sx_join sx_active
+fd = int fopen sx_path 0 n 32834 384
+if lt fd 0
+ret -1
+end
+if probe
+r = flock fd 6
+c = fclose fd
+if eq r -11
+sx_write 1 sx_busy
+ret 0
+end
+if lt r 0
+ret -1
+end
+sx_write 1 sx_nodata
+ret 0
+end
+if lt flock fd 1 0
+c = fclose fd
+ret -1
+end
+ret fd
+end
+
+fn sx_name to void
+b = new uchar 8 0
+if ne random b 0 8 0 8
+exit 71
+end
+t = ulong realns
+for i ulong 16
+put sx_last sub ulong 15 i get sx_hex and t 15
+t = shr t 4
+end
+for j ulong 8
+v = ulong get b j
+idx = add ulong 16 mul j 2
+put sx_last idx get sx_hex shr v 4
+put sx_last add idx 1 get sx_hex and v 15
+end
+end
+
+fn sx_file chunk view uchar * to ulong
+n = sx_join chunk
+for i ulong 32
+put sx_path add n i get sx_last i
+end
+ret add n 32
+end
+
+fn sx_commit to bool
+pkt = new uchar 8196 0
+put pkt 0 2
+n = sx_file sx_pending
+put pkt 2 uchar n
+put pkt 3 uchar shr n 8
+for i ulong n
+put pkt add i 4 get sx_path i
+end
+m = sx_file sx_suffix
+put pkt add n 4 uchar m
+put pkt add n 5 uchar shr m 8
+for i ulong m
+put pkt add add n 6 i get sx_path i
+end
+ret eq renames pkt 0 add add m n 6 1 0
+end
+
+fn sx_copy fd int one_line bool to int
+while true bound 9223372036854775807
+r = read fd sx_io 0 len sx_io
+if le r 0
+ret int r
+end
+n = ulong r
+done = false
+for i ulong n
+v = get sx_io i
+if and one_line eq v 10
+n = add i 1
+done = true
+break
+end
+if and ne v 10 and ne v 9 or lt v 32 eq v 127
+put sx_io i 63
+end
+end
+if ne write 1 sx_io 0 n long n
+ret -1
+end
+if done
+ret 0
+end
+end
+ret -1
+end
+
+fn sx_turn q view uchar * to int
+if eq sx_z q 0
+ret 64
+end
+lockfd = sx_activity false
+if lt lockfd 0
+ret 74
+end
+sx_name
+n = sx_file sx_pending
+fd = int fopen sx_path 0 n 194 384
+if lt fd 0
+ret 74
+end
+here = new uchar 4096 0
+k = cwd here 0 len here
+if le k 1
+ret 74
+end
+if ne write fd here 0 ulong sub k 1 sub k 1
+ret 74
+end
+sx_write fd sx_you
+if ne write fd q 0 sx_z q long sx_z q
+ret 74
+end
+sx_write fd sx_agent
+offset = fseek fd 0 1
+pid = int fork
+if eq pid 0
+if lt dupfd fd 1 0 0
+exit 74
+end
+exit sx_infer q
+end
+st = new uchar 4 0
+ok = false
+if gt pid 0
+ok = eq waitpid pid st 0 4 0 long pid
+ok = and ok and eq get st 0 0 eq get st 1 0
+end
+if not ok
+sx_write fd sx_unavailable
+end
+sx_write fd sx_line
+if lt fsync fd 0
+ret 74
+end
+if not sx_commit
+ret 74
+end
+pos = fseek fd offset 0
+result = sx_copy fd false
+c = fclose fd
+c = fclose lockfd
+if or lt pos 0 lt result 0
+ret 74
+end
+if not ok
+ret 69
+end
+ret 0
+end
+
+fn sx_record idx ulong action int to int
+newer = int 0
+for i ulong 32
+v = get sx_entries add idx i
+if and or lt v 48 gt v 57 or lt v 97 gt v 102
+ret 0
+end
+if eq newer 0
+newer = sub int v int get sx_last i
+end
+end
+if ne get sx_entries add idx 32 0
+ret 0
+end
+put sx_count 0 add get sx_count 0 1
+if and eq action 0 le newer 0
+ret 0
+end
+for i ulong 32
+put sx_last i get sx_entries add idx i
+end
+if eq action 0
+ret 0
+end
+n = sx_file sx_suffix
+if eq action 3
+ret int unlink sx_path 0 n
+end
+fd = int fopen sx_path 0 n 34816 0
+if lt fd 0
+ret -1
+end
+w = write 1 sx_last 0 32
+sx_write 1 sx_line
+r = sx_copy fd eq action 1
+c = fclose fd
+ret r
+end
+
+fn sx_history action int to int
+n = sx_join sx_events
+fd = int fopen sx_path 0 n 49152 0
+if lt fd 0
+ret 74
+end
+put sx_count 0 0
+for i ulong 32
+put sx_last i 0
+end
+while true bound 9223372036854775807
+k = getdnts fd sx_entries 0 len sx_entries
+if lt k 0
+ret 74
+end
+if eq k 0
+break
+end
+pos = ulong 0
+while lt pos ulong k bound 8192
+stride = add ulong get sx_entries add pos 16 shl ulong get sx_entries add pos 17 8
+if or lt stride 20 gt add pos stride ulong k
+ret 74
+end
+if and ge stride 52 eq get sx_entries add pos 18 8
+if lt sx_record add pos 19 action 0
+ret 74
+end
+end
+pos = add pos stride
+end
+end
+c = fclose fd
+if eq get sx_count 0 0
+sx_write 1 sx_none
+ret 0
+end
+if eq action 0
+m = sx_file sx_suffix
+saved = int fopen sx_path 0 m 34816 0
+if lt saved 0
+ret 74
+end
+r = sx_copy saved false
+c = fclose saved
+if lt r 0
+ret 74
+end
+end
+ret 0
+end
+
+fn sx_select_turn id view uchar * to int
+if ne len id len sx_last
+ret 64
+end
+for i ulong len id
+v = get id i
+if and or lt v 48 gt v 57 or lt v 97 gt v 102
+ret 64
+end
+put sx_last i v
+end
+n = sx_file sx_suffix
+fd = int fopen sx_path 0 n 34816 0
+if lt fd 0
+sx_write 2 sx_missing
+ret 66
+end
+r = sx_copy fd false
+c = fclose fd
+if lt r 0
+ret 74
+end
+put sx_count 0 1
+ret 0
+end
+
+fn sx_list_projects to int
+prev = new uchar 32 0
+for i ulong len prev
+put prev i get sx_last i
+end
+cnt = get sx_count 0
+r = sx_history 1
+for i ulong len prev
+put sx_last i get prev i
+end
+put sx_count 0 cnt
+ret r
+end

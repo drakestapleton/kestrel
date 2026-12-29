@@ -1,0 +1,26 @@
+note SPDX-License-Identifier: MIT
+text sx_home "HOME="
+text sx_cfg "SYM_HOME="
+text sx_default "/.symphony"
+text sx_events "/events"
+text sx_suffix "/events/"
+text sx_pending "/.turn-"
+text sx_hex "0123456789abcdef"
+text sx_line "\n"
+text sx_you "\nYou   "
+text sx_agent "\nAtlas "
+text sx_none "No saved turns. Start one with sym \"your goal\".\n"
+text sx_unavailable "Symphony could not answer. The goal is saved locally.\n"
+text sx_badroot "Set SYM_HOME to an absolute, private directory you own.\n"
+text sx_failure "Symphony could not safely save the turn.\n"
+text sx_nodata "No active request.\n"
+text sx_busy "Symphony is working on a goal.\n"
+text sx_active "/activity"
+global sx_entries uchar 8192
+global sx_path uchar 4096
+global sx_base ulong 1
+global sx_last uchar 32
+global sx_io uchar 8192
+global sx_envbuf uchar 2097152
+global sx_count ulong 1
+global sx_mode ulong 1

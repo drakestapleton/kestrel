@@ -1,0 +1,204 @@
+note SPDX-License-Identifier: MIT
+note Run the release's unchanged formatter on model drafts only. The result
+note still has to compile and pass exactly the same tests as a prefix draft.
+fn oi_open to bool
+  if ge get oi_fd 0 3
+    ret true
+  end
+  path = new uchar 4096 0
+  n = sx_env oi_env path
+  if eq n 0
+    n = sx_env sx_home path
+    if eq n 0
+      ret false
+    end
+    n = oc_add path n oi_path
+  end
+  if or gt n len path ne get path 0 47
+    ret false
+  end
+  fd = int fopen path 0 n 657408 0
+  if lt fd 0
+    ret false
+  end
+  if or lt fd 3 not oc_digest fd oi_pin
+    c = fclose fd
+    ret false
+  end
+  put oi_fd 0 fd
+  ret true
+end
+
+fn oi_looks_like src view uchar * to bool
+  p = ulong 0
+  while lt p len src bound 65536
+    p = br_skip_ws src p
+    n = br_end_line view part src p sub len src p
+    if bk_prefix view part src p n oc_fn
+      for j ulong n
+        if eq get src add p j 40
+          ret true
+        end
+      end
+      ret false
+    end
+    p = add add p n 1
+  end
+  ret false
+end
+
+fn oi_format input int output int errors int lower bool to bool
+  hint = new uchar 512 0
+  src = new uchar 65536 0
+  if not atlas_write_all input view part ks_result 0 get ks_result_n 0 0 get ks_result_n 0
+    ret false
+  end
+  if ne fseek input 0 0 0
+    ret false
+  end
+  rc = int -1
+  if lower
+    rc = oc_test_child get oi_fd 0 input output errors oi_flag
+  else
+    rc = oc_test_child get oi_fd 0 input output errors oi_reverse
+  end
+  if ne rc 0
+    if not lower
+      ret false
+    end
+    n = pread errors hint 0 len hint 0
+    if gt n 0
+      if ks_valid view part hint 0 ulong n
+        if br_in view part hint 0 ulong n oi_range_error true
+          r = oc_fail oi_range_fix 65
+        end
+        oc_message oc_tip
+        oc_message view part hint 0 br_end_line view part hint 0 ulong n
+      end
+    end
+    ret false
+  end
+  n = fseek output 0 2
+  if or le n 0 gt n long len ks_result
+    ret false
+  end
+  if ne pread output src 0 ulong n 0 n
+    ret false
+  end
+  if not ks_valid view part src 0 ulong n
+    ret false
+  end
+  put ks_result_n 0 ks_result_put 0 view part src 0 ulong n
+  if lower
+    put oc_diag_n 0 0
+  end
+  ret true
+end
+
+fn oi_convert lower bool to bool
+  if not oi_open
+    if lower
+      r = oc_fail oi_missing 69
+    end
+    ret false
+  end
+  if lower
+    r = oc_fail oi_invalid 65
+  end
+  input = int memfd oc_name 0 len oc_name 1
+  output = int memfd oc_name 0 len oc_name 1
+  errors = int memfd oc_name 0 len oc_name 1
+  success = false
+  if and ge input 3 and ge output 3 ge errors 3
+    success = oi_format input output errors lower
+  end
+  a = fclose input
+  b = fclose output
+  c = fclose errors
+  ret success
+end
+
+note Keep every worker's original draft and diagnostic identical. Change the
+note notation of a previous program only when the pinned formatter accepts it.
+fn oi_previous dst edit uchar * p ulong infix bool to ulong
+  n = get ks_result_n 0
+  if not infix
+    ret oc_add dst p view part ks_result 0 n
+  end
+  old = new uchar 65536 0
+  for j ulong n
+    put old j get ks_result j
+  end
+  if not oi_convert false
+    ret oc_add dst p view part old 0 n
+  end
+  pos = oc_add dst p view part ks_result 0 get ks_result_n 0
+  put ks_result_n 0 ks_result_put 0 view part old 0 n
+  ret pos
+end
+
+fn oi_word s view uchar * start ulong to ulong
+  p = start
+  while lt p len s bound 9223372036854775807
+    c = get s p
+    if not or cx_is_alnum c eq c 95
+      break
+    end
+    p = add p 1
+  end
+  ret p
+end
+
+fn oi_wanted to bool
+  if eq get oi_style 0 1
+    ret false
+  end
+  if eq get oi_style 0 2
+    ret true
+  end
+  buf = new uchar 32 0
+  n = sx_env oi_surface_env buf
+  if gt n 0
+    if sx_equal view part buf 0 n oi_prefix_val
+      ret false
+    end
+  end
+  ret oi_open
+end
+
+fn oi_examples dst edit uchar * q view uchar * to ulong
+  p = oc_add dst 0 oi_guide
+  if oc_words q oc_byte_words
+    if oc_decimal q
+      p = oc_add dst p oi_scan
+      p = oc_add dst p oi_print
+      p = oc_add dst p oi_tally
+    else
+      if and oc_words q oc_transform_words not or br_in q oc_no_output true br_in q oc_nostdout true
+        p = oc_add dst p oi_transform
+      else
+        p = oc_add dst p oi_select
+        p = oc_add dst p oi_tally
+      end
+    end
+    ret oc_add dst p oi_io
+  end
+  if oc_words q oc_while_words
+    p = oc_add dst p oi_while
+  else
+    if oc_words q oc_loop_words
+      p = oc_add dst p oi_range
+    else
+      if oc_words q oc_literal_words
+        p = oc_add dst p oi_prefix
+      else
+        p = oc_add dst p oi_branch
+      end
+    end
+  end
+  p = oc_add dst p oi_loop
+  if oc_decimal q
+    p = oc_add dst p oi_print
+  end
+  ret p
+end

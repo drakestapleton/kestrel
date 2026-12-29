@@ -1,0 +1,456 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+note Per-parent child quota for sym using independent local kernel flock locks.
+
+const slot_max_root ulong 3800
+const slot_max_id ulong 128
+const slot_max_w int 64
+const slot_pbuf_sz ulong 4096
+const slot_st_sz ulong 128
+const slot_o_dir int 573440
+const slot_o_take int 559170
+const slot_o_probe int 559104
+const slot_m_file int 384
+const slot_s_ifmt ulong 61440
+const slot_s_ifdir ulong 16384
+const slot_s_ifreg ulong 32768
+const slot_m_perm ulong 4095
+const slot_m_0700 ulong 448
+const slot_m_badf ulong 3711
+const slot_lk_exnb int 6
+const slot_lk_un int 8
+const slot_max_fd long 2147483647
+
+fn slot_close fd int to void
+r = fclose fd
+if lt r 0
+ret
+end
+end
+
+fn slot_drop fd int to void
+r = flock fd slot_lk_un
+if lt r 0
+slot_close fd
+ret
+end
+slot_close fd
+end
+
+fn slot_u32 st view uchar 128 off ulong to ulong
+b0 = ulong get st off
+b1 = shl ulong get st add off 1 ulong 8
+b2 = shl ulong get st add off 2 ulong 16
+b3 = shl ulong get st add off 3 ulong 24
+ret or or b0 b1 or b2 b3
+end
+
+fn slot_u64 st view uchar 128 off ulong to ulong
+lo = slot_u32 st off
+hi = slot_u32 st add off 4
+ret or lo shl hi ulong 32
+end
+
+fn slot_same_id a view uchar 128 b view uchar 128 to bool
+if ne slot_u64 a 0 slot_u64 b 0
+ret false
+end
+if ne slot_u64 a 8 slot_u64 b 8
+ret false
+end
+ret true
+end
+
+fn slot_is_head c uchar to bool
+if and ge c 65 le c 90
+ret true
+end
+if and ge c 97 le c 122
+ret true
+end
+if and ge c 48 le c 57
+ret true
+end
+if eq c 95
+ret true
+end
+ret false
+end
+
+fn slot_is_body c uchar to bool
+if slot_is_head c
+ret true
+end
+if eq c 45
+ret true
+end
+ret false
+end
+
+fn slot_ok_parent parent view uchar * to bool
+n = len parent
+if or eq n 0 gt n slot_max_id
+ret false
+end
+if not slot_is_head get parent 0
+ret false
+end
+i = ulong 1
+while lt i n bound 128
+if not slot_is_body get parent i
+ret false
+end
+i = add i 1
+end
+ret true
+end
+
+fn slot_trim_root root view uchar * to ulong
+n = len root
+if or eq n 0 gt n slot_max_root
+ret ulong 0
+end
+i = ulong 0
+while lt i n bound 3800
+if eq get root i 0
+ret ulong 0
+end
+i = add i 1
+end
+rlen = n
+while gt rlen 1 bound 3800
+if eq get root sub rlen 1 47
+rlen = sub rlen 1
+else
+break
+end
+end
+ret rlen
+end
+
+fn slot_no_sym root view uchar * rlen ulong to bool
+st = new uchar 128 0
+i = ulong 1
+while lt i rlen bound 3800
+if eq get root i 47
+if ne get root sub i 1 47
+r = lstat root 0 i st 0 slot_st_sz
+if ne r 0
+ret false
+end
+if ne and slot_u32 st 16 slot_s_ifmt slot_s_ifdir
+ret false
+end
+end
+end
+i = add i 1
+end
+ret true
+end
+
+fn slot_ok_dir st view uchar 128 to bool
+e = geteuid
+if lt e 0
+ret false
+end
+md = slot_u32 st 16
+if ne and md slot_s_ifmt slot_s_ifdir
+ret false
+end
+if ne and md slot_m_perm slot_m_0700
+ret false
+end
+if ne slot_u32 st 24 ulong e
+ret false
+end
+ret true
+end
+
+fn slot_open_root root view uchar * rlen ulong st edit uchar 128 to int
+if not slot_no_sym root rlen
+ret neg int 1
+end
+fdl = fopen root 0 rlen slot_o_dir 0
+if lt fdl 0
+ret neg int 1
+end
+if gt fdl slot_max_fd
+slot_close int fdl
+ret neg int 1
+end
+dfd = int fdl
+if ne fstat dfd st 0 slot_st_sz 0
+slot_close dfd
+ret neg int 1
+end
+if not slot_ok_dir st
+slot_close dfd
+ret neg int 1
+end
+ret dfd
+end
+
+fn slot_chk_path p view uchar * plen ulong st view uchar 128 to bool
+st2 = new uchar 128 0
+if ne lstat p 0 plen st2 0 slot_st_sz 0
+ret false
+end
+ret slot_same_id st st2
+end
+
+fn slot_ok_reg st view uchar 128 to bool
+e = geteuid
+if lt e 0
+ret false
+end
+md = slot_u32 st 16
+if ne and md slot_s_ifmt slot_s_ifreg
+ret false
+end
+if ne and md slot_m_badf 0
+ret false
+end
+if ne slot_u32 st 24 ulong e
+ret false
+end
+ret true
+end
+
+fn slot_put_root buf edit uchar 4096 root view uchar * rlen ulong to ulong
+if or eq rlen 0 gt rlen slot_max_root
+ret ulong 0
+end
+i = ulong 0
+while lt i rlen bound 3800
+put buf i get root i
+i = add i 1
+end
+pos = rlen
+if ne get buf sub pos 1 47
+put buf pos 47
+pos = add pos 1
+end
+ret pos
+end
+
+fn slot_put_tail buf edit uchar 4096 off ulong parent view uchar * idx int to ulong
+plen = len parent
+if or eq plen 0 gt plen slot_max_id
+ret ulong 0
+end
+if or lt idx 0 ge idx 100
+ret ulong 0
+end
+if gt add off add plen 13 slot_pbuf_sz
+ret ulong 0
+end
+pos = off
+put buf pos 115
+put buf add pos 1 108
+put buf add pos 2 111
+put buf add pos 3 116
+put buf add pos 4 46
+pos = add pos 5
+i = ulong 0
+while lt i plen bound 128
+put buf pos get parent i
+pos = add pos 1
+i = add i 1
+end
+put buf pos 46
+pos = add pos 1
+if ge idx 10
+put buf pos uchar add 48 div idx 10
+put buf add pos 1 uchar add 48 rem idx 10
+pos = add pos 2
+else
+put buf pos uchar add 48 idx
+pos = add pos 1
+end
+put buf pos 46
+put buf add pos 1 108
+put buf add pos 2 111
+put buf add pos 3 99
+put buf add pos 4 107
+ret add pos 5
+end
+
+fn slot_try_lk fd int to long
+r = neg long 4
+t = int 0
+while lt t 8 bound 8
+r = flock fd slot_lk_exnb
+if ne r neg long 4
+ret r
+end
+t = add t 1
+end
+ret r
+end
+
+fn slot_take_one pbuf view uchar 4096 plen ulong to int
+st_f = new uchar 128 0
+fdl = fopen pbuf 0 plen slot_o_take slot_m_file
+if lt fdl 0
+ret neg int 1
+end
+if gt fdl slot_max_fd
+slot_close int fdl
+ret neg int 1
+end
+fd = int fdl
+if ne fstat fd st_f 0 slot_st_sz 0
+slot_close fd
+ret neg int 1
+end
+if not slot_ok_reg st_f
+slot_close fd
+ret neg int 1
+end
+lr = slot_try_lk fd
+if eq lr 0
+if not slot_chk_path pbuf plen st_f
+slot_drop fd
+ret neg int 1
+end
+ret fd
+end
+slot_close fd
+if eq lr neg long 11
+ret neg int 2
+end
+ret neg int 1
+end
+
+fn slot_probe_one pbuf view uchar 4096 plen ulong to int
+st_f = new uchar 128 0
+fdl = fopen pbuf 0 plen slot_o_probe 0
+if eq fdl neg long 2
+ret int 1
+end
+if lt fdl 0
+ret neg int 1
+end
+if gt fdl slot_max_fd
+slot_close int fdl
+ret neg int 1
+end
+fd = int fdl
+if ne fstat fd st_f 0 slot_st_sz 0
+slot_close fd
+ret neg int 1
+end
+if not slot_ok_reg st_f
+slot_close fd
+ret neg int 1
+end
+lr = slot_try_lk fd
+if eq lr 0
+ur = flock fd slot_lk_un
+slot_close fd
+if ne ur 0
+ret neg int 1
+end
+ret int 1
+end
+slot_close fd
+if eq lr neg long 11
+ret int 0
+end
+ret neg int 1
+end
+
+fn slot_take root view uchar * parent view uchar * to int
+st_root = new uchar 128 0
+pbuf = new uchar 4096 0
+if or le hive_width 0 gt hive_width slot_max_w
+ret neg int 1
+end
+if not slot_ok_parent parent
+ret neg int 1
+end
+rlen = slot_trim_root root
+if eq rlen 0
+ret neg int 1
+end
+dfd = slot_open_root root rlen st_root
+if lt dfd 0
+ret neg int 1
+end
+off0 = slot_put_root pbuf root rlen
+if eq off0 0
+slot_close dfd
+ret neg int 1
+end
+i = int 0
+while lt i hive_width bound 64
+plen = slot_put_tail pbuf off0 parent i
+if eq plen 0
+slot_close dfd
+ret neg int 1
+end
+fd = slot_take_one pbuf plen
+if ge fd 0
+if not slot_chk_path root rlen st_root
+slot_drop fd
+slot_close dfd
+ret neg int 1
+end
+slot_close dfd
+ret fd
+end
+if ne fd neg int 2
+slot_close dfd
+ret neg int 1
+end
+i = add i 1
+end
+slot_close dfd
+ret neg int 2
+end
+
+fn slot_free root view uchar * parent view uchar * to int
+st_root = new uchar 128 0
+pbuf = new uchar 4096 0
+if or le hive_width 0 gt hive_width slot_max_w
+ret neg int 1
+end
+if not slot_ok_parent parent
+ret neg int 1
+end
+rlen = slot_trim_root root
+if eq rlen 0
+ret neg int 1
+end
+dfd = slot_open_root root rlen st_root
+if lt dfd 0
+ret neg int 1
+end
+off0 = slot_put_root pbuf root rlen
+if eq off0 0
+slot_close dfd
+ret neg int 1
+end
+avail = int 0
+i = int 0
+while lt i hive_width bound 64
+plen = slot_put_tail pbuf off0 parent i
+if eq plen 0
+slot_close dfd
+ret neg int 1
+end
+pr = slot_probe_one pbuf plen
+if lt pr 0
+slot_close dfd
+ret neg int 1
+end
+avail = add avail pr
+i = add i 1
+end
+if not slot_chk_path root rlen st_root
+slot_close dfd
+ret neg int 1
+end
+slot_close dfd
+ret avail
+end

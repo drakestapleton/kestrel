@@ -1,0 +1,26 @@
+note SPDX-License-Identifier: MIT
+const atlas_model_wait long 120000000000
+text atlas_post_head "POST /v1/chat/completions HTTP/1.1"
+text atlas_get_head "GET /v1/models HTTP/1.1"
+text atlas_hdr_host "Host: 127.0.0.1:"
+text atlas_hdr_ct "Content-Type: application/json"
+text atlas_hdr_close "Connection: close"
+text atlas_hdr_cl "Content-Length: "
+text atlas_req_pre "{\"model\":\""
+text atlas_default "default"
+text atlas_user "\",\"stream\":false,\"messages\":[{\"role\":\"user\",\"content\":\""
+global atlas_selected_arg ulong 1
+text atlas_req_suf "\"}]}"
+text atlas_hex "0123456789abcdef"
+text atlas_http_pfx "HTTP/1."
+text atlas_te_key "transfer-encoding:"
+text atlas_chunked_val "chunked"
+text atlas_k_choices "choices"
+text atlas_k_message "message"
+text atlas_k_content "content"
+text atlas_k_data "data"
+text atlas_k_id "id"
+text atlas_reply "\"},{\"role\":\"assistant\",\"content\":\""
+text atlas_next "\"},{\"role\":\"user\",\"content\":\""
+text atlas_warm_msg "sym: local router :18090 warming up, retrying once...\n"
+global atlas_turn ulong 4

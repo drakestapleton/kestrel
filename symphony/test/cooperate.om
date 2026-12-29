@@ -1,0 +1,74 @@
+note SPDX-License-Identifier: MIT
+text ko_title "Cooperation: endpoint identity, text handoff, review policy and independent execution\n"
+text ko_small "{\"status\":\"ok\",\"engine\":\"omega-universal\",\"model_type\":\"qwen2\",\"hidden_size\":5120,\"num_hidden_layers\":48}"
+text ko_large "{\"status\":\"ok\",\"engine\":\"omega-universal\",\"model_type\":\"qwen4_moe_text\",\"hidden_size\":2048,\"num_hidden_layers\":40}"
+text ko_wrong "{\"status\":\"ok\",\"engine\":\"omega-universal\",\"model_type\":\"qwen2\",\"hidden_size\":3584,\"num_hidden_layers\":28}"
+text ko_dup "{\"status\":\"ok\",\"engine\":\"omega-universal\",\"model_type\":\"qwen2\",\"hidden_size\":5120,\"hidden_size\":5120,\"num_hidden_layers\":48}"
+text ko_positive " APPROVE\n"
+text ko_no "REVISE: off by one"
+text ko_mixed "APPROVE\nREVISE: off by one"
+text ko_short "REVISE:  "
+text ko_task "Return zero"
+text ko_other "om2\nfn main to int\nret 1\nend\n"
+
+fn kat_cooperate to int
+  sx_write 1 ko_title
+  if not and co_health ko_small false co_health ko_large true
+    ret 141
+  end
+  if or co_health ko_small true co_health ko_large false
+    ret 142
+  end
+  if or co_health ko_wrong false co_health ko_dup false
+    ret 143
+  end
+  if or ne co_decide 0 false ko_positive 0 ne co_decide 0 true ko_no 1
+    ret 144
+  end
+  if or ne co_decide 0 true ko_mixed 65 ne co_decide 0 true ko_short 65
+    ret 145
+  end
+  if or ne co_decide 69 false co_approve 69 ne co_decide 69 true cp_empty 0
+    ret 146
+  end
+  if ne co_decide 65 true co_approve 65
+    ret 147
+  end
+  put ks_model_n 0 ks_model_put 0 ks_q4_reply
+  if or ne co_payload kat_14b_ok 65 ne co_payload kat_q4_reply 0
+    ret 148
+  end
+  put ks_isolated 0 1
+  oc_prepare ko_task 1
+  n = co_prompt co_judge kat_om_good
+  buf = new uchar 2048 0
+  if or le n 0 gt n long len buf
+    ret 149
+  end
+  for i ulong ulong n
+    put buf i get ks_buffer i
+  end
+  if not and bk_has buf ko_task bk_has buf oc_full
+    ret 150
+  end
+  put oc_test 0 1
+  put oc_expected 0 0
+  put ks_result_n 0 ks_result_put 0 kat_om_good
+  if ne co_grade true false 0
+    ret 151
+  end
+  put ks_result_n 0 ks_result_put 0 ko_other
+  if ne co_grade true false 65
+    ret 152
+  end
+  put ks_result_n 0 ks_result_put 0 kat_om_bad
+  if ne co_grade true false 65
+    ret 153
+  end
+  put oc_test 0 0
+  put oc_diag_n 0 0
+  put ks_isolated 0 0
+  put oc_mode 0 0
+  ks_reset
+  ret 0
+end

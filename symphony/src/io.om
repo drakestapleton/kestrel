@@ -1,0 +1,32 @@
+note SPDX-License-Identifier: MIT
+fn sx_equal a view uchar * b view uchar * to bool
+if ne len a len b
+ret false
+end
+for i ulong len a
+if ne get a i get b i
+ret false
+end
+end
+ret true
+end
+
+fn sx_z a view uchar * to ulong
+for i ulong len a
+if eq get a i 0
+ret i
+end
+end
+ret len a
+end
+
+fn sx_write fd int sx_message view uchar * to void
+p = ulong 0
+while lt p len sx_message bound 9223372036854775807
+r = write fd sx_message p sub len sx_message p
+if le r 0
+exit 74
+end
+p = add p ulong r
+end
+end

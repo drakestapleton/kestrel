@@ -1,0 +1,265 @@
+note SPDX-License-Identifier: MIT
+note Local commands are handled before chat dispatch. No model can call these.
+text br_slash "/brain"
+text br_slash_space "/brain "
+text br_controls "remember|correct|pin|unpin|forget|recall|why|memory|project"
+text br_footer "Brain · explicit project notes. /brain help for controls."
+text br_banner "Brain · Omegese project memory\n"
+text br_tip "Type help for commands. Use quit to exit.\n"
+text br_input_long "Question or command is too long.\n"
+text br_scope_change "Conversation cleared. "
+text br_clear_text "Brain command"
+
+fn br_local_command line view uchar * to bool
+  if or sx_equal line br_slash ui_begins line br_slash_space
+    ret true
+  end
+  if lt len line 2
+    ret false
+  end
+  if ne get line 0 47
+    ret false
+  end
+  n = br_end_word line 1
+  ret br_in view part line 1 sub n 1 br_controls false
+end
+
+fn br_select name view uchar * to bool
+  if sx_equal name br_reset
+    ret br_folder
+  end
+  ret br_scope name true
+end
+
+fn br_local verb view uchar * arg view uchar * line view uchar * to int
+  if or sx_equal verb br_help sx_equal verb sx_hh
+    br_emit br_help_text
+    ret 0
+  end
+  if not br_init
+    ret 64
+  end
+  if sx_equal verb br_project
+    if ne len arg 0
+      if not br_select arg
+        ret 64
+      end
+      ks_reset
+      br_emit br_scope_change
+    end
+    br_print_scope
+    ret 0
+  end
+  if sx_equal verb br_memory
+    if sx_equal arg br_off
+      put br_disabled 0 1
+      ks_reset
+      br_emit br_private
+      ret 0
+    end
+    if sx_equal arg br_on
+      put br_disabled 0 0
+      ks_reset
+      br_emit br_enabled
+      ret 0
+    end
+    if ne len arg 0
+      ret 64
+    end
+  end
+  if or sx_equal verb br_status sx_equal verb br_memory
+    br_print_scope
+    if ne get br_disabled 0 0
+      br_emit br_label_off
+      ret 0
+    end
+    br_emit br_label_on
+    ret br_call br_status false
+  end
+  if ne get br_disabled 0 0
+    br_emit br_scope_disabled
+    ret 77
+  end
+  if or sx_equal verb br_list sx_equal verb br_timeline
+    br_print_scope
+  end
+  if and sx_equal verb br_export ne len arg 0
+    ret 64
+  end
+  if sx_equal verb br_auto
+    ret 64
+  end
+  if not br_configured
+    ret 69
+  end
+  rc = br_call line false
+  if and br_mutating verb or eq rc 0 eq rc 74
+    ks_reset
+  end
+  ret rc
+end
+
+fn br_line line view uchar * to int
+  put br_bytes 0 0
+  s = br_skip_ws line 0
+  if lt s len line
+    if eq get line s 47
+      s = add s 1
+    end
+  end
+  n = br_end_word line s
+  if sx_equal view part line s sub n s br_cmd
+    s = br_skip_ws line n
+    n = br_end_word line s
+  end
+  a = br_skip_ws line n
+  rc = int 0
+  if eq n s
+    rc = br_local br_list br_blank br_list
+  else
+    rc = br_local view part line s sub n s view part line a sub len line a view part line s sub len line s
+  end
+  if and ne rc 0 eq get br_bytes 0 0
+    br_error rc
+  else
+    if and ne rc 0 ne rc 77
+      br_error rc
+    end
+  end
+  ret rc
+end
+
+fn br_pane q view uchar * to int
+  put work_literal 0 1
+  rc = br_line q
+  if gt get br_bytes 0 len ks_result
+    ui_message br_err_large
+    ret 66
+  end
+  for i ulong get br_bytes 0
+    put ks_result i get br_out i
+  end
+  put ks_result_n 0 get br_bytes 0
+  if ne rc 0
+    ret 66
+  end
+  ret 0
+end
+
+fn br_cli_line line view uchar * to int
+  rc = br_line line
+  fd = int 1
+  if ne rc 0
+    fd = 2
+  end
+  if not br_write fd
+    ret 74
+  end
+  ret rc
+end
+
+fn br_console to int
+  size = new uchar 8 0
+  line = new uchar 65536 0
+  tty = eq devctl 0 uint 21523 size 0 8 0
+  if tty
+    sx_write 1 br_banner
+    rc = br_cli_line br_list
+    sx_write 1 br_tip
+    sx_write 1 br_prompt
+  end
+  n = ulong 0
+  failure = int 0
+  while true bound 9223372036854775807
+    r = read 0 line n 1
+    if eq r -4
+      continue
+    end
+    if lt r 0
+      ret 74
+    end
+    if gt r 0
+      if ne get line n 10
+        n = add n 1
+        if ge n len line
+          sx_write 2 br_input_long
+          ret 64
+        end
+        continue
+      end
+    end
+    if gt n 0
+      if eq get line sub n 1 13
+        n = sub n 1
+      end
+    end
+    if or sx_equal view part line 0 n br_exit sx_equal view part line 0 n sx_quit
+      break
+    end
+    if gt n 0
+      rc = br_cli_line view part line 0 n
+      if and ne rc 0 not tty
+        failure = rc
+        break
+      end
+    end
+    if eq r 0
+      break
+    end
+    n = 0
+    if tty
+      sx_write 1 br_prompt
+    end
+  end
+  ret failure
+end
+
+fn br_cli start ulong to int
+  buf = new uchar 65536 0
+  argc = ulong argcnt
+  i = start
+  if lt i argc
+    if sx_equal argview i br_project_opt
+      if ge add i 1 argc
+        ret 64
+      end
+      if not br_init
+        ret 64
+      end
+      if not br_select argview add i 1
+        ret 64
+      end
+      i = add i 2
+    end
+  end
+  if eq i argc
+    ret br_console
+  end
+  n = ulong 0
+  while lt i argc bound 9223372036854775807
+    if ne n 0
+      put buf n 32
+      n = add n 1
+    end
+    r = argread i buf n sub len buf n
+    if le r 0
+      ret 64
+    end
+    n = add n ulong r
+    if ge n len buf
+      ret 64
+    end
+    i = add i 1
+  end
+  ret br_cli_line view part buf 0 n
+end
+
+fn br_program path view uchar * to bool
+  if sx_equal path br_cmd
+    ret true
+  end
+  if lt len path len br_suffix
+    ret false
+  end
+  ret sx_equal view part path sub len path len br_suffix len br_suffix br_suffix
+end

@@ -1,0 +1,503 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+note Match the actual Tern window launch. No inherited tool grants. The
+note session directory and --continue select local state, never model input.
+fn cy_argv to bool
+  if and ne argcnt 17 ne argcnt 18
+    ret false
+  end
+  if eq argcnt 18
+    if not sx_equal argview 17 cy_keep
+      ret false
+    end
+  end
+  if not and sx_equal argview 1 cy_mode sx_equal argview 2 sx_rpc
+    ret false
+  end
+  if not and sx_equal argview 3 cy_none sx_equal argview 4 cy_tools_flag
+    ret false
+  end
+  if not and sx_equal argview 5 cy_list sx_equal argview 6 cy_skills
+    ret false
+  end
+  if not and sx_equal argview 7 cy_rules sx_equal argview 8 cy_ext
+    ret false
+  end
+  if not and sx_equal argview 9 cy_lsp sx_equal argview 10 cy_title
+    ret false
+  end
+  if not sx_equal argview 11 cy_model
+    ret false
+  end
+  if not or sx_equal argview 12 cy_auto sx_equal argview 12 cy_q4
+    ret false
+  end
+  ret and sx_equal argview 13 cy_system sx_equal argview 15 cy_sessions
+end
+
+fn cy_begin to int
+  if not cy_argv
+    sx_write 2 cy_unsupported
+    ret 64
+  end
+  if not cp_attach argview 16 eq argcnt 17
+    sx_write 2 cp_failure
+    sx_write 2 sx_line
+    ret 73
+  end
+  if eq argcnt 18
+    put cp_resume 0 1
+  end
+  ret cy_session
+end
+
+fn cy_session to int
+  put cy_active 0 1
+  put kst_enable 0 1
+  rc = sr_begin
+  if ne get ks_worker 0 0
+    stopped = ks_end true
+  end
+  ret rc
+end
+
+fn cy_success data view uchar * to void
+  protocols_out_reset
+  sr_success
+  protocols_out_slice data
+  protocols_out_slice protocols_t_obj_end
+  f = protocols_out_flush
+end
+
+fn cy_registered_tool os ulong oe ulong to bool
+  if ne protocols_obj_find os oe cy_tools 1
+    ret false
+  end
+  p = get protocols_span 0
+  e = get protocols_span 1
+  if ne get protocols_line p 91
+    ret false
+  end
+  p = protocols_skip_ws add p 1 e
+  while lt p e bound protocols_c_line
+    if ne get protocols_line p 123
+      ret false
+    end
+    q = protocols_json_skip p e
+    if le q long p
+      ret false
+    end
+    if eq protocols_obj_find p ulong q protocols_t_name 1
+      n = protocols_unescape_into_str1 get protocols_span 0 get protocols_span 1 0 1
+      if and gt n 0 protocols_eq_str1 cy_inspect
+        ret true
+      end
+    end
+    p = protocols_skip_ws ulong q e
+    if ge p e
+      ret false
+    end
+    if ne get protocols_line p 44
+      ret false
+    end
+    p = protocols_skip_ws add p 1 e
+  end
+  ret false
+end
+
+note On a successful turn, the delta, final text and message replay
+note come from one validated answer. Flush separate frames independently.
+fn cy_partial p ulong n ulong to void
+  protocols_out_reset
+  protocols_out_slice cy_update
+  protocols_out_u64 get cy_serial 0
+  protocols_out_slice cy_delta
+  for i ulong n
+    protocols_out_json_esc_byte get ks_result add p i
+  end
+  protocols_out_slice cy_delta_end
+  f = protocols_out_flush
+end
+
+fn cy_finish code int to void
+  if eq code 0
+    n = get cy_prompt_n 0
+    for i ulong n
+      put protocols_str1 i get cy_prompt_buf i
+    end
+    put protocols_str1len 0 n
+    put protocols_anslen 0 get ks_result_n 0
+    for i ulong get ks_result_n 0
+      put protocols_ansbuf i get ks_result i
+    end
+    if eq get cy_local 0 0
+      sr_remember n
+      put protocols_state 3 add get protocols_state 3 1
+    end
+    if eq get kst_seen 0 0
+      cy_partial 0 get ks_result_n 0
+    end
+    protocols_out_reset
+    protocols_out_slice cy_message
+    protocols_out_u64 get cy_serial 0
+    protocols_out_slice cy_assistant
+    protocols_out_json_ans
+    protocols_out_slice cy_end_text
+    f = protocols_out_flush
+  end
+  protocols_out_reset
+  protocols_out_slice cy_settled
+  protocols_out_slice view part cy_request 0 get cy_request_n 0
+  if eq code 0
+    protocols_out_slice cy_status_ok
+  else
+    if eq code 130
+      protocols_out_slice cy_status_cancel
+    else
+      if ne code 77
+        ks_issue code
+      end
+      protocols_out_slice cy_status_error
+      for i ulong get ks_result_n 0
+        protocols_out_json_esc_byte get ks_result i
+      end
+      protocols_out_slice cy_end_error
+    end
+  end
+  flushed = protocols_out_flush
+  put cy_waiting 0 0
+  put cy_local 0 0
+  put kst_seen 0 0
+  put cy_request_n 0 0
+  put cy_prompt_n 0 0
+end
+
+fn cy_tabs_call to void
+  if eq get cy_tool_set 0 0
+    put ks_result_n 0 ks_result_put 0 cy_unavailable
+    cy_finish 77
+    ret
+  end
+  put cy_waiting 0 1
+  protocols_out_reset
+  protocols_out_slice cy_call
+  protocols_out_u64 get cy_serial 0
+  protocols_out_slice cy_target
+  protocols_out_u64 get cy_serial 0
+  protocols_out_slice cy_args
+  f = protocols_out_flush
+end
+
+note Tab titles are display data. Never circulate them as prompts to
+note the model. Keep each title on one line and escape Markdown punctuation.
+fn cy_tab_report b view uchar * to bool
+  tape = new uint 65556 0
+  tmp = new uchar 16384 0
+  if ne js_init tape len b jsdcap 0
+    ret false
+  end
+  if lt js_parse b tape len b 0
+    ret false
+  end
+  rows = ks_member b tape 0 cy_rows
+  more = ks_member b tape 0 cy_more
+  if or ne js_type tape rows jsarr ne js_type tape more jsnum
+    ret false
+  end
+  protocols_out_reset
+  item = js_first tape rows
+  if eq item jsnone
+    protocols_out_slice cy_no_tabs
+  end
+  for i ulong js_nkids tape rows
+    title = ks_member b tape item cy_title_key
+    active = ks_member b tape item cy_active_key
+    panes = ks_member b tape item cy_panes
+    if or ne js_type tape title jsstr ne js_type tape panes jsarr
+      ret false
+    end
+    if not or eq js_type tape active jstrue eq js_type tape active jsfalse
+      ret false
+    end
+    n = js_sget b js_off tape title tmp
+    if lt n 0
+      ret false
+    end
+    if not ks_valid view part tmp 0 ulong n
+      ret false
+    end
+    if gt i 0
+      protocols_out_byte 10
+    end
+    protocols_out_slice cy_tab
+    protocols_out_u64 add i 1
+    if eq js_type tape active jstrue
+      protocols_out_slice cy_current
+    end
+    if gt n 0
+      protocols_out_slice cy_dash
+      for j ulong ulong n
+        c = get tmp j
+        if lt c 32
+          c = 32
+        end
+        if or or eq c 92 eq c 96 or eq c 91 or eq c 93 or eq c 60 or eq c 62 or eq c 42 eq c 95
+          protocols_out_byte 92
+        end
+        protocols_out_byte c
+      end
+    end
+    protocols_out_slice cy_dash
+    count = js_nkids tape panes
+    protocols_out_u64 count
+    if eq count 1
+      protocols_out_slice cy_one
+    else
+      protocols_out_slice cy_many
+    end
+    item = js_enext tape item
+  end
+  if or ne js_span tape more 1 ne get b js_off tape more 48
+    protocols_out_slice cy_more_tabs
+  end
+  size = get protocols_outlen 0
+  if gt size len ks_result
+    ret false
+  end
+  put ks_result_n 0 ks_result_put 0 view part protocols_out 0 size
+  ret true
+end
+
+fn cy_tool_text os ulong oe ulong to bool
+  if ne protocols_obj_find os oe cy_is_error 1
+    ret false
+  end
+  if not sx_equal view part protocols_line get protocols_span 0 sub get protocols_span 1 get protocols_span 0 cy_false
+    ret false
+  end
+  if ne protocols_obj_find os oe cy_result_key 1
+    ret false
+  end
+  if ne protocols_obj_find get protocols_span 0 get protocols_span 1 cy_content 1
+    ret false
+  end
+  p = get protocols_span 0
+  e = get protocols_span 1
+  if ne get protocols_line p 91
+    ret false
+  end
+  p = protocols_skip_ws add p 1 e
+  q = protocols_json_skip p e
+  if le q long p
+    ret false
+  end
+  if ne protocols_obj_find p ulong q protocols_t_type 1
+    ret false
+  end
+  if not protocols_key_matches get protocols_span 0 get protocols_span 1 protocols_t_text
+    ret false
+  end
+  if ne protocols_obj_find p ulong q protocols_t_text 1
+    ret false
+  end
+  n = protocols_unescape_into_str1 get protocols_span 0 get protocols_span 1 0 1
+  if le n 0
+    ret false
+  end
+  if not ks_valid view part protocols_str1 0 ulong n
+    ret false
+  end
+  ret cy_tab_report view part protocols_str1 0 ulong n
+end
+
+fn cy_tool_response os ulong oe ulong to void
+  if eq get cy_waiting 0 0
+    ret
+  end
+  protocols_out_reset
+  protocols_out_slice cy_call_id
+  protocols_out_u64 get cy_serial 0
+  protocols_out_byte 34
+  if not sx_equal view part protocols_out 0 get protocols_outlen 0 view part protocols_idbuf 0 get protocols_idlen 0
+    ret
+  end
+  if cy_tool_text os oe
+    put cy_local 0 1
+    cy_finish 0
+    ret
+  end
+  put ks_result_n 0 ks_result_put 0 cy_access_error
+  cy_finish 77
+end
+
+note Leave the window's ambient context and system file in Kestrel.
+fn cy_text_offset s view uchar * to ulong
+  if lt len s len cy_context
+    ret 0
+  end
+  if not sx_equal view part s 0 len cy_context cy_context
+    ret 0
+  end
+  p = len cy_context
+  while le add p len cy_sep len s bound protocols_c_line
+    if sx_equal view part s p len cy_sep cy_sep
+      ret add p len cy_sep
+    end
+    p = add p 1
+  end
+  ret len s
+end
+
+fn cy_submit os ulong oe ulong to void
+  if or eq get protocols_hasid 0 0 ne protocols_obj_find os oe cy_images 0
+    protocols_emit_omp_err protocols_t_err_params
+    ret
+  end
+  q = protocols_find_rpc_prompt_text os oe
+  if le q 0
+    protocols_emit_omp_err protocols_t_err_params
+    ret
+  end
+  p = cy_text_offset view part protocols_str1 0 ulong q
+  n = sub ulong q p
+  if or eq n 0 not ks_valid view part protocols_str1 p n
+    protocols_emit_omp_err protocols_t_err_params
+    ret
+  end
+  put cy_request_n 0 get protocols_idlen 0
+  for i ulong get protocols_idlen 0
+    put cy_request i get protocols_idbuf i
+  end
+  for i ulong n
+    put cy_prompt_buf i get protocols_str1 add p i
+  end
+  put cy_prompt_n 0 n
+  put cy_serial 0 add get cy_serial 0 1
+  cy_success cy_invoked
+  sx_write 1 cy_running
+  if dt_local view part cy_prompt_buf 0 n
+    put cy_local 0 1
+    cy_finish 0
+    ret
+  end
+  if sx_equal view part cy_prompt_buf 0 n cy_tabs
+    cy_tabs_call
+    ret
+  end
+  if sx_equal view part cy_prompt_buf 0 n cy_help
+    put cy_local 0 1
+    put ks_result_n 0 ks_result_put 0 cy_intro
+    cy_finish 0
+    ret
+  end
+  rc = ks_begin view part cy_prompt_buf 0 n
+  if ne rc 0
+    cy_finish rc
+  end
+end
+
+fn cy_dispatch os ulong oe ulong to void
+  if protocols_eq_meth cy_host_set
+    if cy_registered_tool os oe
+      put cy_tool_set 0 1
+      cy_success cy_registered
+    else
+      put cy_tool_set 0 0
+      cy_success cy_no_tools
+    end
+    ret
+  end
+  if protocols_eq_meth cy_filter
+    cy_success cy_empty
+    ret
+  end
+  if protocols_eq_meth cy_host_reply
+    cy_tool_response os oe
+    ret
+  end
+  if protocols_eq_meth cy_abort
+    cy_success cy_empty
+    if ne get cy_request_n 0 0
+      if ne get ks_worker 0 0
+        rc = ks_end true
+      end
+      cy_finish 130
+    end
+    ret
+  end
+  if sr_query false
+    ret
+  end
+  if protocols_eq_meth protocols_t_m_gstate
+    protocols_emit_rpc_state 0
+    ret
+  end
+  if ne get cy_request_n 0 0
+    protocols_emit_omp_err cy_pending
+    ret
+  end
+  if protocols_eq_meth sr_new
+    previous = get sr_generation 0
+    sr_new_session os oe
+    if ne previous get sr_generation 0
+      ks_reset
+    end
+    ret
+  end
+  if protocols_eq_meth protocols_t_prompt
+    cy_submit os oe
+    ret
+  end
+  protocols_emit_omp_err cy_error
+end
+
+note Both protocol adapters consume the same validated worker stream. Keep
+note the original request ID across interleaved status and cancel frames.
+fn cy_progress to void
+  total = kst_receive_progress
+  if eq total -4
+    ret
+  end
+  acp = ne get cp_prompt_n 0 0
+  if gt total 0
+    start = get kst_seen 0
+    n = sub ulong total start
+    if acp
+      cp_update view part cp_active 0 get cp_active_n 0 protocols_update2 view part ks_result start n
+    else
+      cy_partial start n
+    end
+    put kst_seen 0 ulong total
+    ret
+  end
+  status = ks_end lt total 0
+  if lt total 0
+    status = 74
+  end
+  if acp
+    cp_acp_done status
+  else
+    cy_finish status
+  end
+end
+
+note Keep the window responsive to abort while waiting on the local model.
+fn cy_read to long
+  fds = new uchar 16 0
+  if and or ne get cy_active 0 0 ne get cp_prompt_n 0 0 ne get ks_worker 0 0
+    put fds 4 1
+    for i ulong 4
+      put fds add i 8 uchar and 255 shr ulong get ks_reader 0 mul i 8
+    end
+    put fds 12 1
+    r = pollfds fds 0 16 long -1
+    if lt r 0
+      ret r
+    end
+    if and ne get fds 14 0 eq and get fds 6 1 0
+      cy_progress
+      ret -4
+    end
+  end
+  ret read int 0 protocols_inbuf 0 4096
+end

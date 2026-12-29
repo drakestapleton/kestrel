@@ -1,0 +1,115 @@
+note SPDX-License-Identifier: MIT
+note File context is sent only to the local router. The preview is never auto-applied.
+fn sx_propose prompt view uchar * to int
+port = ks_backend_port
+if ne port ks_port
+rc = ks_direct prompt port
+if ne rc 0
+ret rc
+end
+ret sx_review view part ks_result 0 get ks_result_n 0
+end
+resp = new uchar 262144 0
+answer = new uchar 262144 0
+meta = new ulong 2 0
+r = atlas_ask_send prompt port resp
+if le r 0
+ret 69
+end
+if ne atlas_http_parse_ok resp ulong r meta 0
+ret 69
+end
+start = get meta 0
+n = atlas_extract_content resp start add start get meta 1 answer
+if le n 0
+ret 69
+end
+ret sx_review view part answer 0 ulong n
+end
+
+fn sx_review candidate view uchar * to int
+for i ulong len candidate
+b = get candidate i
+if and ne b 9 and ne b 10 or lt b 32 eq b 127
+ret 69
+end
+end
+sx_write 1 sx_proposal
+sx_write 1 candidate
+sx_write 1 sx_confirm
+line = new uchar 6 0
+n = read 0 line 0 len line
+if or ne n long len line not sx_equal line sx_apply
+sx_write 1 sx_kept
+ret 0
+end
+r = enlarge tools_new len candidate
+if lt r 0
+ret 71
+end
+for i ulong len candidate
+put tools_new i get candidate i
+end
+rc = tools_commit_write 1 len candidate
+if eq rc 0
+sx_write 1 sx_done
+end
+ret rc
+end
+
+fn sx_fix_context goal view uchar * to int
+buf = new uchar 131072 0
+off = add len goal len sx_source
+n = get tools_lens 3
+if gt add off n len buf
+ret 69
+end
+for i ulong len goal
+put buf i get goal i
+end
+for i ulong len sx_source
+put buf add len goal i get sx_source i
+end
+for i ulong n
+v = get tools_orig i
+if eq v 0
+ret 69
+end
+put buf add i off v
+end
+ret sx_propose view part buf 0 add off n
+end
+
+fn sx_fix_run to int
+if ne sx_ac 4
+ret 64
+end
+put tools_lock_fd 0 -1
+n = argread sx_arg 2 tools_path 0 len tools_path
+if le n 0
+ret 64
+end
+put tools_lens 0 ulong n
+if not tools_validate_path ulong n 0 1
+tools_write_err_path
+ret 64
+end
+fd = int tools_open_checked_reg tools_o_rdonly
+if lt fd 0
+tools_write_err_path
+ret 66
+end
+tools_save_snap_from_st 1
+ok = tools_read_fd_to_orig fd
+c = fclose fd
+if not ok
+ret 74
+end
+tools_sha_of_orig get tools_lens 3
+tools_sha_save_orig
+rc = sx_fix_context argview sx_arg 3
+if eq rc 69
+sx_write 2 sx_fix_error
+end
+ret rc
+end

@@ -1,0 +1,2826 @@
+note SPDX-License-Identifier: MIT
+note Symphony native local file tools with safe reversible edits.
+
+
+
+
+
+
+
+
+
+note --- Low-level byte, cleanup, and error helpers ---
+
+fn tools_close_fd fd int to void
+r = fclose fd
+if lt r 0
+ret
+end
+end
+
+fn tools_unlink_subp2 n ulong to void
+r = unlink tools_subp2 0 n
+if lt r 0
+ret
+end
+end
+
+fn tools_unlink_htmp to void
+r = unlink tools_sym_htmp 0 len tools_sym_htmp
+if lt r 0
+ret
+end
+end
+
+fn tools_unlink_mtmp to void
+r = unlink tools_sym_mtmp 0 len tools_sym_mtmp
+if lt r 0
+ret
+end
+end
+
+fn tools_get_u32_st off ulong to ulong
+v = ulong get tools_st off
+v = or v shl ulong get tools_st add off 1 8
+v = or v shl ulong get tools_st add off 2 16
+ret or v shl ulong get tools_st add off 3 24
+end
+
+fn tools_get_u64_st off ulong to ulong
+lo = tools_get_u32_st off
+hi = tools_get_u32_st add off 4
+ret or lo shl hi 32
+end
+
+fn tools_get_u32_st2 off ulong to ulong
+v = ulong get tools_st2 off
+v = or v shl ulong get tools_st2 add off 1 8
+v = or v shl ulong get tools_st2 add off 2 16
+ret or v shl ulong get tools_st2 add off 3 24
+end
+
+fn tools_get_u64_st2 off ulong to ulong
+lo = tools_get_u32_st2 off
+hi = tools_get_u32_st2 add off 4
+ret or lo shl hi 32
+end
+
+fn tools_put_u64_hdr off ulong v ulong to void
+i = ulong 0
+while lt i 8 bound 8
+b = uchar and shr v mul i 8 255
+put tools_hdr add off i b
+i = add i 1
+end
+end
+
+fn tools_get_u64_hdr off ulong to ulong
+v = ulong 0
+i = ulong 0
+while lt i 8 bound 8
+v = or v shl ulong get tools_hdr add off i mul i 8
+i = add i 1
+end
+ret v
+end
+
+fn tools_put_u64_meta off ulong v ulong to void
+i = ulong 0
+while lt i 8 bound 8
+b = uchar and shr v mul i 8 255
+put tools_meta add off i b
+i = add i 1
+end
+end
+
+fn tools_get_u64_meta off ulong to ulong
+v = ulong 0
+i = ulong 0
+while lt i 8 bound 8
+v = or v shl ulong get tools_meta add off i mul i 8
+i = add i 1
+end
+ret v
+end
+
+fn tools_put_u64_meta2 off ulong v ulong to void
+i = ulong 0
+while lt i 8 bound 8
+b = uchar and shr v mul i 8 255
+put tools_meta2 add off i b
+i = add i 1
+end
+end
+
+fn tools_get_u64_meta2 off ulong to ulong
+v = ulong 0
+i = ulong 0
+while lt i 8 bound 8
+v = or v shl ulong get tools_meta2 add off i mul i 8
+i = add i 1
+end
+ret v
+end
+
+note The interactive frontend reports failures through a single visible
+note response. Do not also interleave stderr with a live surface frame.
+fn tools_report reason view uchar * to void
+if ne get tools_reviewed 0 0
+if sx_equal reason tools_err_conc
+put tools_changed 0 1
+end
+ret
+end
+n = write 2 reason 0 len reason
+end
+
+fn tools_write_err_usage to void
+tools_report tools_err_usage
+end
+
+fn tools_write_err_path to void
+tools_report tools_err_path
+end
+
+fn tools_write_err_sym to void
+tools_report tools_err_sym
+end
+
+fn tools_write_err_io to void
+tools_report tools_err_io
+end
+
+fn tools_write_err_edit0 to void
+tools_report tools_err_edit0
+end
+
+fn tools_write_err_edit2 to void
+tools_report tools_err_edit2
+end
+
+fn tools_write_err_noun to void
+tools_report tools_err_noun
+end
+
+fn tools_write_err_chg to void
+tools_report tools_err_chg
+end
+
+fn tools_write_err_bak to void
+tools_report tools_err_bak
+end
+
+fn tools_write_err_conc to void
+tools_report tools_err_conc
+end
+
+fn tools_write_err_arg to void
+tools_report tools_err_arg
+end
+
+fn tools_write_all_io fd int cnt ulong to long
+off = ulong 0
+while lt off cnt bound 1000000
+w = write fd tools_io off sub cnt off
+if lt w 0
+if eq w tools_eintr
+continue
+end
+ret w
+end
+if eq w 0
+ret neg long 5
+end
+off = add off ulong w
+end
+ret 0
+end
+
+fn tools_write_all_a1 fd int cnt ulong to long
+off = ulong 0
+while lt off cnt bound 1000000
+w = write fd tools_a1 off sub cnt off
+if lt w 0
+if eq w tools_eintr
+continue
+end
+ret w
+end
+if eq w 0
+ret neg long 5
+end
+off = add off ulong w
+end
+ret 0
+end
+
+fn tools_write_all_orig fd int cnt ulong to long
+off = ulong 0
+while lt off cnt bound 10000000
+chunk = sub cnt off
+if gt chunk 65536
+chunk = ulong 65536
+end
+w = write fd tools_orig off chunk
+if lt w 0
+if eq w tools_eintr
+continue
+end
+ret w
+end
+if eq w 0
+ret neg long 5
+end
+off = add off ulong w
+end
+ret 0
+end
+
+fn tools_write_all_new fd int cnt ulong to long
+off = ulong 0
+while lt off cnt bound 10000000
+chunk = sub cnt off
+if gt chunk 65536
+chunk = ulong 65536
+end
+w = write fd tools_new off chunk
+if lt w 0
+if eq w tools_eintr
+continue
+end
+ret w
+end
+if eq w 0
+ret neg long 5
+end
+off = add off ulong w
+end
+ret 0
+end
+
+fn tools_write_all_meta fd int cnt ulong to long
+off = ulong 0
+while lt off cnt bound 10000
+w = write fd tools_meta off sub cnt off
+if lt w 0
+if eq w tools_eintr
+continue
+end
+ret w
+end
+if eq w 0
+ret neg long 5
+end
+off = add off ulong w
+end
+ret 0
+end
+
+fn tools_write_all_meta2 fd int cnt ulong to long
+off = ulong 0
+while lt off cnt bound 10000
+w = write fd tools_meta2 off sub cnt off
+if lt w 0
+if eq w tools_eintr
+continue
+end
+ret w
+end
+if eq w 0
+ret neg long 5
+end
+off = add off ulong w
+end
+ret 0
+end
+
+fn tools_write_all_hdr fd int to long
+off = ulong 0
+while lt off 16 bound 128
+w = write fd tools_hdr off sub 16 off
+if lt w 0
+if eq w tools_eintr
+continue
+end
+ret w
+end
+if eq w 0
+ret neg long 5
+end
+off = add off ulong w
+end
+ret 0
+end
+
+fn tools_fmt_u64 v ulong to ulong
+if eq v 0
+put tools_num 0 48
+ret 1
+end
+tmp = ulong v
+cnt = ulong 0
+while gt tmp 0 bound 24
+put tools_num cnt add uchar rem tmp 10 48
+tmp = div tmp 10
+cnt = add cnt 1
+end
+lo = ulong 0
+hi = sub cnt 1
+while lt lo hi bound 24
+c1 = get tools_num lo
+put tools_num lo get tools_num hi
+put tools_num hi c1
+lo = add lo 1
+hi = sub hi 1
+end
+ret cnt
+end
+
+fn tools_write_u64_out v ulong to long
+n = tools_fmt_u64 v
+off = ulong 0
+while lt off n bound 64
+w = write 1 tools_num off sub n off
+if lt w 0
+if eq w tools_eintr
+continue
+end
+ret w
+end
+if eq w 0
+ret neg long 5
+end
+off = add off ulong w
+end
+ret 0
+end
+
+note --- Pure OM-1 SHA-256 (FIPS 180-4) ---
+
+fn tools_sha_ror x uint n uint to uint
+ret or shr x n shl x sub uint 32 n
+end
+
+fn tools_sha_init_k to void
+if ne get tools_sha_ready 0 0
+ret
+end
+put tools_sha_k 0 1116352408
+put tools_sha_k 1 1899447441
+put tools_sha_k 2 3049323471
+put tools_sha_k 3 3921009573
+put tools_sha_k 4 961987163
+put tools_sha_k 5 1508970993
+put tools_sha_k 6 2453635748
+put tools_sha_k 7 2870763221
+put tools_sha_k 8 3624381080
+put tools_sha_k 9 310598401
+put tools_sha_k 10 607225278
+put tools_sha_k 11 1426881987
+put tools_sha_k 12 1925078388
+put tools_sha_k 13 2162078206
+put tools_sha_k 14 2614888103
+put tools_sha_k 15 3248222580
+put tools_sha_k 16 3835390401
+put tools_sha_k 17 4022224774
+put tools_sha_k 18 264347078
+put tools_sha_k 19 604807628
+put tools_sha_k 20 770255983
+put tools_sha_k 21 1249150122
+put tools_sha_k 22 1555081692
+put tools_sha_k 23 1996064986
+put tools_sha_k 24 2554220882
+put tools_sha_k 25 2821834349
+put tools_sha_k 26 2952996808
+put tools_sha_k 27 3210313671
+put tools_sha_k 28 3336571891
+put tools_sha_k 29 3584528711
+put tools_sha_k 30 113926993
+put tools_sha_k 31 338241895
+put tools_sha_k 32 666307205
+put tools_sha_k 33 773529912
+put tools_sha_k 34 1294757372
+put tools_sha_k 35 1396182291
+put tools_sha_k 36 1695183700
+put tools_sha_k 37 1986661051
+put tools_sha_k 38 2177026350
+put tools_sha_k 39 2456956037
+put tools_sha_k 40 2730485921
+put tools_sha_k 41 2820302411
+put tools_sha_k 42 3259730800
+put tools_sha_k 43 3345764771
+put tools_sha_k 44 3516065817
+put tools_sha_k 45 3600352804
+put tools_sha_k 46 4094571909
+put tools_sha_k 47 275423344
+put tools_sha_k 48 430227734
+put tools_sha_k 49 506948616
+put tools_sha_k 50 659060556
+put tools_sha_k 51 883997877
+put tools_sha_k 52 958139571
+put tools_sha_k 53 1322822218
+put tools_sha_k 54 1537002063
+put tools_sha_k 55 1747873779
+put tools_sha_k 56 1955562222
+put tools_sha_k 57 2024104815
+put tools_sha_k 58 2227730452
+put tools_sha_k 59 2361852424
+put tools_sha_k 60 2428436474
+put tools_sha_k 61 2756734187
+put tools_sha_k 62 3204031479
+put tools_sha_k 63 3329325298
+put tools_sha_ready 0 1
+end
+
+fn tools_sha_reset to void
+tools_sha_init_k
+put tools_sha_h 0 1779033703
+put tools_sha_h 1 3144134277
+put tools_sha_h 2 1013904242
+put tools_sha_h 3 2773480762
+put tools_sha_h 4 1359893119
+put tools_sha_h 5 2600822924
+put tools_sha_h 6 528734635
+put tools_sha_h 7 1541459225
+end
+
+fn tools_sha_sched_lo to void
+i = ulong 0
+while lt i 16 bound 16
+p = mul i 4
+w = shl uint get tools_sha_blk p 24
+w = or w shl uint get tools_sha_blk add p 1 16
+w = or w shl uint get tools_sha_blk add p 2 8
+w = or w uint get tools_sha_blk add p 3
+put tools_sha_w i w
+i = add i 1
+end
+end
+
+fn tools_sha_sched_hi to void
+i = ulong 16
+while lt i 64 bound 48
+t = get tools_sha_w sub i 15
+s0 = xor xor tools_sha_ror t 7 tools_sha_ror t 18 shr t 3
+t = get tools_sha_w sub i 2
+s1 = xor xor tools_sha_ror t 17 tools_sha_ror t 19 shr t 10
+put tools_sha_w i add add get tools_sha_w sub i 16 s0 add get tools_sha_w sub i 7 s1
+i = add i 1
+end
+end
+
+fn tools_sha_t1 i ulong to uint
+e = get tools_sha_v 4
+f = get tools_sha_v 5
+g = get tools_sha_v 6
+s1 = xor xor tools_sha_ror e 6 tools_sha_ror e 11 tools_sha_ror e 25
+ch = xor and e f and not e g
+v = add get tools_sha_v 7 s1
+v = add v ch
+v = add v get tools_sha_k i
+ret add v get tools_sha_w i
+end
+
+fn tools_sha_t2 to uint
+a = get tools_sha_v 0
+b = get tools_sha_v 1
+c = get tools_sha_v 2
+s0 = xor xor tools_sha_ror a 2 tools_sha_ror a 13 tools_sha_ror a 22
+maj = xor xor and a b and a c and b c
+ret add s0 maj
+end
+
+fn tools_sha_step i ulong to void
+t1 = tools_sha_t1 i
+t2 = tools_sha_t2
+put tools_sha_v 7 get tools_sha_v 6
+put tools_sha_v 6 get tools_sha_v 5
+put tools_sha_v 5 get tools_sha_v 4
+put tools_sha_v 4 add get tools_sha_v 3 t1
+put tools_sha_v 3 get tools_sha_v 2
+put tools_sha_v 2 get tools_sha_v 1
+put tools_sha_v 1 get tools_sha_v 0
+put tools_sha_v 0 add t1 t2
+end
+
+fn tools_sha_compress to void
+tools_sha_sched_lo
+tools_sha_sched_hi
+i = ulong 0
+while lt i 8 bound 8
+put tools_sha_v i get tools_sha_h i
+i = add i 1
+end
+i = ulong 0
+while lt i 64 bound 64
+tools_sha_step i
+i = add i 1
+end
+i = ulong 0
+while lt i 8 bound 8
+put tools_sha_h i add get tools_sha_h i get tools_sha_v i
+i = add i 1
+end
+end
+
+fn tools_sha_emit_out to void
+i = ulong 0
+while lt i 8 bound 8
+w = get tools_sha_h i
+o = mul i 4
+put tools_sha_out o uchar and shr w 24 255
+put tools_sha_out add o 1 uchar and shr w 16 255
+put tools_sha_out add o 2 uchar and shr w 8 255
+put tools_sha_out add o 3 uchar and w 255
+i = add i 1
+end
+end
+
+fn tools_sha_finish left ulong total ulong to void
+put tools_sha_blk left 128
+p = add left 1
+if gt p 56
+while lt p 64 bound 64
+put tools_sha_blk p 0
+p = add p 1
+end
+tools_sha_compress
+p = ulong 0
+end
+while lt p 56 bound 56
+put tools_sha_blk p 0
+p = add p 1
+end
+bits = shl total 3
+i = ulong 0
+while lt i 8 bound 8
+sh = mul sub 7 i 8
+b = uchar and shr bits sh 255
+put tools_sha_blk add 56 i b
+i = add i 1
+end
+tools_sha_compress
+tools_sha_emit_out
+end
+
+fn tools_sha_of_orig cnt ulong to void
+tools_sha_reset
+off = ulong 0
+while le add off 64 cnt bound 100000000
+j = ulong 0
+while lt j 64 bound 64
+put tools_sha_blk j get tools_orig add off j
+j = add j 1
+end
+tools_sha_compress
+off = add off 64
+end
+left = sub cnt off
+j = ulong 0
+while lt j left bound 64
+put tools_sha_blk j get tools_orig add off j
+j = add j 1
+end
+tools_sha_finish left cnt
+end
+
+fn tools_sha_of_new cnt ulong to void
+tools_sha_reset
+off = ulong 0
+while le add off 64 cnt bound 100000000
+j = ulong 0
+while lt j 64 bound 64
+put tools_sha_blk j get tools_new add off j
+j = add j 1
+end
+tools_sha_compress
+off = add off 64
+end
+left = sub cnt off
+j = ulong 0
+while lt j left bound 64
+put tools_sha_blk j get tools_new add off j
+j = add j 1
+end
+tools_sha_finish left cnt
+end
+
+fn tools_sha_of_a1 cnt ulong to void
+tools_sha_reset
+off = ulong 0
+while le add off 64 cnt bound 4096
+j = ulong 0
+while lt j 64 bound 64
+put tools_sha_blk j get tools_a1 add off j
+j = add j 1
+end
+tools_sha_compress
+off = add off 64
+end
+left = sub cnt off
+j = ulong 0
+while lt j left bound 64
+put tools_sha_blk j get tools_a1 add off j
+j = add j 1
+end
+tools_sha_finish left cnt
+end
+
+fn tools_sha_of_meta cnt ulong to void
+tools_sha_reset
+off = ulong 0
+while le add off 64 cnt bound 256
+j = ulong 0
+while lt j 64 bound 64
+put tools_sha_blk j get tools_meta add off j
+j = add j 1
+end
+tools_sha_compress
+off = add off 64
+end
+left = sub cnt off
+j = ulong 0
+while lt j left bound 64
+put tools_sha_blk j get tools_meta add off j
+j = add j 1
+end
+tools_sha_finish left cnt
+end
+
+fn tools_sha_of_meta2 cnt ulong to void
+tools_sha_reset
+off = ulong 0
+while le add off 64 cnt bound 256
+j = ulong 0
+while lt j 64 bound 64
+put tools_sha_blk j get tools_meta2 add off j
+j = add j 1
+end
+tools_sha_compress
+off = add off 64
+end
+left = sub cnt off
+j = ulong 0
+while lt j left bound 64
+put tools_sha_blk j get tools_meta2 add off j
+j = add j 1
+end
+tools_sha_finish left cnt
+end
+
+fn tools_sha_save_orig to void
+i = ulong 0
+while lt i 32 bound 32
+put tools_sha_orig i get tools_sha_out i
+i = add i 1
+end
+end
+
+fn tools_sha_save_post to void
+i = ulong 0
+while lt i 32 bound 32
+put tools_sha_post i get tools_sha_out i
+i = add i 1
+end
+end
+
+fn tools_sha_eq_meta off ulong to bool
+ok = true
+i = ulong 0
+while lt i 32 bound 32
+if ne get tools_sha_out i get tools_meta add off i
+ok = false
+end
+i = add i 1
+end
+ret ok
+end
+
+fn tools_sha_eq_meta2 off ulong to bool
+ok = true
+i = ulong 0
+while lt i 32 bound 32
+if ne get tools_sha_out i get tools_meta2 add off i
+ok = false
+end
+i = add i 1
+end
+ret ok
+end
+
+note --- Path validation and symlink-free traversal ---
+
+fn tools_seg_is_dotdot start ulong slen ulong to bool
+if ne slen 2
+ret false
+end
+if ne get tools_path start 46
+ret false
+end
+if ne get tools_path add start 1 46
+ret false
+end
+ret true
+end
+
+fn tools_seg_is_sym start ulong slen ulong to bool
+if ne slen 4
+ret false
+end
+if ne get tools_path start 46
+ret false
+end
+if ne get tools_path add start 1 115
+ret false
+end
+if ne get tools_path add start 2 121
+ret false
+end
+if ne get tools_path add start 3 109
+ret false
+end
+ret true
+end
+
+fn tools_check_path_syntax plen ulong is_dir ulong forbid_sym ulong to bool
+if eq plen 0
+ret false
+end
+if ge plen 4095
+ret false
+end
+i = ulong 0
+while lt i plen bound 4096
+if eq get tools_path i 0
+ret false
+end
+i = add i 1
+end
+if eq is_dir 0
+last = get tools_path sub plen 1
+if eq last 47
+ret false
+end
+if eq plen 1
+if eq last 46
+ret false
+end
+end
+if ge plen 2
+if eq last 46
+if eq get tools_path sub plen 2 47
+ret false
+end
+end
+end
+end
+pos = ulong 0
+while lt pos plen bound 4096
+if eq get tools_path pos 47
+pos = add pos 1
+continue
+end
+seg_start = pos
+while lt pos plen bound 4096
+if eq get tools_path pos 47
+break
+end
+pos = add pos 1
+end
+if tools_seg_is_dotdot seg_start sub pos seg_start
+ret false
+end
+if ne forbid_sym 0
+if tools_seg_is_sym seg_start sub pos seg_start
+ret false
+end
+end
+end
+ret true
+end
+
+fn tools_check_parents plen ulong to bool
+i = ulong 1
+while lt i plen bound 4096
+if eq get tools_path i 47
+if ne get tools_path sub i 1 47
+j = ulong 0
+while lt j i bound 4096
+put tools_subp j get tools_path j
+j = add j 1
+end
+r = lstat tools_subp 0 i tools_st 0 128
+if ne r 0
+ret false
+end
+if ne and tools_get_u32_st 16 tools_ifmt tools_ifdir
+ret false
+end
+end
+end
+i = add i 1
+end
+ret true
+end
+
+fn tools_strip_dir_slash plen ulong to ulong
+n = plen
+while gt n 1 bound 4096
+if ne get tools_path sub n 1 47
+break
+end
+n = sub n 1
+end
+ret n
+end
+
+fn tools_validate_path plen ulong is_dir ulong forbid_sym ulong to bool
+n = plen
+if ne is_dir 0
+n = tools_strip_dir_slash n
+put tools_lens 0 n
+end
+if not tools_check_path_syntax n is_dir forbid_sym
+ret false
+end
+if not tools_check_parents n
+ret false
+end
+ret true
+end
+
+note --- Private .sym directory and file safety ---
+
+fn tools_stat_is_priv_file to bool
+mode = tools_get_u32_st 16
+if ne and mode tools_ifmt tools_ifreg
+ret false
+end
+euid = geteuid
+if lt euid 0
+ret false
+end
+if ne tools_get_u32_st 24 ulong euid
+ret false
+end
+if ne and mode 63 0
+ret false
+end
+ret true
+end
+
+fn tools_check_sym_dir create ulong to bool
+r = lstat tools_sym_dir 0 len tools_sym_dir tools_st 0 128
+if lt r 0
+if eq create 0
+ret false
+end
+if ne r tools_enoent
+ret false
+end
+r = makedir tools_sym_dir 0 len tools_sym_dir tools_mode_dir
+if ne r 0
+ret false
+end
+r = lstat tools_sym_dir 0 len tools_sym_dir tools_st 0 128
+if ne r 0
+ret false
+end
+end
+mode = tools_get_u32_st 16
+if ne and mode tools_ifmt tools_ifdir
+ret false
+end
+euid = geteuid
+if lt euid 0
+ret false
+end
+if ne tools_get_u32_st 24 ulong euid
+ret false
+end
+if ne and mode 63 0
+ret false
+end
+if ne and mode 448 448
+ret false
+end
+ret true
+end
+
+fn tools_lock_sym to bool
+fl = or or tools_o_rdwr tools_o_creat tools_o_nofol
+fd = fopen tools_sym_lock 0 len tools_sym_lock fl tools_mode_priv
+if lt fd 0
+ret false
+end
+if gt fd 2147483647
+tools_close_fd int fd
+ret false
+end
+fdi = int fd
+r = fstat fdi tools_st 0 128
+if ne r 0
+tools_close_fd fdi
+ret false
+end
+if not tools_stat_is_priv_file
+tools_close_fd fdi
+ret false
+end
+ok = false
+while not ok bound 1000
+r = flock fdi tools_lock_ex
+if eq r 0
+ok = true
+else
+if ne r tools_eintr
+tools_close_fd fdi
+ret false
+end
+end
+end
+put tools_lock_fd 0 fd
+ret true
+end
+
+fn tools_unlock_sym to void
+fd = get tools_lock_fd 0
+if lt fd 0
+ret
+end
+fdi = int fd
+r = flock fdi tools_lock_un
+tools_close_fd fdi
+put tools_lock_fd 0 neg long 1
+if lt r 0
+ret
+end
+end
+
+fn tools_build_sym_name kind ulong seq ulong to ulong
+p = ulong 0
+if eq kind 0
+i = ulong 0
+while lt i len tools_sym_mpfx bound 32
+put tools_subp2 p get tools_sym_mpfx i
+p = add p 1
+i = add i 1
+end
+else
+i = ulong 0
+while lt i len tools_sym_bpfx bound 32
+put tools_subp2 p get tools_sym_bpfx i
+p = add p 1
+i = add i 1
+end
+end
+dn = tools_fmt_u64 seq
+i = ulong 0
+while lt i dn bound 24
+put tools_subp2 p get tools_num i
+p = add p 1
+i = add i 1
+end
+if eq kind 0
+i = ulong 0
+while lt i len tools_sym_msfx bound 16
+put tools_subp2 p get tools_sym_msfx i
+p = add p 1
+i = add i 1
+end
+else
+i = ulong 0
+while lt i len tools_sym_bsfx bound 16
+put tools_subp2 p get tools_sym_bsfx i
+p = add p 1
+i = add i 1
+end
+end
+ret p
+end
+
+fn tools_rename_head_pair to long
+put tools_pkt 0 2
+put tools_pkt 1 0
+off = ulong 2
+n = len tools_sym_htmp
+put tools_pkt off uchar and n 255
+put tools_pkt add off 1 uchar and shr n 8 255
+off = add off 2
+i = ulong 0
+while lt i n bound 64
+put tools_pkt add off i get tools_sym_htmp i
+i = add i 1
+end
+off = add off n
+n = len tools_sym_head
+put tools_pkt off uchar and n 255
+put tools_pkt add off 1 uchar and shr n 8 255
+off = add off 2
+i = ulong 0
+while lt i n bound 64
+put tools_pkt add off i get tools_sym_head i
+i = add i 1
+end
+ret renames tools_pkt 0 add off n 0
+end
+
+fn tools_rename_meta_pair dst_len ulong to long
+put tools_pkt 0 2
+put tools_pkt 1 0
+off = ulong 2
+n = len tools_sym_mtmp
+put tools_pkt off uchar and n 255
+put tools_pkt add off 1 uchar and shr n 8 255
+off = add off 2
+i = ulong 0
+while lt i n bound 64
+put tools_pkt add off i get tools_sym_mtmp i
+i = add i 1
+end
+off = add off n
+put tools_pkt off uchar and dst_len 255
+put tools_pkt add off 1 uchar and shr dst_len 8 255
+off = add off 2
+i = ulong 0
+while lt i dst_len bound 64
+put tools_pkt add off i get tools_subp2 i
+i = add i 1
+end
+ret renames tools_pkt 0 add off dst_len 0
+end
+
+fn tools_read_exact_hdr fdi int to bool
+got = ulong 0
+while lt got 16 bound 64
+n = read fdi tools_hdr got sub 16 got
+if lt n 0
+if eq n tools_eintr
+continue
+end
+ret false
+end
+if eq n 0
+break
+end
+got = add got ulong n
+end
+ret eq got 16
+end
+
+fn tools_read_head to long
+r = lstat tools_sym_head 0 len tools_sym_head tools_st 0 128
+if lt r 0
+if eq r tools_enoent
+ret 0
+end
+ret neg long 1
+end
+if not tools_stat_is_priv_file
+ret neg long 1
+end
+fd = fopen tools_sym_head 0 len tools_sym_head tools_o_nofol 0
+if lt fd 0
+ret neg long 1
+end
+fdi = int fd
+r = fstat fdi tools_st 0 128
+if ne r 0
+tools_close_fd fdi
+ret neg long 1
+end
+if not tools_stat_is_priv_file
+tools_close_fd fdi
+ret neg long 1
+end
+if ne tools_get_u64_st 48 16
+tools_close_fd fdi
+ret neg long 1
+end
+ok = tools_read_exact_hdr fdi
+r = fclose fdi
+if not ok
+ret neg long 1
+end
+if lt r 0
+ret neg long 1
+end
+i = ulong 0
+while lt i 8 bound 8
+if ne get tools_hdr i get tools_mag_head i
+ret neg long 1
+end
+i = add i 1
+end
+top = tools_get_u64_hdr 8
+if ge top 9223372036854775807
+ret neg long 1
+end
+ret long top
+end
+
+fn tools_write_head seq ulong to bool
+r = lstat tools_sym_htmp 0 len tools_sym_htmp tools_st 0 128
+if eq r 0
+if not tools_stat_is_priv_file
+ret false
+end
+r = unlink tools_sym_htmp 0 len tools_sym_htmp
+if ne r 0
+ret false
+end
+else
+if ne r tools_enoent
+ret false
+end
+end
+i = ulong 0
+while lt i 8 bound 8
+put tools_hdr i get tools_mag_head i
+i = add i 1
+end
+tools_put_u64_hdr 8 seq
+fl = or or or tools_o_wronly tools_o_creat tools_o_excl tools_o_nofol
+fd = fopen tools_sym_htmp 0 len tools_sym_htmp fl tools_mode_priv
+if lt fd 0
+ret false
+end
+fdi = int fd
+r = tools_write_all_hdr fdi
+if eq r 0
+r = fsync fdi
+end
+cr = fclose fdi
+if ne r 0
+tools_unlink_htmp
+ret false
+end
+if ne cr 0
+tools_unlink_htmp
+ret false
+end
+r = tools_rename_head_pair
+if ne r 0
+tools_unlink_htmp
+ret false
+end
+ret true
+end
+
+fn tools_sym_slot_free kind ulong seq ulong to long
+nl = tools_build_sym_name kind seq
+r = lstat tools_subp2 0 nl tools_st 0 128
+if eq r tools_enoent
+ret 1
+end
+if ne r 0
+ret neg long 1
+end
+if not tools_stat_is_priv_file
+ret neg long 1
+end
+ret 0
+end
+
+fn tools_pick_next_seq top ulong to ulong
+seq = add top 1
+tries = ulong 0
+while lt tries 256 bound 256
+r1 = tools_sym_slot_free 0 seq
+if lt r1 0
+ret 0
+end
+r2 = tools_sym_slot_free 1 seq
+if lt r2 0
+ret 0
+end
+if eq r1 1
+if eq r2 1
+ret seq
+end
+end
+seq = add seq 1
+tries = add tries 1
+end
+ret 0
+end
+
+note --- Reading files safely into tools_orig ---
+
+fn tools_read_fd_to_orig fd int to bool
+total = ulong 0
+done = false
+while not done bound 1000000
+n = read fd tools_io 0 len tools_io
+if lt n 0
+if eq n tools_eintr
+continue
+end
+ret false
+end
+if eq n 0
+done = true
+else
+got = ulong n
+need = add total got
+if gt need len tools_orig
+er = enlarge tools_orig need
+if ne er 0
+ret false
+end
+end
+i = ulong 0
+while lt i got bound 65536
+put tools_orig add total i get tools_io i
+i = add i 1
+end
+total = need
+end
+end
+put tools_lens 3 total
+ret true
+end
+
+fn tools_open_checked_reg flags int to long
+plen = get tools_lens 0
+r = lstat tools_path 0 plen tools_st 0 128
+if ne r 0
+ret r
+end
+if ne and tools_get_u32_st 16 tools_ifmt tools_ifreg
+ret neg long 22
+end
+put tools_lchk 0 tools_get_u64_st 0
+put tools_lchk 1 tools_get_u64_st 8
+fd = fopen tools_path 0 plen or flags tools_o_nofol 0
+if lt fd 0
+ret fd
+end
+fdi = int fd
+r = fstat fdi tools_st 0 128
+if ne r 0
+tools_close_fd fdi
+ret r
+end
+if ne and tools_get_u32_st 16 tools_ifmt tools_ifreg
+tools_close_fd fdi
+ret neg long 22
+end
+if ne tools_get_u64_st 0 get tools_lchk 0
+tools_close_fd fdi
+ret neg long 22
+end
+if ne tools_get_u64_st 8 get tools_lchk 1
+tools_close_fd fdi
+ret neg long 22
+end
+ret fd
+end
+
+fn tools_save_snap_from_st existed ulong to void
+put tools_snap 0 existed
+put tools_snap 1 tools_get_u64_st 0
+put tools_snap 2 tools_get_u64_st 8
+put tools_snap 3 tools_get_u64_st 48
+put tools_snap 4 tools_get_u64_st 88
+put tools_snap 5 tools_get_u64_st 96
+put tools_snap 6 and tools_get_u32_st 16 511
+end
+
+fn tools_st_matches_snap to bool
+if ne tools_get_u64_st 0 get tools_snap 1
+ret false
+end
+if ne tools_get_u64_st 8 get tools_snap 2
+ret false
+end
+if ne tools_get_u64_st 48 get tools_snap 3
+ret false
+end
+if ne tools_get_u64_st 88 get tools_snap 4
+ret false
+end
+if ne tools_get_u64_st 96 get tools_snap 5
+ret false
+end
+ret true
+end
+
+fn tools_st_matches_mf to bool
+if ne tools_get_u64_st 0 get tools_mf 5
+ret false
+end
+if ne tools_get_u64_st 8 get tools_mf 6
+ret false
+end
+if ne tools_get_u64_st 48 get tools_mf 4
+ret false
+end
+if ne tools_get_u64_st 88 get tools_mf 7
+ret false
+end
+if ne tools_get_u64_st 96 get tools_mf 8
+ret false
+end
+ret true
+end
+
+note --- Metadata serialization and backup persistence ---
+
+fn tools_write_backup seq ulong orig_len ulong to bool
+bl = tools_build_sym_name 1 seq
+fl = or or or tools_o_wronly tools_o_creat tools_o_excl tools_o_nofol
+fd = fopen tools_subp2 0 bl fl tools_mode_priv
+if lt fd 0
+ret false
+end
+fdi = int fd
+r = long 0
+if gt orig_len 0
+r = tools_write_all_orig fdi orig_len
+end
+if eq r 0
+r = fsync fdi
+end
+cr = fclose fdi
+if ne r 0
+tools_unlink_subp2 bl
+ret false
+end
+if ne cr 0
+tools_unlink_subp2 bl
+ret false
+end
+ret true
+end
+
+fn tools_pack_meta seq ulong prev ulong existed ulong orig_len ulong post_len ulong to ulong
+i = ulong 0
+while lt i 8 bound 8
+put tools_meta i get tools_mag_meta i
+i = add i 1
+end
+tools_put_u64_meta 8 seq
+tools_put_u64_meta 16 prev
+tools_put_u64_meta 24 existed
+tools_put_u64_meta 32 orig_len
+tools_put_u64_meta 40 post_len
+tools_put_u64_meta 48 tools_get_u64_st 0
+tools_put_u64_meta 56 tools_get_u64_st 8
+tools_put_u64_meta 64 tools_get_u64_st 88
+tools_put_u64_meta 72 tools_get_u64_st 96
+i = ulong 0
+while lt i 32 bound 32
+put tools_meta add 80 i get tools_sha_orig i
+put tools_meta add 112 i get tools_sha_post i
+i = add i 1
+end
+plen = get tools_lens 0
+tools_put_u64_meta 144 plen
+i = ulong 0
+while lt i plen bound 4096
+put tools_meta add 152 i get tools_path i
+i = add i 1
+end
+body_len = add 152 plen
+tools_sha_of_meta body_len
+i = ulong 0
+while lt i 32 bound 32
+put tools_meta add body_len i get tools_sha_out i
+i = add i 1
+end
+ret add body_len 32
+end
+
+fn tools_write_meta seq ulong total ulong to bool
+ml = tools_build_sym_name 0 seq
+fl = or or or tools_o_wronly tools_o_creat tools_o_excl tools_o_nofol
+fd = fopen tools_subp2 0 ml fl tools_mode_priv
+if lt fd 0
+ret false
+end
+fdi = int fd
+r = tools_write_all_meta fdi total
+if eq r 0
+r = fsync fdi
+end
+cr = fclose fdi
+if ne r 0
+tools_unlink_subp2 ml
+ret false
+end
+if ne cr 0
+tools_unlink_subp2 ml
+ret false
+end
+ret true
+end
+
+fn tools_read_exact_meta fdi int sz ulong to bool
+got = ulong 0
+while lt got sz bound 4352
+n = read fdi tools_meta got sub sz got
+if lt n 0
+if eq n tools_eintr
+continue
+end
+ret false
+end
+if eq n 0
+break
+end
+got = add got ulong n
+end
+ret eq got sz
+end
+
+fn tools_read_meta_into_buf seq ulong to bool
+ml = tools_build_sym_name 0 seq
+r = lstat tools_subp2 0 ml tools_st 0 128
+if ne r 0
+ret false
+end
+if not tools_stat_is_priv_file
+ret false
+end
+fd = fopen tools_subp2 0 ml tools_o_nofol 0
+if lt fd 0
+ret false
+end
+fdi = int fd
+r = fstat fdi tools_st 0 128
+if ne r 0
+tools_close_fd fdi
+ret false
+end
+if not tools_stat_is_priv_file
+tools_close_fd fdi
+ret false
+end
+sz = tools_get_u64_st 48
+if lt sz 185
+tools_close_fd fdi
+ret false
+end
+if gt sz 4280
+tools_close_fd fdi
+ret false
+end
+ok = tools_read_exact_meta fdi sz
+r = fclose fdi
+if not ok
+ret false
+end
+if lt r 0
+ret false
+end
+put tools_lens 6 sz
+ret true
+end
+
+fn tools_parse_meta expect_seq ulong to bool
+sz = get tools_lens 6
+i = ulong 0
+while lt i 8 bound 8
+if ne get tools_meta i get tools_mag_meta i
+ret false
+end
+i = add i 1
+end
+mseq = tools_get_u64_meta 8
+mprev = tools_get_u64_meta 16
+mfl = tools_get_u64_meta 24
+if ne mseq expect_seq
+ret false
+end
+if ge mprev mseq
+ret false
+end
+if gt mfl 1
+ret false
+end
+plen = tools_get_u64_meta 144
+if eq plen 0
+ret false
+end
+if ge plen 4095
+ret false
+end
+if ne add 184 plen sz
+ret false
+end
+body_len = add 152 plen
+tools_sha_of_meta body_len
+if not tools_sha_eq_meta body_len
+ret false
+end
+put tools_mf 0 mseq
+put tools_mf 1 mprev
+put tools_mf 2 mfl
+put tools_mf 3 tools_get_u64_meta 32
+put tools_mf 4 tools_get_u64_meta 40
+put tools_mf 5 tools_get_u64_meta 48
+put tools_mf 6 tools_get_u64_meta 56
+put tools_mf 7 tools_get_u64_meta 64
+put tools_mf 8 tools_get_u64_meta 72
+put tools_mf 9 plen
+put tools_lens 0 plen
+i = ulong 0
+while lt i plen bound 4096
+put tools_path i get tools_meta add 152 i
+i = add i 1
+end
+ret true
+end
+
+fn tools_read_exact_meta2 fdi int sz ulong to bool
+got = ulong 0
+while lt got sz bound 4352
+n = read fdi tools_meta2 got sub sz got
+if lt n 0
+if eq n tools_eintr
+continue
+end
+ret false
+end
+if eq n 0
+break
+end
+got = add got ulong n
+end
+ret eq got sz
+end
+
+fn tools_st2_is_priv_file to bool
+mode = tools_get_u32_st2 16
+if ne and mode tools_ifmt tools_ifreg
+ret false
+end
+euid = geteuid
+if lt euid 0
+ret false
+end
+if ne tools_get_u32_st2 24 ulong euid
+ret false
+end
+if ne and mode 63 0
+ret false
+end
+ret true
+end
+
+fn tools_read_meta2 seq ulong to ulong
+ml = tools_build_sym_name 0 seq
+r = lstat tools_subp2 0 ml tools_st2 0 128
+if ne r 0
+ret 0
+end
+if not tools_st2_is_priv_file
+ret 0
+end
+fd = fopen tools_subp2 0 ml tools_o_nofol 0
+if lt fd 0
+ret 0
+end
+fdi = int fd
+r = fstat fdi tools_st2 0 128
+if ne r 0
+tools_close_fd fdi
+ret 0
+end
+if not tools_st2_is_priv_file
+tools_close_fd fdi
+ret 0
+end
+sz = tools_get_u64_st2 48
+if lt sz 185
+tools_close_fd fdi
+ret 0
+end
+if gt sz 4280
+tools_close_fd fdi
+ret 0
+end
+ok = tools_read_exact_meta2 fdi sz
+r = fclose fdi
+if not ok
+ret 0
+end
+if lt r 0
+ret 0
+end
+ret sz
+end
+
+fn tools_meta2_same_path plen ulong to bool
+if ne tools_get_u64_meta2 144 plen
+ret false
+end
+i = ulong 0
+while lt i plen bound 4096
+if ne get tools_meta2 add 152 i get tools_path i
+ret false
+end
+i = add i 1
+end
+ret true
+end
+
+fn tools_meta2_valid cur ulong sz ulong to bool
+i = ulong 0
+while lt i 8 bound 8
+if ne get tools_meta2 i get tools_mag_meta i
+ret false
+end
+i = add i 1
+end
+if ne tools_get_u64_meta2 8 cur
+ret false
+end
+if ge tools_get_u64_meta2 16 cur
+ret false
+end
+p2 = tools_get_u64_meta2 144
+if ne add 184 p2 sz
+ret false
+end
+body2 = add 152 p2
+tools_sha_of_meta2 body2
+ret tools_sha_eq_meta2 body2
+end
+
+fn tools_meta2_matches_orig orig_len ulong to bool
+if ne tools_get_u64_meta2 40 orig_len
+ret false
+end
+i = ulong 0
+while lt i 32 bound 32
+if ne get tools_meta2 add 112 i get tools_meta add 80 i
+ret false
+end
+i = add i 1
+end
+ret true
+end
+
+fn tools_meta2_rewrite cur ulong sz ulong to void
+body2 = sub sz 32
+tools_put_u64_meta2 48 tools_get_u64_st 0
+tools_put_u64_meta2 56 tools_get_u64_st 8
+tools_put_u64_meta2 64 tools_get_u64_st 88
+tools_put_u64_meta2 72 tools_get_u64_st 96
+tools_sha_of_meta2 body2
+i = ulong 0
+while lt i 32 bound 32
+put tools_meta2 add body2 i get tools_sha_out i
+i = add i 1
+end
+r = lstat tools_sym_mtmp 0 len tools_sym_mtmp tools_st2 0 128
+if eq r 0
+if not tools_st2_is_priv_file
+ret
+end
+tools_unlink_mtmp
+else
+if ne r tools_enoent
+ret
+end
+end
+fl = or or or tools_o_wronly tools_o_creat tools_o_excl tools_o_nofol
+fd = fopen tools_sym_mtmp 0 len tools_sym_mtmp fl tools_mode_priv
+if lt fd 0
+ret
+end
+fdi = int fd
+r = tools_write_all_meta2 fdi sz
+if eq r 0
+r = fsync fdi
+end
+cr = fclose fdi
+if ne r 0
+tools_unlink_mtmp
+ret
+end
+if ne cr 0
+tools_unlink_mtmp
+ret
+end
+ml = tools_build_sym_name 0 cur
+r = tools_rename_meta_pair ml
+if lt r 0
+tools_unlink_mtmp
+end
+end
+
+fn tools_refresh_prev_stat start_seq ulong orig_len ulong to void
+cur = start_seq
+plen = get tools_lens 0
+note Each validated link strictly decreases the 64-bit sequence.
+while gt cur 0 bound 9223372036854775807
+if eq cur 0
+ret
+end
+sz = tools_read_meta2 cur
+if eq sz 0
+ret
+end
+if not tools_meta2_valid cur sz
+ret
+end
+if tools_meta2_same_path plen
+if tools_meta2_matches_orig orig_len
+tools_meta2_rewrite cur sz
+end
+ret
+end
+cur = tools_get_u64_meta2 16
+end
+end
+
+note --- Core transactional write helpers ---
+
+fn tools_write_buf_fd fdi int src_kind ulong post_len ulong to long
+if eq post_len 0
+ret 0
+end
+if eq src_kind 0
+ret tools_write_all_a1 fdi post_len
+end
+ret tools_write_all_new fdi post_len
+end
+
+fn tools_commit_new src_kind ulong post_len ulong to int
+plen = get tools_lens 0
+fl = or or or tools_o_wronly tools_o_creat tools_o_excl tools_o_nofol
+fd = fopen tools_path 0 plen fl tools_mode_file
+if lt fd 0
+tools_write_err_conc
+ret 1
+end
+fdi = int fd
+r = tools_write_buf_fd fdi src_kind post_len
+if eq r 0
+r = fsync fdi
+end
+if eq r 0
+r = fstat fdi tools_st 0 128
+end
+cr = fclose fdi
+if ne r 0
+u = unlink tools_path 0 plen
+tools_write_err_io
+if lt u 0
+ret 1
+end
+ret 1
+end
+if ne cr 0
+u2 = unlink tools_path 0 plen
+tools_write_err_io
+if lt u2 0
+ret 1
+end
+ret 1
+end
+ret 0
+end
+
+note A preview can stay open while another editor writes. For reviewed
+note replacements compare the locked bytes too, even if timestamps match.
+fn tools_review_matches fd int to bool
+if eq get tools_reviewed 0 0
+ret true
+end
+if ne tools_get_u32_st 20 1
+ret false
+end
+buf = new uchar 16384 0
+n = get tools_lens 3
+pos = ulong 0
+while lt pos n bound 9223372036854775807
+size = sub n pos
+if gt size len buf
+size = len buf
+end
+r = pread fd buf 0 size long pos
+if eq r -4
+continue
+end
+if le r 0
+ret false
+end
+for j ulong ulong r
+if ne get buf j get tools_orig add pos j
+ret false
+end
+end
+pos = add pos ulong r
+end
+if ne fstat fd tools_st 0 128 0
+ret false
+end
+ret and eq tools_get_u32_st 20 1 tools_st_matches_snap
+end
+
+fn tools_commit_existing src_kind ulong post_len ulong seq ulong to int
+fd = tools_open_checked_reg tools_o_rdwr
+if lt fd 0
+tools_unlink_subp2 tools_build_sym_name 1 seq
+tools_write_err_conc
+ret 1
+end
+fdi = int fd
+r = flock fdi tools_lock_ex
+if eq r 0
+r = fstat fdi tools_st 0 128
+end
+if ne r 0
+tools_close_fd fdi
+tools_unlink_subp2 tools_build_sym_name 1 seq
+tools_write_err_conc
+ret 1
+end
+if not and tools_st_matches_snap tools_review_matches fdi
+tools_close_fd fdi
+tools_unlink_subp2 tools_build_sym_name 1 seq
+tools_write_err_conc
+ret 1
+end
+r = fseek fdi 0 0
+if eq r 0
+r = ftrunc fdi 0
+end
+if eq r 0
+r = tools_write_buf_fd fdi src_kind post_len
+end
+if eq r 0
+r = fsync fdi
+end
+if eq r 0
+r = fstat fdi tools_st 0 128
+end
+cr = fclose fdi
+if ne r 0
+tools_write_err_io
+ret 1
+end
+if ne cr 0
+tools_write_err_io
+ret 1
+end
+ret 0
+end
+
+fn tools_commit_write src_kind ulong post_len ulong to int
+if not tools_check_sym_dir 1
+tools_write_err_sym
+ret 1
+end
+if not tools_lock_sym
+tools_write_err_sym
+ret 1
+end
+top = tools_read_head
+if lt top 0
+tools_unlock_sym
+tools_write_err_sym
+ret 1
+end
+seq = tools_pick_next_seq ulong top
+if eq seq 0
+tools_unlock_sym
+tools_write_err_sym
+ret 1
+end
+existed = get tools_snap 0
+orig_len = get tools_lens 3
+if ne existed 0
+if not tools_write_backup seq orig_len
+tools_unlock_sym
+tools_write_err_io
+ret 1
+end
+rc = tools_commit_existing src_kind post_len seq
+if ne rc 0
+tools_unlock_sym
+ret rc
+end
+else
+rc = tools_commit_new src_kind post_len
+if ne rc 0
+tools_unlock_sym
+ret rc
+end
+end
+if eq src_kind 0
+tools_sha_of_a1 post_len
+else
+tools_sha_of_new post_len
+end
+tools_sha_save_post
+mlen = tools_pack_meta seq ulong top existed orig_len post_len
+if not tools_write_meta seq mlen
+tools_unlock_sym
+tools_write_err_io
+ret 1
+end
+if not tools_write_head seq
+tools_unlock_sym
+tools_write_err_io
+ret 1
+end
+put tools_last_commit 0 seq
+for j ulong len tools_last_stamp
+put tools_last_stamp j get tools_meta add sub mlen len tools_last_stamp j
+end
+tools_unlock_sym
+ret 0
+end
+
+note --- Subcommand: sym read FILE ---
+
+fn tools_do_read to int
+if ne long sx_ac 3
+tools_write_err_usage
+ret 2
+end
+plen = argread sx_arg 2 tools_path 0 4096
+if lt plen 0
+tools_write_err_arg
+ret 2
+end
+put tools_lens 0 ulong plen
+if not tools_validate_path ulong plen 0 0
+tools_write_err_path
+ret 1
+end
+fd = tools_open_checked_reg tools_o_rdonly
+if lt fd 0
+tools_write_err_io
+ret 1
+end
+fdi = int fd
+done = false
+ok = true
+while not done bound 1000000
+n = read fdi tools_io 0 len tools_io
+if lt n 0
+if eq n tools_eintr
+continue
+end
+ok = false
+done = true
+else
+if eq n 0
+done = true
+else
+if ne tools_write_all_io 1 ulong n 0
+ok = false
+done = true
+end
+end
+end
+end
+r = fclose fdi
+if not ok
+tools_write_err_io
+ret 1
+end
+if ne r 0
+tools_write_err_io
+ret 1
+end
+ret 0
+end
+
+note --- Subcommand: sym write FILE TEXT ---
+
+fn tools_do_write to int
+if ne long sx_ac 4
+tools_write_err_usage
+ret 2
+end
+plen = argread sx_arg 2 tools_path 0 4096
+if lt plen 0
+tools_write_err_arg
+ret 2
+end
+put tools_lens 0 ulong plen
+if not tools_validate_path ulong plen 0 1
+tools_write_err_path
+ret 1
+end
+tlen = argread sx_arg 3 tools_a1 0 len tools_a1
+if lt tlen 0
+tools_write_err_arg
+ret 2
+end
+put tools_lens 1 ulong tlen
+r = lstat tools_path 0 ulong plen tools_st 0 128
+if eq r 0
+fd = tools_open_checked_reg tools_o_rdonly
+if lt fd 0
+tools_write_err_path
+ret 1
+end
+fdi = int fd
+tools_save_snap_from_st 1
+ok = tools_read_fd_to_orig fdi
+r = fclose fdi
+if not ok
+tools_write_err_io
+ret 1
+end
+if ne r 0
+tools_write_err_io
+ret 1
+end
+tools_sha_of_orig get tools_lens 3
+tools_sha_save_orig
+else
+if ne r tools_enoent
+tools_write_err_path
+ret 1
+end
+put tools_snap 0 0
+put tools_lens 3 0
+tools_sha_of_orig 0
+tools_sha_save_orig
+end
+ret tools_commit_write 0 ulong tlen
+end
+
+note --- Subcommand: sym edit FILE OLD NEW ---
+
+fn tools_match_orig_a1 pos ulong nlen ulong to bool
+i = ulong 0
+while lt i nlen bound 131072
+if ne get tools_orig add pos i get tools_a1 i
+ret false
+end
+i = add i 1
+end
+ret true
+end
+
+fn tools_find_unique_match orig_len ulong ou ulong to long
+if gt ou orig_len
+ret neg long 1
+end
+lim = add sub orig_len ou 1
+matches = ulong 0
+mpos = ulong 0
+p = ulong 0
+while lt p lim bound 100000000
+if tools_match_orig_a1 p ou
+matches = add matches 1
+if eq matches 1
+mpos = p
+else
+ret neg long 2
+end
+end
+p = add p 1
+end
+if eq matches 0
+ret neg long 1
+end
+ret long mpos
+end
+
+fn tools_copy_tail_orig_to_new src ulong dst ulong orig_len ulong to void
+s = src
+d = dst
+while lt s orig_len bound 100000000
+b = get tools_orig s
+put tools_new d b
+s = add s 1
+d = add d 1
+end
+end
+
+fn tools_build_edited orig_len ulong mpos ulong ou ulong nu ulong to bool
+new_len = add sub orig_len ou nu
+if gt new_len len tools_new
+er = enlarge tools_new new_len
+if ne er 0
+ret false
+end
+end
+i = ulong 0
+while lt i mpos bound 100000000
+b = get tools_orig i
+put tools_new i b
+i = add i 1
+end
+i = ulong 0
+while lt i nu bound 131072
+b = get tools_a2 i
+put tools_new add mpos i b
+i = add i 1
+end
+tools_copy_tail_orig_to_new add mpos ou add mpos nu orig_len
+put tools_lens 4 new_len
+ret true
+end
+
+fn tools_do_edit to int
+if ne long sx_ac 5
+tools_write_err_usage
+ret 2
+end
+plen = argread sx_arg 2 tools_path 0 4096
+if lt plen 0
+tools_write_err_arg
+ret 2
+end
+put tools_lens 0 ulong plen
+if not tools_validate_path ulong plen 0 1
+tools_write_err_path
+ret 1
+end
+olen = argread sx_arg 3 tools_a1 0 len tools_a1
+nlen = argread sx_arg 4 tools_a2 0 len tools_a2
+if lt olen 1
+tools_write_err_arg
+ret 2
+end
+if lt nlen 0
+tools_write_err_arg
+ret 2
+end
+fd = tools_open_checked_reg tools_o_rdonly
+if lt fd 0
+tools_write_err_path
+ret 1
+end
+fdi = int fd
+tools_save_snap_from_st 1
+ok = tools_read_fd_to_orig fdi
+r = fclose fdi
+if not ok
+tools_write_err_io
+ret 1
+end
+if ne r 0
+tools_write_err_io
+ret 1
+end
+orig_len = get tools_lens 3
+tools_sha_of_orig orig_len
+tools_sha_save_orig
+mpos = tools_find_unique_match orig_len ulong olen
+if eq mpos neg long 1
+tools_write_err_edit0
+ret 1
+end
+if lt mpos 0
+tools_write_err_edit2
+ret 1
+end
+if not tools_build_edited orig_len ulong mpos ulong olen ulong nlen
+tools_write_err_io
+ret 1
+end
+ret tools_commit_write 1 get tools_lens 4
+end
+
+note --- Subcommand: sym undo ---
+
+fn tools_read_backup seq ulong expect_len ulong to bool
+bl = tools_build_sym_name 1 seq
+r = lstat tools_subp2 0 bl tools_st2 0 128
+if ne r 0
+ret false
+end
+fd = fopen tools_subp2 0 bl tools_o_nofol 0
+if lt fd 0
+ret false
+end
+fdi = int fd
+r = fstat fdi tools_st 0 128
+if ne r 0
+tools_close_fd fdi
+ret false
+end
+if not tools_stat_is_priv_file
+tools_close_fd fdi
+ret false
+end
+if ne tools_get_u64_st 48 expect_len
+tools_close_fd fdi
+ret false
+end
+ok = tools_read_fd_to_orig fdi
+r = fclose fdi
+if not ok
+ret false
+end
+if ne r 0
+ret false
+end
+if ne get tools_lens 3 expect_len
+ret false
+end
+tools_sha_of_orig expect_len
+ret tools_sha_eq_meta 80
+end
+
+fn tools_undo_verify_target fdi int to bool
+r = flock fdi tools_lock_ex
+if ne r 0
+ret false
+end
+r = fstat fdi tools_st 0 128
+if ne r 0
+ret false
+end
+if not tools_st_matches_mf
+ret false
+end
+if and ne get tools_reviewed 0 0 ne tools_get_u32_st 20 1
+ret false
+end
+if not tools_read_fd_to_orig fdi
+ret false
+end
+post_sz = get tools_mf 4
+if ne get tools_lens 3 post_sz
+ret false
+end
+tools_sha_of_orig post_sz
+ret tools_sha_eq_meta 112
+end
+
+fn tools_undo_restore_existing fdi int seq ulong prev_seq ulong to int
+orig_len = get tools_mf 3
+if not tools_read_backup seq orig_len
+tools_close_fd fdi
+tools_write_err_bak
+ret 1
+end
+r = fseek fdi 0 0
+if eq r 0
+r = ftrunc fdi 0
+end
+if eq r 0
+if gt orig_len 0
+r = tools_write_all_orig fdi orig_len
+end
+end
+if eq r 0
+r = fsync fdi
+end
+if eq r 0
+r = fstat fdi tools_st 0 128
+end
+cr = fclose fdi
+if ne r 0
+tools_write_err_io
+ret 1
+end
+if ne cr 0
+tools_write_err_io
+ret 1
+end
+if gt prev_seq 0
+tools_refresh_prev_stat prev_seq orig_len
+end
+if not tools_write_head prev_seq
+tools_write_err_io
+ret 1
+end
+tools_unlink_subp2 tools_build_sym_name 1 seq
+tools_unlink_subp2 tools_build_sym_name 0 seq
+ret 0
+end
+
+fn tools_undo_remove_created fdi int seq ulong prev_seq ulong to int
+plen = get tools_mf 9
+r = lstat tools_path 0 plen tools_st 0 128
+if ne r 0
+tools_close_fd fdi
+tools_write_err_chg
+ret 1
+end
+if not tools_st_matches_mf
+tools_close_fd fdi
+tools_write_err_chg
+ret 1
+end
+r = unlink tools_path 0 plen
+tools_close_fd fdi
+if ne r 0
+tools_write_err_io
+ret 1
+end
+if not tools_write_head prev_seq
+tools_write_err_io
+ret 1
+end
+tools_unlink_subp2 tools_build_sym_name 0 seq
+ret 0
+end
+
+fn tools_do_undo to int
+if ne long sx_ac 2
+tools_write_err_usage
+ret 2
+end
+ret tools_undo_at 0
+end
+
+note A pane may undo its own last change while it is still at the head.
+note Check that precondition under the same lock as the target and backup.
+fn tools_undo_at expected ulong to int
+if not tools_check_sym_dir 0
+tools_write_err_noun
+ret 1
+end
+if not tools_lock_sym
+tools_write_err_sym
+ret 1
+end
+top = tools_read_head
+if le top 0
+tools_unlock_sym
+if eq top 0
+tools_write_err_noun
+else
+tools_write_err_sym
+end
+ret 1
+end
+seq = ulong top
+if and ne expected 0 ne seq expected
+tools_unlock_sym
+ret 1
+end
+if not tools_read_meta_into_buf seq
+tools_unlock_sym
+tools_write_err_bak
+ret 1
+end
+if not tools_parse_meta seq
+tools_unlock_sym
+tools_write_err_bak
+ret 1
+end
+note Undo can free a number for reuse. Check the verified metadata too.
+if ne expected 0
+start = sub get tools_lens 6 len tools_last_stamp
+for j ulong len tools_last_stamp
+if ne get tools_meta add start j get tools_last_stamp j
+tools_unlock_sym
+ret 1
+end
+end
+end
+if not tools_validate_path get tools_mf 9 0 1
+tools_unlock_sym
+tools_write_err_path
+ret 1
+end
+existed = get tools_mf 2
+oflag = tools_o_rdonly
+if ne existed 0
+oflag = tools_o_rdwr
+end
+fd = tools_open_checked_reg oflag
+if lt fd 0
+tools_unlock_sym
+tools_write_err_chg
+ret 1
+end
+fdi = int fd
+if not tools_undo_verify_target fdi
+tools_close_fd fdi
+tools_unlock_sym
+tools_write_err_chg
+ret 1
+end
+prev_seq = get tools_mf 1
+rc = int 1
+if ne existed 0
+rc = tools_undo_restore_existing fdi seq prev_seq
+else
+rc = tools_undo_remove_created fdi seq prev_seq
+end
+tools_unlock_sym
+ret rc
+end
+
+note --- Subcommand: sym grep FILE NEEDLE ---
+
+fn tools_line_has_needle start ulong llen ulong nlen ulong to bool
+if gt nlen llen
+ret false
+end
+lim = add sub llen nlen 1
+p = ulong 0
+while lt p lim bound 10000000
+if tools_match_orig_a1 add start p nlen
+ret true
+end
+p = add p 1
+end
+ret false
+end
+
+fn tools_emit_grep_line lno ulong start ulong llen ulong to bool
+if ne tools_write_u64_out lno 0
+ret false
+end
+if ne write 1 tools_colon 0 1 1
+ret false
+end
+off = ulong 0
+while lt off llen bound 1000000
+chunk = sub llen off
+if gt chunk 65536
+chunk = ulong 65536
+end
+w = write 1 tools_orig add start off chunk
+if lt w 0
+if eq w tools_eintr
+continue
+end
+ret false
+end
+if eq w 0
+ret false
+end
+off = add off ulong w
+end
+ret eq write 1 tools_nl 0 1 1
+end
+
+fn tools_grep_scan nu ulong to int
+total = get tools_lens 3
+pos = ulong 0
+lno = ulong 1
+found = ulong 0
+while lt pos total bound 10000000
+lstart = pos
+while lt pos total bound 10000000
+if eq get tools_orig pos 10
+break
+end
+pos = add pos 1
+end
+if tools_line_has_needle lstart sub pos lstart nu
+if not tools_emit_grep_line lno lstart sub pos lstart
+tools_write_err_io
+ret 2
+end
+found = add found 1
+end
+if lt pos total
+pos = add pos 1
+end
+lno = add lno 1
+end
+if gt found 0
+ret 0
+end
+ret 1
+end
+
+fn tools_do_grep to int
+if ne long sx_ac 4
+tools_write_err_usage
+ret 2
+end
+plen = argread sx_arg 2 tools_path 0 4096
+if lt plen 0
+tools_write_err_arg
+ret 2
+end
+put tools_lens 0 ulong plen
+if not tools_validate_path ulong plen 0 0
+tools_write_err_path
+ret 2
+end
+nlen = argread sx_arg 3 tools_a1 0 len tools_a1
+if le nlen 0
+tools_write_err_arg
+ret 2
+end
+fd = tools_open_checked_reg tools_o_rdonly
+if lt fd 0
+tools_write_err_io
+ret 2
+end
+fdi = int fd
+ok = tools_read_fd_to_orig fdi
+r = fclose fdi
+if not ok
+tools_write_err_io
+ret 2
+end
+if ne r 0
+tools_write_err_io
+ret 2
+end
+ret tools_grep_scan ulong nlen
+end
+
+note --- Subcommand: sym ls [DIR] ---
+
+fn tools_ls_skip_name off ulong nlen ulong to bool
+if eq nlen 1
+if eq get tools_io off 46
+ret true
+end
+end
+if eq nlen 2
+if eq get tools_io off 46
+if eq get tools_io add off 1 46
+ret true
+end
+end
+end
+if eq nlen 4
+if eq get tools_io off 46
+if eq get tools_io add off 1 115
+if eq get tools_io add off 2 121
+if eq get tools_io add off 3 109
+ret true
+end
+end
+end
+end
+end
+ret false
+end
+
+fn tools_ls_grow_buf need ulong to bool
+if le need len tools_ls_buf
+ret true
+end
+grow = mul need 2
+if lt grow 4096
+grow = ulong 4096
+end
+r = enlarge tools_ls_buf grow
+ret eq r 0
+end
+
+fn tools_ls_grow_idx need ulong to bool
+if le need len tools_ls_off
+ret true
+end
+grow = mul need 2
+if lt grow 64
+grow = ulong 64
+end
+r = enlarge tools_ls_off grow
+if ne r 0
+ret false
+end
+r = enlarge tools_ls_len grow
+ret eq r 0
+end
+
+fn tools_ls_add_entry off ulong nlen ulong to bool
+cnt = get tools_lens 7
+used = get tools_ls_used 0
+if not tools_ls_grow_buf add used nlen
+ret false
+end
+if not tools_ls_grow_idx add cnt 1
+ret false
+end
+i = ulong 0
+while lt i nlen bound 4096
+put tools_ls_buf add used i get tools_io add off i
+i = add i 1
+end
+put tools_ls_off cnt used
+put tools_ls_len cnt nlen
+put tools_ls_used 0 add used nlen
+put tools_lens 7 add cnt 1
+ret true
+end
+
+fn tools_ls_gt a_idx ulong b_idx ulong to bool
+ao = get tools_ls_off a_idx
+bo = get tools_ls_off b_idx
+lim = get tools_ls_len a_idx
+if lt get tools_ls_len b_idx lim
+lim = get tools_ls_len b_idx
+end
+i = ulong 0
+while lt i lim bound 4096
+ca = get tools_ls_buf add ao i
+cb = get tools_ls_buf add bo i
+if ne ca cb
+ret gt ca cb
+end
+i = add i 1
+end
+ret gt get tools_ls_len a_idx get tools_ls_len b_idx
+end
+
+fn tools_ls_sort to void
+cnt = get tools_lens 7
+if le cnt 1
+ret
+end
+gap = div cnt 2
+while gt gap 0 bound 64
+i = gap
+while lt i cnt bound 1000000
+j = i
+while ge j gap bound 1000000
+prev = sub j gap
+if not tools_ls_gt prev j
+break
+end
+to_o = get tools_ls_off prev
+to_l = get tools_ls_len prev
+put tools_ls_off prev get tools_ls_off j
+put tools_ls_len prev get tools_ls_len j
+put tools_ls_off j to_o
+put tools_ls_len j to_l
+j = prev
+end
+i = add i 1
+end
+gap = div gap 2
+end
+end
+
+fn tools_ls_open_dir to long
+dlen = get tools_lens 0
+r = lstat tools_path 0 dlen tools_st 0 128
+if ne r 0
+ret neg long 1
+end
+if ne and tools_get_u32_st 16 tools_ifmt tools_ifdir
+ret neg long 1
+end
+put tools_lchk 0 tools_get_u64_st 0
+put tools_lchk 1 tools_get_u64_st 8
+fd = fopen tools_path 0 dlen or tools_o_dir tools_o_nofol 0
+if lt fd 0
+ret neg long 2
+end
+fdi = int fd
+r = fstat fdi tools_st 0 128
+if ne r 0
+tools_close_fd fdi
+ret neg long 2
+end
+if ne and tools_get_u32_st 16 tools_ifmt tools_ifdir
+tools_close_fd fdi
+ret neg long 1
+end
+if ne tools_get_u64_st 0 get tools_lchk 0
+tools_close_fd fdi
+ret neg long 1
+end
+if ne tools_get_u64_st 8 get tools_lchk 1
+tools_close_fd fdi
+ret neg long 1
+end
+ret fd
+end
+
+fn tools_ls_parse_chunk nu ulong to bool
+off = ulong 0
+while lt off nu bound 65536
+if gt add off 20 nu
+ret false
+end
+reclen = add ulong get tools_io add off 16 shl ulong get tools_io add off 17 8
+if lt reclen 20
+ret false
+end
+if gt add off reclen nu
+ret false
+end
+nstart = add off 19
+nmax = sub reclen 19
+nlen = ulong 0
+while lt nlen nmax bound 4096
+if eq get tools_io add nstart nlen 0
+break
+end
+nlen = add nlen 1
+end
+if gt nlen 0
+if not tools_ls_skip_name nstart nlen
+if not tools_ls_add_entry nstart nlen
+ret false
+end
+end
+end
+off = add off reclen
+end
+ret true
+end
+
+fn tools_write_all_ls off ulong cnt ulong to long
+pos = ulong 0
+while lt pos cnt bound 4096
+w = write 1 tools_ls_buf add off pos sub cnt pos
+if lt w 0
+if eq w tools_eintr
+continue
+end
+ret w
+end
+if eq w 0
+ret neg long 5
+end
+pos = add pos ulong w
+end
+ret 0
+end
+
+fn tools_ls_emit_all to int
+cnt = get tools_lens 7
+i = ulong 0
+while lt i cnt bound 1000000
+if ne tools_write_all_ls get tools_ls_off i get tools_ls_len i 0
+tools_write_err_io
+ret 1
+end
+w2 = write 1 tools_nl 0 1
+if ne w2 1
+tools_write_err_io
+ret 1
+end
+i = add i 1
+end
+ret 0
+end
+
+fn tools_do_ls to int
+if ne long sx_ac 2
+if ne long sx_ac 3
+tools_write_err_usage
+ret 2
+end
+end
+if eq long sx_ac 2
+put tools_path 0 46
+put tools_lens 0 1
+else
+plen = argread sx_arg 2 tools_path 0 4096
+if lt plen 0
+tools_write_err_arg
+ret 2
+end
+put tools_lens 0 ulong plen
+end
+if not tools_validate_path get tools_lens 0 1 0
+tools_write_err_path
+ret 1
+end
+fd = tools_ls_open_dir
+if lt fd 0
+if eq fd neg long 1
+tools_write_err_path
+else
+tools_write_err_io
+end
+ret 1
+end
+fdi = int fd
+put tools_lens 7 0
+put tools_ls_used 0 0
+done = false
+ok = true
+while not done bound 100000
+n = getdnts fdi tools_io 0 len tools_io
+if lt n 0
+if eq n tools_eintr
+continue
+end
+ok = false
+done = true
+else
+if eq n 0
+done = true
+else
+if not tools_ls_parse_chunk ulong n
+ok = false
+done = true
+end
+end
+end
+end
+r = fclose fdi
+if not ok
+tools_write_err_io
+ret 1
+end
+if ne r 0
+tools_write_err_io
+ret 1
+end
+tools_ls_sort
+ret tools_ls_emit_all
+end

@@ -1,0 +1,144 @@
+note SPDX-License-Identifier: MIT
+note Explicit per-call adapter selection. execprog supplies an empty environment.
+
+fn sx_arg i ulong to ulong
+ret add i get sx_skip 0
+end
+
+fn sx_ac to ulong
+ret sub ulong argcnt get sx_skip 0
+end
+
+fn sx_exec path view uchar * to int
+if or eq len path 0 gt len path 4095
+ret 64
+end
+if ne get path 0 47
+ret 64
+end
+pack = new uchar 4100 0
+put pack 0 1
+put pack 2 uchar len path
+put pack 3 uchar shr len path 8
+for i ulong len path
+put pack add i 4 get path i
+end
+err = execprog pack 0 add len path 4
+sx_write 2 sx_err
+ret 69
+end
+
+fn sx_frame fd int payload view uchar * to void
+digits = new uchar 20 0
+crlf = new uchar 4 10
+put crlf 0 13
+put crlf 2 13
+p = ulong 20
+n = len payload
+while true bound 20
+p = sub p 1
+put digits p uchar add rem n 10 48
+n = div n 10
+if eq n 0
+break
+end
+end
+sx_write fd sx_header
+if ne write fd digits p sub ulong 20 p long sub ulong 20 p
+exit 74
+end
+sx_write fd crlf
+sx_write fd payload
+end
+
+fn sx_adapter_run dap bool to int
+if or lt sx_ac 3 gt sx_ac 4
+ret 64
+end
+fd = int memfd sx_label 0 len sx_label 1
+if lt fd 0
+ret 74
+end
+if dap
+sx_frame fd sx_dap_init
+else
+sx_frame fd sx_lsp_init
+sx_frame fd sx_lsp_ready
+end
+if eq sx_ac 4
+sx_frame fd argview sx_arg 3
+end
+if dap
+sx_frame fd sx_dap_stop
+else
+sx_frame fd sx_lsp_stop
+sx_frame fd sx_lsp_exit
+end
+if lt fseek fd 0 0 0
+ret 74
+end
+if lt dupfd fd 0 0 0
+ret 74
+end
+if dap
+if or sx_equal argview sx_arg 2 sx_gdb_path sx_equal argview sx_arg 2 sx_gdb_name
+ret sx_gdb
+end
+end
+ret sx_exec argview sx_arg 2
+end
+
+fn sx_infer q view uchar * to int
+if eq get sx_mode 0 2
+sx_write 1 sx_stored
+ret 0
+end
+if ne get sx_mode 0 1
+ret ks_legacy_ask q
+end
+fd = int memfd sx_label 0 len sx_label 1
+if lt fd 0
+ret 74
+end
+sx_write fd q
+sx_write fd sx_line
+if lt fseek fd 0 0 0
+ret 74
+end
+if lt dupfd fd 0 0 0
+ret 74
+end
+if ne get hv_exec_idx 0 0
+ret sx_exec argview sx_arg get hv_exec_idx 0
+end
+ret sx_exec argview sx_arg 2
+end
+
+fn sym_answer question view uchar * to int
+ret sx_turn question
+end
+
+fn sx_external to int
+if eq sx_ac 5
+if sx_equal argview sx_arg 3 sx_allow
+put sx_mode 0 1
+ret sym_answer argview sx_arg 4
+end
+end
+sx_write 2 sx_approval
+ret 64
+end
+fn sx_gdb to int
+packet = new uchar 4096 0
+put packet 0 4
+p = voice_pkt_append packet 2 sx_gdb_path
+p = voice_pkt_append packet ulong p sx_quiet
+p = voice_pkt_append packet ulong p sx_noinit
+p = voice_pkt_append packet ulong p sx_dap
+if lt p 0
+ret 64
+end
+err = execprog packet 0 ulong p
+sx_write 2 sx_err
+ret 69
+end

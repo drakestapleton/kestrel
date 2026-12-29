@@ -1,0 +1,1262 @@
+note SPDX-License-Identifier: MIT
+note Symphony project todo manager: sym todo add TEXT | list | done ID
+note Entrypoint: fn todo_run to int (uses sx_ac and sx_arg from common library).
+
+const todo_o_dir int 573440
+const todo_o_rd int 557056
+const todo_o_lock int 557122
+const todo_o_tmp int 557249
+const todo_mode_dir int 448
+const todo_mode_priv int 384
+const todo_ifmt ulong 61440
+const todo_ifdir ulong 16384
+const todo_ifreg ulong 32768
+const todo_fl_sh int 1
+const todo_fl_ex int 2
+const todo_fl_un int 8
+const todo_enoent long -2
+const todo_eintr long -4
+const todo_eexist long -17
+const todo_max_text ulong 4096
+const todo_max_store ulong 262144
+const todo_u64_div10 ulong 1844674407370955161
+const todo_u64_max ulong 18446744073709551615
+
+text todo_t_add "add"
+text todo_t_list "list"
+text todo_t_done "done"
+text todo_t_dir ".sym"
+text todo_t_lock ".sym/todo.lock"
+text todo_t_store ".sym/todo.tsv"
+text todo_t_tpfx ".sym/.todo.tmp."
+text todo_t_magic "SYMTODO1\n"
+text todo_t_hex "0123456789abcdef"
+text todo_t_open " [ ] "
+text todo_t_closed " [x] "
+text todo_t_nl "\n"
+
+text todo_e_usage "todo: usage: sym todo add TEXT | list | done ID\n"
+text todo_e_text "todo: invalid todo text\n"
+text todo_e_id "todo: invalid todo id\n"
+text todo_e_sym "todo: unsafe or inaccessible .sym directory\n"
+text todo_e_lock "todo: unable to lock todo store\n"
+text todo_e_io "todo: i/o error\n"
+text todo_e_fmt "todo: store format error\n"
+text todo_e_cap "todo: store capacity exceeded\n"
+text todo_e_nf "todo: item not found\n"
+
+global todo_buf uchar 262144
+global todo_out uchar 262144
+global todo_arg uchar 4096
+global todo_line uchar 4200
+global todo_tmp uchar 64
+global todo_pkt uchar 160
+global todo_st uchar 128
+global todo_num uchar 32
+global todo_rnd uchar 8
+global todo_probe uchar 1
+global todo_fds long 4
+global todo_meta ulong 16
+
+fn todo_reset to void
+put todo_fds 0 neg long 1
+put todo_fds 1 neg long 1
+put todo_fds 2 0
+for i ulong 16
+put todo_meta i 0
+end
+end
+
+fn todo_close_quiet fd int to void
+r = fclose fd
+if lt r 0
+ret
+end
+end
+
+fn todo_cleanup to void
+lfd = get todo_fds 1
+if ge lfd 0
+if eq get todo_fds 2 1
+ur = flock int lfd todo_fl_un
+if lt ur 0
+put todo_fds 2 0
+end
+end
+todo_close_quiet int lfd
+put todo_fds 1 neg long 1
+put todo_fds 2 0
+end
+dfd = get todo_fds 0
+if ge dfd 0
+todo_close_quiet int dfd
+put todo_fds 0 neg long 1
+end
+end
+
+fn todo_write_view fd int sx_message view uchar * to bool
+off = ulong 0
+n = len sx_message
+while lt off n bound 8192
+w = write fd sx_message off sub n off
+if lt w 0
+if eq w todo_eintr
+continue
+end
+ret false
+end
+if eq w 0
+ret false
+end
+off = add off ulong w
+end
+ret true
+end
+
+fn todo_err sx_message view uchar * to void
+ok = todo_write_view 2 sx_message
+if not ok
+ret
+end
+end
+
+fn todo_write_line to bool
+off = ulong 0
+n = get todo_meta 14
+while lt off n bound 8192
+w = write 1 todo_line off sub n off
+if lt w 0
+if eq w todo_eintr
+continue
+end
+ret false
+end
+if eq w 0
+ret false
+end
+off = add off ulong w
+end
+ret true
+end
+
+fn todo_write_out_fd fdi int to bool
+off = ulong 0
+n = get todo_meta 5
+while lt off n bound 263000
+w = write fdi todo_out off sub n off
+if lt w 0
+if eq w todo_eintr
+continue
+end
+ret false
+end
+if eq w 0
+ret false
+end
+off = add off ulong w
+end
+ret true
+end
+
+fn todo_eq a view uchar * b view uchar * to bool
+if ne len a len b
+ret false
+end
+for i ulong len a
+if ne get a i get b i
+ret false
+end
+end
+ret true
+end
+
+fn todo_st_u32 off ulong to ulong
+b0 = ulong get todo_st off
+b1 = ulong get todo_st add off 1
+b2 = ulong get todo_st add off 2
+b3 = ulong get todo_st add off 3
+v = or b0 shl b1 8
+v = or v shl b2 16
+ret or v shl b3 24
+end
+
+fn todo_st_u64 off ulong to ulong
+lo = todo_st_u32 off
+hi = todo_st_u32 add off 4
+ret or lo shl hi 32
+end
+
+fn todo_st_is_priv_dir to bool
+mode = todo_st_u32 16
+if ne and mode todo_ifmt todo_ifdir
+ret false
+end
+euid = geteuid
+if lt euid 0
+ret false
+end
+if ne todo_st_u32 24 ulong euid
+ret false
+end
+if ne and mode 63 0
+ret false
+end
+if ne and mode 448 448
+ret false
+end
+ret true
+end
+
+fn todo_st_is_priv_file to bool
+mode = todo_st_u32 16
+if ne and mode todo_ifmt todo_ifreg
+ret false
+end
+euid = geteuid
+if lt euid 0
+ret false
+end
+if ne todo_st_u32 24 ulong euid
+ret false
+end
+if ne and mode 63 0
+ret false
+end
+if ne todo_st_u32 20 1
+ret false
+end
+ret true
+end
+
+fn todo_fmt_u64 v ulong to ulong
+if eq v 0
+put todo_num 0 48
+ret 1
+end
+tmp = new uchar 24 0
+k = ulong 0
+x = v
+while gt x 0 bound 24
+d = rem x 10
+put tmp k uchar add 48 d
+x = div x 10
+k = add k 1
+end
+for i ulong k
+put todo_num i get tmp sub sub k 1 i
+end
+ret k
+end
+
+fn todo_parse_id s view uchar * to ulong
+n = len s
+if eq n 0
+ret 0
+end
+if gt n 20
+ret 0
+end
+first = get s 0
+if lt first 49
+ret 0
+end
+if gt first 57
+ret 0
+end
+v = ulong 0
+for i ulong n
+c = get s i
+if lt c 48
+ret 0
+end
+if gt c 57
+ret 0
+end
+d = ulong sub c 48
+if gt v todo_u64_div10
+ret 0
+end
+if eq v todo_u64_div10
+if gt d 5
+ret 0
+end
+end
+v = add mul v 10 d
+end
+ret v
+end
+
+fn todo_check_text s view uchar * to bool
+n = len s
+if eq n 0
+ret false
+end
+if gt n todo_max_text
+ret false
+end
+has_vis = false
+for i ulong n
+c = get s i
+if eq c 0
+ret false
+end
+if eq c 10
+ret false
+end
+if eq c 13
+ret false
+end
+if ne c 32
+if ne c 9
+has_vis = true
+end
+end
+put todo_arg i c
+end
+if not has_vis
+ret false
+end
+put todo_meta 6 n
+ret true
+end
+
+fn todo_open_sym create ulong to long
+r = lstat todo_t_dir 0 len todo_t_dir todo_st 0 128
+if lt r 0
+if eq r todo_enoent
+if eq create 0
+ret todo_enoent
+end
+mr = makedir todo_t_dir 0 len todo_t_dir todo_mode_dir
+if lt mr 0
+if ne mr todo_eexist
+ret neg long 1
+end
+end
+r = lstat todo_t_dir 0 len todo_t_dir todo_st 0 128
+if lt r 0
+ret neg long 1
+end
+else
+ret neg long 1
+end
+end
+if not todo_st_is_priv_dir
+ret neg long 1
+end
+dev0 = todo_st_u64 0
+ino0 = todo_st_u64 8
+fd = fopen todo_t_dir 0 len todo_t_dir todo_o_dir 0
+if lt fd 0
+ret neg long 1
+end
+if gt fd 2147483647
+todo_close_quiet int fd
+ret neg long 1
+end
+sr = fstat int fd todo_st 0 128
+if ne sr 0
+todo_close_quiet int fd
+ret neg long 1
+end
+if not todo_st_is_priv_dir
+todo_close_quiet int fd
+ret neg long 1
+end
+if ne todo_st_u64 0 dev0
+todo_close_quiet int fd
+ret neg long 1
+end
+if ne todo_st_u64 8 ino0
+todo_close_quiet int fd
+ret neg long 1
+end
+put todo_fds 0 fd
+put todo_meta 0 dev0
+put todo_meta 1 ino0
+ret 0
+end
+
+fn todo_recheck_sym to bool
+r = lstat todo_t_dir 0 len todo_t_dir todo_st 0 128
+if ne r 0
+ret false
+end
+if not todo_st_is_priv_dir
+ret false
+end
+if ne todo_st_u64 0 get todo_meta 0
+ret false
+end
+if ne todo_st_u64 8 get todo_meta 1
+ret false
+end
+ret true
+end
+
+fn todo_flock_retry fdi int op int to bool
+ok = false
+while not ok bound 1000
+r = flock fdi op
+if eq r 0
+ok = true
+else
+if ne r todo_eintr
+ret false
+end
+end
+end
+ret ok
+end
+
+fn todo_lock_ex to bool
+lr = lstat todo_t_lock 0 len todo_t_lock todo_st 0 128
+if eq lr 0
+if not todo_st_is_priv_file
+ret false
+end
+else
+if ne lr todo_enoent
+ret false
+end
+end
+fd = fopen todo_t_lock 0 len todo_t_lock todo_o_lock todo_mode_priv
+if lt fd 0
+ret false
+end
+if gt fd 2147483647
+todo_close_quiet int fd
+ret false
+end
+fdi = int fd
+sr = fstat fdi todo_st 0 128
+if ne sr 0
+todo_close_quiet fdi
+ret false
+end
+if not todo_st_is_priv_file
+todo_close_quiet fdi
+ret false
+end
+ldev = todo_st_u64 0
+lino = todo_st_u64 8
+if not todo_flock_retry fdi todo_fl_ex
+todo_close_quiet fdi
+ret false
+end
+put todo_fds 1 fd
+put todo_fds 2 1
+put todo_meta 2 ldev
+put todo_meta 3 lino
+if not todo_recheck_sym
+ret false
+end
+vr = lstat todo_t_lock 0 len todo_t_lock todo_st 0 128
+if ne vr 0
+ret false
+end
+if not todo_st_is_priv_file
+ret false
+end
+if ne todo_st_u64 0 ldev
+ret false
+end
+if ne todo_st_u64 8 lino
+ret false
+end
+ret true
+end
+
+fn todo_lock_sh_opt to bool
+lr = lstat todo_t_lock 0 len todo_t_lock todo_st 0 128
+if lt lr 0
+if eq lr todo_enoent
+ret true
+end
+ret false
+end
+if not todo_st_is_priv_file
+ret false
+end
+fd = fopen todo_t_lock 0 len todo_t_lock todo_o_rd 0
+if lt fd 0
+if eq fd todo_enoent
+ret true
+end
+ret false
+end
+if gt fd 2147483647
+todo_close_quiet int fd
+ret false
+end
+fdi = int fd
+sr = fstat fdi todo_st 0 128
+if ne sr 0
+todo_close_quiet fdi
+ret false
+end
+if not todo_st_is_priv_file
+todo_close_quiet fdi
+ret false
+end
+if not todo_flock_retry fdi todo_fl_sh
+todo_close_quiet fdi
+ret false
+end
+put todo_fds 1 fd
+put todo_fds 2 1
+ret todo_recheck_sym
+end
+
+fn todo_read_store to long
+fd = fopen todo_t_store 0 len todo_t_store todo_o_rd 0
+if lt fd 0
+if eq fd todo_enoent
+put todo_meta 4 0
+ret 0
+end
+ret neg long 1
+end
+if gt fd 2147483647
+todo_close_quiet int fd
+ret neg long 1
+end
+fdi = int fd
+sr = fstat fdi todo_st 0 128
+if ne sr 0
+todo_close_quiet fdi
+ret neg long 1
+end
+if not todo_st_is_priv_file
+todo_close_quiet fdi
+ret neg long 1
+end
+fsize = todo_st_u64 48
+if gt fsize todo_max_store
+todo_close_quiet fdi
+ret neg long 2
+end
+got = ulong 0
+while lt got todo_max_store bound 263000
+n = read fdi todo_buf got sub todo_max_store got
+if lt n 0
+if eq n todo_eintr
+continue
+end
+todo_close_quiet fdi
+ret neg long 1
+end
+if eq n 0
+break
+end
+got = add got ulong n
+end
+if eq got todo_max_store
+pr = read fdi todo_probe 0 1
+if lt pr 0
+todo_close_quiet fdi
+ret neg long 1
+end
+if gt pr 0
+todo_close_quiet fdi
+ret neg long 2
+end
+end
+todo_close_quiet fdi
+put todo_meta 4 got
+ret 1
+end
+
+fn todo_check_magic to bool
+n = get todo_meta 4
+if lt n len todo_t_magic
+ret false
+end
+for i ulong len todo_t_magic
+if ne get todo_buf i get todo_t_magic i
+ret false
+end
+end
+ret true
+end
+
+fn todo_parse_line_id pos ulong prev_id ulong to long
+n = get todo_meta 4
+p = pos
+if ge p n
+ret neg long 1
+end
+id = ulong 0
+ndig = ulong 0
+while lt p n bound 24
+c = get todo_buf p
+if eq c 9
+break
+end
+if lt c 48
+ret neg long 1
+end
+if gt c 57
+ret neg long 1
+end
+if eq ndig 0
+if eq c 48
+ret neg long 1
+end
+end
+d = ulong sub c 48
+if gt id todo_u64_div10
+ret neg long 1
+end
+if eq id todo_u64_div10
+if gt d 5
+ret neg long 1
+end
+end
+id = add mul id 10 d
+ndig = add ndig 1
+p = add p 1
+end
+if eq ndig 0
+ret neg long 1
+end
+if ge p n
+ret neg long 1
+end
+if ne get todo_buf p 9
+ret neg long 1
+end
+if le id prev_id
+ret neg long 1
+end
+put todo_meta 8 id
+ret long add p 1
+end
+
+fn todo_parse_line_tx pos ulong to long
+n = get todo_meta 4
+p = pos
+has_vis = false
+while lt p n bound 4098
+c = get todo_buf p
+if eq c 10
+break
+end
+if eq c 0
+ret neg long 1
+end
+if eq c 13
+ret neg long 1
+end
+if ne c 32
+if ne c 9
+has_vis = true
+end
+end
+p = add p 1
+end
+if ge p n
+ret neg long 1
+end
+if ne get todo_buf p 10
+ret neg long 1
+end
+todo_txt_len = sub p pos
+if eq todo_txt_len 0
+ret neg long 1
+end
+if gt todo_txt_len todo_max_text
+ret neg long 1
+end
+if not has_vis
+ret neg long 1
+end
+ret long p
+end
+
+fn todo_parse_line pos ulong prev_id ulong target_id ulong to long
+p_after = todo_parse_line_id pos prev_id
+if lt p_after 0
+ret neg long 1
+end
+n = get todo_meta 4
+st_off = ulong p_after
+if ge st_off n
+ret neg long 1
+end
+st_c = get todo_buf st_off
+if ne st_c 48
+if ne st_c 49
+ret neg long 1
+end
+end
+tab_off = add st_off 1
+if ge tab_off n
+ret neg long 1
+end
+if ne get todo_buf tab_off 9
+ret neg long 1
+end
+tx_off = add tab_off 1
+nl_off = todo_parse_line_tx tx_off
+if lt nl_off 0
+ret neg long 1
+end
+id = get todo_meta 8
+if ne target_id 0
+if eq id target_id
+put todo_meta 9 1
+put todo_meta 10 st_off
+put todo_meta 11 tx_off
+put todo_meta 12 sub ulong nl_off tx_off
+if eq st_c 49
+put todo_meta 13 1
+else
+put todo_meta 13 0
+end
+end
+end
+ret add nl_off 1
+end
+
+fn todo_parse_store target_id ulong to bool
+n = get todo_meta 4
+put todo_meta 8 0
+put todo_meta 9 0
+put todo_meta 10 0
+put todo_meta 11 0
+put todo_meta 12 0
+put todo_meta 13 0
+if eq n 0
+ret true
+end
+if not todo_check_magic
+ret false
+end
+pos = len todo_t_magic
+prev_id = ulong 0
+while lt pos n bound 65536
+nxt = todo_parse_line pos prev_id target_id
+if lt nxt 0
+ret false
+end
+prev_id = get todo_meta 8
+pos = ulong nxt
+end
+ret true
+end
+
+fn todo_make_tmp_path to bool
+rr = random todo_rnd 0 4 0
+if ne rr 4
+ret false
+end
+pid = getpid
+if lt pid 0
+ret false
+end
+p = ulong 0
+for i ulong len todo_t_tpfx
+put todo_tmp p get todo_t_tpfx i
+p = add p 1
+end
+dn = todo_fmt_u64 ulong pid
+for i ulong dn
+put todo_tmp p get todo_num i
+p = add p 1
+end
+put todo_tmp p 46
+p = add p 1
+for i ulong 4
+b = ulong get todo_rnd i
+hi = shr b 4
+lo = and b 15
+put todo_tmp p get todo_t_hex hi
+p = add p 1
+put todo_tmp p get todo_t_hex lo
+p = add p 1
+end
+put todo_meta 7 p
+ret true
+end
+
+fn todo_unlink_tmp to void
+tlen = get todo_meta 7
+if eq tlen 0
+ret
+end
+r = unlink todo_tmp 0 tlen
+if lt r 0
+ret
+end
+end
+
+fn todo_build_rename_pkt to ulong
+tlen = get todo_meta 7
+slen = len todo_t_store
+put todo_pkt 0 2
+put todo_pkt 1 0
+off = ulong 2
+put todo_pkt off uchar and tlen 255
+put todo_pkt add off 1 uchar and shr tlen 8 255
+off = add off 2
+for i ulong tlen
+put todo_pkt add off i get todo_tmp i
+end
+off = add off tlen
+put todo_pkt off uchar and slen 255
+put todo_pkt add off 1 uchar and shr slen 8 255
+off = add off 2
+for i ulong slen
+put todo_pkt add off i get todo_t_store i
+end
+ret add off slen
+end
+
+fn todo_write_atomic to bool
+fd = neg long 1
+attempt = ulong 0
+while lt attempt 8 bound 9
+if not todo_make_tmp_path
+ret false
+end
+tlen = get todo_meta 7
+fd = fopen todo_tmp 0 tlen todo_o_tmp todo_mode_priv
+if ge fd 0
+break
+end
+if ne fd todo_eexist
+ret false
+end
+attempt = add attempt 1
+end
+if lt fd 0
+ret false
+end
+if gt fd 2147483647
+todo_close_quiet int fd
+todo_unlink_tmp
+ret false
+end
+fdi = int fd
+if not todo_write_out_fd fdi
+todo_close_quiet fdi
+todo_unlink_tmp
+ret false
+end
+if lt fsync fdi 0
+todo_close_quiet fdi
+todo_unlink_tmp
+ret false
+end
+if lt fchmod fdi todo_mode_priv 0
+todo_close_quiet fdi
+todo_unlink_tmp
+ret false
+end
+sr = fstat fdi todo_st 0 128
+if ne sr 0
+todo_close_quiet fdi
+todo_unlink_tmp
+ret false
+end
+if not todo_st_is_priv_file
+todo_close_quiet fdi
+todo_unlink_tmp
+ret false
+end
+if lt fclose fdi 0
+todo_unlink_tmp
+ret false
+end
+lr = lstat todo_t_store 0 len todo_t_store todo_st 0 128
+if eq lr 0
+if not todo_st_is_priv_file
+todo_unlink_tmp
+ret false
+end
+else
+if ne lr todo_enoent
+todo_unlink_tmp
+ret false
+end
+end
+if not todo_recheck_sym
+todo_unlink_tmp
+ret false
+end
+plen = todo_build_rename_pkt
+if ne renames todo_pkt 0 plen 0 0
+todo_unlink_tmp
+ret false
+end
+if lt fsync int get todo_fds 0 0
+ret false
+end
+ret true
+end
+
+fn todo_format_item_from_arg id ulong done_flag ulong to void
+dn = todo_fmt_u64 id
+p = ulong 0
+for i ulong dn
+put todo_line p get todo_num i
+p = add p 1
+end
+if eq done_flag 1
+for i ulong len todo_t_closed
+put todo_line p get todo_t_closed i
+p = add p 1
+end
+else
+for i ulong len todo_t_open
+put todo_line p get todo_t_open i
+p = add p 1
+end
+end
+alen = get todo_meta 6
+for i ulong alen
+put todo_line p get todo_arg i
+p = add p 1
+end
+put todo_line p 10
+p = add p 1
+put todo_meta 14 p
+end
+
+fn todo_format_item_from_buf id ulong done_flag ulong tx_off ulong todo_txt_len ulong to void
+dn = todo_fmt_u64 id
+p = ulong 0
+for i ulong dn
+put todo_line p get todo_num i
+p = add p 1
+end
+if eq done_flag 1
+for i ulong len todo_t_closed
+put todo_line p get todo_t_closed i
+p = add p 1
+end
+else
+for i ulong len todo_t_open
+put todo_line p get todo_t_open i
+p = add p 1
+end
+end
+for i ulong todo_txt_len
+put todo_line p get todo_buf add tx_off i
+p = add p 1
+end
+put todo_line p 10
+p = add p 1
+put todo_meta 14 p
+end
+
+fn todo_build_add_out new_id ulong to bool
+blen = get todo_meta 4
+alen = get todo_meta 6
+dn = todo_fmt_u64 new_id
+base = blen
+if eq blen 0
+base = len todo_t_magic
+end
+add_len = add add dn 4 alen
+if gt add base add_len todo_max_store
+ret false
+end
+p = ulong 0
+if eq blen 0
+for i ulong len todo_t_magic
+put todo_out p get todo_t_magic i
+p = add p 1
+end
+else
+for i ulong blen
+put todo_out p get todo_buf i
+p = add p 1
+end
+end
+for i ulong dn
+put todo_out p get todo_num i
+p = add p 1
+end
+put todo_out p 9
+p = add p 1
+put todo_out p 48
+p = add p 1
+put todo_out p 9
+p = add p 1
+for i ulong alen
+put todo_out p get todo_arg i
+p = add p 1
+end
+put todo_out p 10
+p = add p 1
+put todo_meta 5 p
+ret true
+end
+
+fn todo_cmd_add txt view uchar * to int
+todo_reset
+if not todo_check_text txt
+todo_err todo_e_text
+ret 2
+end
+sr = todo_open_sym 1
+if lt sr 0
+todo_cleanup
+todo_err todo_e_sym
+ret 1
+end
+if not todo_lock_ex
+todo_cleanup
+todo_err todo_e_lock
+ret 1
+end
+rr = todo_read_store
+if lt rr 0
+todo_cleanup
+if eq rr neg long 2
+todo_err todo_e_cap
+else
+todo_err todo_e_io
+end
+ret 1
+end
+if not todo_parse_store 0
+todo_cleanup
+todo_err todo_e_fmt
+ret 1
+end
+max_id = get todo_meta 8
+if eq max_id todo_u64_max
+todo_cleanup
+todo_err todo_e_cap
+ret 1
+end
+new_id = add max_id 1
+if not todo_build_add_out new_id
+todo_cleanup
+todo_err todo_e_cap
+ret 1
+end
+if not todo_write_atomic
+todo_cleanup
+todo_err todo_e_io
+ret 1
+end
+todo_cleanup
+todo_format_item_from_arg new_id 0
+if not todo_write_line
+ret 1
+end
+ret 0
+end
+
+fn todo_emit_one_line pos ulong to long
+n = get todo_meta 4
+p = pos
+id = ulong 0
+while lt p n bound 24
+c = get todo_buf p
+if eq c 9
+break
+end
+id = add mul id 10 ulong sub c 48
+p = add p 1
+end
+p = add p 1
+done_flag = ulong 0
+if eq get todo_buf p 49
+done_flag = 1
+end
+p = add p 2
+tx_off = p
+while lt p n bound 4098
+if eq get todo_buf p 10
+break
+end
+p = add p 1
+end
+todo_txt_len = sub p tx_off
+todo_format_item_from_buf id done_flag tx_off todo_txt_len
+if not todo_write_line
+ret neg long 1
+end
+ret long add p 1
+end
+
+fn todo_cmd_list to int
+todo_reset
+sr = todo_open_sym 0
+if eq sr todo_enoent
+todo_cleanup
+ret 0
+end
+if lt sr 0
+todo_cleanup
+todo_err todo_e_sym
+ret 1
+end
+if not todo_lock_sh_opt
+todo_cleanup
+todo_err todo_e_lock
+ret 1
+end
+rr = todo_read_store
+if lt rr 0
+todo_cleanup
+if eq rr neg long 2
+todo_err todo_e_cap
+else
+todo_err todo_e_io
+end
+ret 1
+end
+if not todo_parse_store 0
+todo_cleanup
+todo_err todo_e_fmt
+ret 1
+end
+todo_cleanup
+n = get todo_meta 4
+if eq n 0
+ret 0
+end
+pos = len todo_t_magic
+while lt pos n bound 65536
+nxt = todo_emit_one_line pos
+if lt nxt 0
+ret 1
+end
+pos = ulong nxt
+end
+ret 0
+end
+
+fn todo_cmd_done id_s view uchar * to int
+todo_reset
+tid = todo_parse_id id_s
+if eq tid 0
+todo_err todo_e_id
+ret 2
+end
+sr = todo_open_sym 0
+if eq sr todo_enoent
+todo_cleanup
+todo_err todo_e_nf
+ret 1
+end
+if lt sr 0
+todo_cleanup
+todo_err todo_e_sym
+ret 1
+end
+lr = lstat todo_t_store 0 len todo_t_store todo_st 0 128
+if lt lr 0
+todo_cleanup
+if eq lr todo_enoent
+todo_err todo_e_nf
+else
+todo_err todo_e_io
+end
+ret 1
+end
+if not todo_st_is_priv_file
+todo_cleanup
+todo_err todo_e_io
+ret 1
+end
+if not todo_lock_ex
+todo_cleanup
+todo_err todo_e_lock
+ret 1
+end
+rr = todo_read_store
+if lt rr 0
+todo_cleanup
+if eq rr neg long 2
+todo_err todo_e_cap
+else
+todo_err todo_e_io
+end
+ret 1
+end
+if eq rr 0
+todo_cleanup
+todo_err todo_e_nf
+ret 1
+end
+if not todo_parse_store tid
+todo_cleanup
+todo_err todo_e_fmt
+ret 1
+end
+if eq get todo_meta 9 0
+todo_cleanup
+todo_err todo_e_nf
+ret 1
+end
+if eq get todo_meta 13 0
+blen = get todo_meta 4
+for i ulong blen
+put todo_out i get todo_buf i
+end
+put todo_out get todo_meta 10 49
+put todo_meta 5 blen
+if not todo_write_atomic
+todo_cleanup
+todo_err todo_e_io
+ret 1
+end
+end
+todo_cleanup
+todo_format_item_from_buf tid 1 get todo_meta 11 get todo_meta 12
+if not todo_write_line
+ret 1
+end
+ret 0
+end
+
+fn todo_parse_cmd s view uchar * to ulong
+if todo_eq s todo_t_add
+ret 1
+end
+if todo_eq s todo_t_list
+ret 2
+end
+if todo_eq s todo_t_done
+ret 3
+end
+ret 0
+end
+
+fn todo_run to int
+if lt sx_ac 3
+todo_err todo_e_usage
+ret 2
+end
+cmd = todo_parse_cmd argview sx_arg 2
+if eq cmd 1
+if ne sx_ac 4
+todo_err todo_e_usage
+ret 2
+end
+ret todo_cmd_add argview sx_arg 3
+end
+if eq cmd 2
+if ne sx_ac 3
+todo_err todo_e_usage
+ret 2
+end
+ret todo_cmd_list
+end
+if eq cmd 3
+if ne sx_ac 4
+todo_err todo_e_usage
+ret 2
+end
+ret todo_cmd_done argview sx_arg 3
+end
+todo_err todo_e_usage
+ret 2
+end

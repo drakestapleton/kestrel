@@ -1,0 +1,298 @@
+note SPDX-License-Identifier: MIT
+note Protocol-neutral transactions. Only session/new and a fully validated
+note session/load authorize an ACP identifier on this connection. A stale
+note child must explicitly reload before it can replace another child's work.
+
+fn cp_find key view uchar * to ulong
+  if cp_acp_key key
+    for i ulong get cp_known_n 0
+      found = true
+      for j ulong 37
+        if ne get key j get cp_known_ids add mul i cp_slot j
+          found = false
+          break
+        end
+      end
+      if found
+        ret i
+      end
+    end
+  end
+  ret get cp_known_n 0
+end
+
+fn cp_space idx ulong to bool
+  if ge idx 65536
+    ret false
+  end
+  n = mul add idx 1 cp_slot
+  if gt n len cp_known_ids
+    cp_alloc = enlarge cp_known_ids ks_capacity n
+    if lt cp_alloc 0
+      ret false
+    end
+  end
+  ret true
+end
+
+fn cp_adopt key view uchar * idx ulong to void
+  for i ulong len key
+    put cp_active i get key i
+  end
+  put cp_active_n 0 len key
+  for j ulong 32
+    put cp_base j get tools_sha_out j
+  end
+  if cp_acp_key key
+    start = mul idx cp_slot
+    for i ulong 37
+      put cp_known_ids add start i get key i
+    end
+    for j ulong 32
+      put cp_known_ids add add start 37 j get cp_base j
+    end
+    if eq idx get cp_known_n 0
+      put cp_known_n 0 add idx 1
+    end
+  else
+    put sr_generation 0 cp_rpc_number key
+  end
+end
+
+fn cp_snapshot key view uchar * to bool
+  if not cp_fetch key
+    ret false
+  end
+  ret cp_check key
+end
+
+fn cp_live key view uchar * to bool
+  if not cp_snapshot key
+    ret false
+  end
+  ret sx_equal cp_base tools_sha_out
+end
+
+fn cp_select key view uchar * replay bool to bool
+  idx = cp_find key
+  if not cp_acp_key key
+    ret false
+  end
+  if and not replay eq idx get cp_known_n 0
+    ret false
+  end
+  if not cp_space idx
+    ret false
+  end
+  if not cp_enter
+    ret false
+  end
+  ok = cp_snapshot key
+  cp_leave
+  if not ok
+    ret false
+  end
+  if not replay
+    base = add mul idx cp_slot 37
+    for i ulong 32
+      if ne get cp_known_ids add base i get tools_sha_out i
+        ret false
+      end
+    end
+    if sx_equal key view part cp_active 0 get cp_active_n 0
+      ret true
+    end
+  end
+  count = new ulong 1 0
+  if not cp_validate count
+    ret false
+  end
+  if not cp_restore key get count 0 replay
+    ret false
+  end
+  cp_adopt key idx
+  ret true
+end
+
+fn cp_current_is key view uchar * to bool
+  prev = new uchar 37 0
+  n = cp_read_pointer prev
+  if lt n 0
+    ret false
+  end
+  ret sx_equal key view part prev 0 ulong n
+end
+
+fn cp_new_locked key view uchar * rpc bool to bool
+  prev = new uchar 37 0
+  if rpc
+    n = cp_read_pointer prev
+    if gt get cp_active_n 0 0
+      if le n 0
+        ret false
+      end
+      if not sx_equal view part prev 0 ulong n view part cp_active 0 get cp_active_n 0
+        ret false
+      end
+      if not cp_live view part prev 0 ulong n
+        ret false
+      end
+    else
+      if ne n -2
+        if lt n 0
+          ret false
+        end
+        if not cp_snapshot view part prev 0 ulong n
+          ret false
+        end
+      end
+    end
+  end
+  put cp_size 0 0
+  cp_header key
+  if not cp_append
+    ret false
+  end
+  if not cp_seal key true
+    ret false
+  end
+  if rpc
+    ret cp_point key
+  end
+  ret true
+end
+
+fn cp_create key view uchar * to bool
+  if not cp_valid_key key
+    ret false
+  end
+  rpc = ne cp_rpc_number key 0
+  idx = get cp_known_n 0
+  if not rpc
+    if not cp_space idx
+      ret false
+    end
+  end
+  if not cp_enter
+    ret false
+  end
+  ok = cp_new_locked key rpc
+  cp_leave
+  if not ok
+    ret false
+  end
+  cp_adopt key idx
+  ks_reset
+  put cp_rows 0 0
+  note Brain permissions use the in-process session slot. Do not share
+  note a matching-cwd grant with a different ACP session in the same client.
+  put ks_session 0 add idx 1
+  put protocols_state 3 0
+  ret true
+end
+
+fn cp_new_acp to bool
+  entropy = new uchar 16 0
+  key = new uchar 37 0
+  if ne random entropy 0 len entropy 0 long len entropy
+    ret false
+  end
+  for i ulong 5
+    put key i get protocols_t_sess_pfx i
+  end
+  for i ulong 16
+    v = ulong get entropy i
+    put key add 5 mul i 2 get sx_hex shr v 4
+    put key add 6 mul i 2 get sx_hex and v 15
+  end
+  ret cp_create key
+end
+
+fn cp_new_rpc to bool
+  entropy = new uchar 8 0
+  key = new uchar 37 0
+  if ne random entropy 0 8 0 8
+    ret false
+  end
+  id = ulong 0
+  for i ulong 8
+    id = or shl id 8 ulong get entropy i
+  end
+  for i ulong 4
+    put key i get cp_rpc_prefix i
+  end
+  n = sync_fmt_u64 add 1 and id 0x000fffffffffffff key 4
+  ret cp_create view part key 0 n
+end
+
+fn cp_start_rpc to bool
+  if eq get cp_resume 0 0
+    ret cp_new_rpc
+  end
+  key = new uchar 37 0
+  count = new ulong 1 0
+  if not cp_enter
+    ret false
+  end
+  n = cp_read_pointer key
+  ok = false
+  if gt n 0
+    ok = cp_snapshot view part key 0 ulong n
+  end
+  cp_leave
+  if not ok
+    ret false
+  end
+  if not cp_validate count
+    ret false
+  end
+  if not cp_restore view part key 0 ulong n get count 0 false
+    ret false
+  end
+  cp_adopt view part key 0 ulong n 0
+  put cy_serial 0 get count 0
+  ret true
+end
+
+fn cp_save_locked key view uchar * producer view uchar * to bool
+  if ne cp_rpc_number key 0
+    if not cp_current_is key
+      ret false
+    end
+  end
+  if not cp_live key
+    ret false
+  end
+  if not cp_turn producer view part ks_query 0 get ks_query_n 0 view part ks_result 0 get ks_result_n 0
+    ret false
+  end
+  if not cp_append
+    ret false
+  end
+  ret cp_seal key false
+end
+
+fn cp_save producer view uchar * to bool
+  if or eq get cp_active_n 0 0 ge get cp_rows 0 cp_max_rows
+    ret false
+  end
+  n = get cp_active_n 0
+  key = new uchar 37 0
+  for i ulong n
+    put key i get cp_active i
+  end
+  idx = cp_find view part key 0 n
+  if and eq n 37 eq idx get cp_known_n 0
+    ret false
+  end
+  if not cp_enter
+    ret false
+  end
+  saved = cp_save_locked view part key 0 n producer
+  cp_leave
+  if saved
+    cp_adopt view part key 0 n idx
+    put cp_rows 0 add get cp_rows 0 1
+  end
+  ret saved
+end

@@ -1,0 +1,427 @@
+note SPDX-License-Identifier: MIT
+
+fn sx_show path view uchar * to void
+fd = int fopen path 0 len path 0 0
+if ge fd 0
+r = sx_copy fd true
+c = fclose fd
+else
+sx_write 2 sx_err
+end
+end
+
+fn sx_follow q view uchar * to int
+if eq get sx_count 0 0
+ret sym_answer q
+end
+n = sx_file sx_suffix
+fd = int fopen sx_path 0 n 34816 0
+if lt fd 0
+ret 74
+end
+buf = new uchar 1048576 0
+size = fseek fd 0 2
+if lt size 1
+ret 74
+end
+total = add ulong size add len sx_more len q
+if ge total len buf
+sx_write 2 sx_too_long
+ret 64
+end
+if ne pread fd buf 0 ulong size 0 size
+ret 74
+end
+c = fclose fd
+for i ulong len sx_more
+put buf add ulong size i get sx_more i
+end
+for i ulong len q
+put buf add sub total len q i get q i
+end
+note The stored working directory is private metadata.
+off = ulong 0
+while lt off ulong size bound 1048576
+if eq get buf off 10
+break
+end
+off = add off 1
+end
+if ge add off len sx_you ulong size
+ret 74
+end
+if not sx_equal view part buf off len sx_you sx_you
+ret 74
+end
+off = add off len sx_you
+ret sx_conversation view part buf off sub total off sub ulong size off sub sub total off len q
+end
+
+fn sx_console to int
+sx_write 1 sx_intro
+buf = new uchar 1048576 0
+one = new uchar 1 0
+while true bound 9223372036854775807
+sx_write 1 sx_prompt
+n = ulong 0
+while true bound 9223372036854775807
+r = read 0 one 0 1
+if lt r 0
+ret 74
+end
+if eq r 0
+if eq n 0
+ret 0
+end
+break
+end
+v = get one 0
+if eq v 10
+break
+end
+if or eq v 0 ge n sub len buf 1
+sx_write 2 sx_input_error
+ret 64
+end
+put buf n v
+n = add n 1
+end
+if eq n 0
+continue
+end
+if sx_equal view part buf 0 n sx_new
+put sx_count 0 0
+continue
+end
+if sx_equal view part buf 0 n sx_quit
+ret 0
+end
+if sx_equal view part buf 0 n sx_slash_help
+sx_write 1 sx_help
+continue
+end
+if sx_equal view part buf 0 n sx_slash_status
+r = sx_activity true
+continue
+end
+if sx_equal view part buf 0 n sx_slash_projects
+r = sx_list_projects
+continue
+end
+if sx_equal view part buf 0 n sx_slash_resume
+r = sx_history 0
+continue
+end
+r = sx_follow view part buf 0 n
+if or eq r 0 eq r 69
+put sx_count 0 1
+end
+if eq r 74
+sx_write 2 sx_failure
+end
+end
+ret 0
+end
+
+fn sx_file_tool a view uchar * to bool
+if or sx_equal a sx_read sx_equal a sx_write_cmd
+ret true
+end
+if or sx_equal a sx_edit sx_equal a sx_undo
+ret true
+end
+ret or sx_equal a sx_grep sx_equal a sx_ls
+end
+
+fn sx_dispatch a view uchar * root view uchar * to int
+if sx_equal a sx_model
+if ne sx_ac 4
+ret 64
+end
+if eq sx_z argview sx_arg 2 0
+ret 64
+end
+put atlas_selected_arg 0 sx_arg 2
+ret sym_answer argview sx_arg 3
+end
+if sx_equal a sr_eq_rpc
+ret sr_begin
+end
+if sx_equal a sr_eq_acp
+ret protocols_run sx_acp
+end
+if sx_equal a sx_mode_arg
+if eq sx_ac 3
+if sx_equal argview sx_arg 2 sx_acp
+ret protocols_run sx_acp
+end
+if sx_equal argview sx_arg 2 sx_rpc
+ret sr_begin
+end
+end
+ret 64
+end
+if sx_equal a sx_note
+if ne sx_ac 3
+ret 64
+end
+put sx_mode 0 2
+ret sym_answer argview sx_arg 2
+end
+if sx_equal a sx_agents
+ret sx_activity true
+end
+if sx_equal a sx_status
+if lt sx_activity true 0
+ret 74
+end
+ret sx_history 0
+end
+if sx_equal a sx_resume
+if ge sx_ac 4
+if or gt sx_ac 5 not sx_equal argview sx_arg 2 sx_select
+ret 64
+end
+r = sx_select_turn argview sx_arg 3
+if and eq r 0 eq sx_ac 5
+ret sx_follow argview sx_arg 4
+end
+ret r
+end
+r = sx_history 0
+if and eq r 0 eq sx_ac 3
+ret sx_follow argview sx_arg 2
+end
+ret r
+end
+if sx_equal a sx_projects
+ret sx_history 1
+end
+if sx_equal a sx_export
+ret sx_history 2
+end
+if sx_equal a sx_forget
+if eq sx_ac 3
+if sx_equal argview sx_arg 2 sx_local
+ret sx_forget_local
+end
+end
+ret 64
+end
+if sx_equal a sx_adapter
+ret sx_external
+end
+if sx_equal a sx_voice
+ret voice_run
+end
+if or sx_equal a sx_rpc or sx_equal a sx_mcp sx_equal a sx_acp
+ret protocols_run a
+end
+if ne sx_ac 2
+ret 64
+end
+if eq len a 0
+ret 64
+end
+if eq get a 0 45
+ret 64
+end
+ret sym_answer a
+end
+
+fn sx_ask_once question view uchar * to int
+code = ks_blocking question
+if ne code 0
+sx_write 2 view part ks_result 0 get ks_result_n 0
+sx_write 2 sx_line
+ret code
+end
+br_report_code
+sx_write 1 view part ks_result 0 get ks_result_n 0
+sx_write 1 sx_line
+ret 0
+end
+
+fn sx_start a view uchar * to int
+if and eq get sx_skip 0 0 sx_equal a oc_cmd
+ret opencode_serve
+end
+if and eq get sx_skip 0 0 sx_equal a dt_cli
+ret dt_run
+end
+if and eq get sx_skip 0 0 sx_equal a cp_commands
+ret cp_admin
+end
+if and eq get sx_skip 0 0 gt argcnt 3
+if and sx_equal a cy_mode sx_equal argview 2 sx_rpc
+ret cy_begin
+end
+end
+if sx_equal a ks_bridge
+if ne sx_ac 2
+ret 64
+end
+ret cp_acp_begin
+end
+if sx_equal a ks_ask
+if ne sx_ac 3
+ret 64
+end
+ret sx_ask_once argview sx_arg 2
+end
+if sx_equal a hv_glob
+if ne sx_ac 3
+ret 64
+end
+ret glob_run argview sx_arg 2
+end
+if sx_equal a hv_todo
+ret todo_run
+end
+if sx_equal a cv_action
+ret cv_run
+end
+if sx_equal a cv_compare
+ret cv_check
+end
+if sx_equal a cx_cmd
+ret cx_run
+end
+if sx_equal a bk_guide
+ret bk_run
+end
+if sx_equal a bk_turing
+ret sx_score
+end
+if sx_equal a sx_cmds
+ret sx_commands
+end
+if sx_equal a sx_completions
+if ne sx_ac 3
+ret 64
+end
+ret sx_completion argview sx_arg 2
+end
+if lc_selected a
+if ne sx_ac 2
+ret 64
+end
+lc_print
+ret 0
+end
+if or sx_equal a sx_h sx_equal a sx_hh
+sx_write 1 sx_help
+ret 0
+end
+if sx_equal a sx_tools
+sx_write 1 sx_help_tools
+ret 0
+end
+if sx_equal a sx_models
+ret ks_models
+end
+if sx_equal a sx_fleet
+sx_write 1 sx_local_load
+sx_show sx_load
+sx_write 1 sx_local_mem
+sx_show sx_mem
+sx_write 1 sx_router
+ret ks_models
+end
+if sx_equal a sx_fix
+ret sx_fix_run
+end
+if sx_file_tool a
+put tools_lock_fd 0 -1
+if sx_equal a sx_read
+ret tools_do_read
+end
+if sx_equal a sx_edit
+ret tools_do_edit
+end
+if sx_equal a sx_write_cmd
+ret tools_do_write
+end
+if sx_equal a sx_undo
+ret tools_do_undo
+end
+if sx_equal a sx_ls
+ret tools_do_ls
+end
+ret tools_do_grep
+end
+if sx_equal a sx_browser
+ret browser_run
+end
+if sx_equal a sx_ext
+ret voice_extension
+end
+if or sx_equal a sx_lsp sx_equal a sx_debug
+ret sx_adapter_run sx_equal a sx_debug
+end
+root = new uchar 4096 0
+if not sx_init root
+sx_write 2 sx_badroot
+ret 73
+end
+n = sx_z root
+if sx_equal a hv_cmd
+ret hv_main view part root 0 n
+end
+if or sx_equal a sx_enroll sx_equal a sx_sync
+ret sync_run view part root 0 n
+end
+if sx_equal a sx_forget
+ret sx_dispatch a view part root 0 n
+end
+if ne sync_auto view part root 0 n 0
+sx_write 2 sx_sync_error
+end
+r = int 0
+if eq sx_ac 1
+r = sx_console
+else
+r = sx_dispatch a view part root 0 n
+end
+if ne sync_auto view part root 0 n 0
+sx_write 2 sx_sync_error
+end
+ret r
+end
+
+fn sx_entry skip ulong to int
+put sx_skip 0 skip
+r = int 0
+if eq sx_ac 1
+r = sx_start sx_empty_arg
+else
+r = sx_start argview sx_arg 1
+end
+if eq r 64
+sx_write 2 sx_usage
+end
+if eq r 74
+sx_write 2 sx_failure
+end
+ret r
+end
+
+fn sx_conversation buf view uchar * size ulong next ulong to int
+if le size len sx_agent
+ret 74
+end
+i = sub size len sx_agent
+while gt i 0 bound 1048576
+if sx_equal view part buf i len sx_agent sx_agent
+put atlas_turn 0 i
+put atlas_turn 1 add i len sx_agent
+put atlas_turn 2 size
+put atlas_turn 3 next
+rc = sym_answer buf
+put atlas_turn 3 0
+ret rc
+end
+i = sub i 1
+end
+ret 74
+end

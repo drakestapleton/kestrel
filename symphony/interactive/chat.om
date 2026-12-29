@@ -1,0 +1,438 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+text ui_commands "Type a request and press Enter. Esc stops generation. Up recalls your last request.\n\n/new starts a fresh conversation\n/session shows where this chat is stored\n/preview scroll down describes a desktop action\n/guide next tab explains how to do it yourself\n/model shows the local engine\n/read FILE opens a local file\n/ask FILE QUESTION asks local Omega about one file\n/fix FILE CHANGE previews a replacement\n/create FILE GOAL previews a new file\n/apply writes that preview, /reject discards it\n/undo reverses this pane's last write if unchanged\n/retry resends the last model request\n/quit exits Symphony"
+text ui_reconnect "/retry"
+text ui_no_last "No previous request in this conversation."
+text ui_no_command "Unknown command. Try /help."
+text ui_reset "/clear"
+text ui_exit "/exit"
+text ui_model_cmd "/model"
+text ui_state_cmd "/status"
+text ui_origin "Omega · 127.0.0.1:"
+text ui_origin_sep " · "
+text ui_privacy "\n/new clears the conversation. Project notes (/brain) are off unless you set them up."
+text ui_read_cmd "/read "
+text ui_read_fail "Could not read this workspace file. Use a relative path to a regular text file."
+text ui_zero_file "Empty file."
+text ui_bad_input "Invalid or oversized input. Nothing was sent. Clear the draft and retry."
+text ui_bad_tty "Symphony needs a terminal. Use symphony ask 'question' for a single reply.\n"
+text ui_blank ""
+text ui_start_flag "--terminal"
+text ui_tsp_flag "--surface"
+text ui_omega_hint "\n/code TASK generates a compiler-checked Omegese program.\n/check FILE.om checks an existing program without executing it.\n"
+
+fn ui_begins s view uchar * prefix view uchar * to bool
+  if lt len s len prefix
+    ret false
+  end
+  ret sx_equal view part s 0 len prefix prefix
+end
+
+fn ui_blank_text s view uchar * to bool
+  for i ulong len s
+    if gt get s i 32
+      ret false
+    end
+  end
+  ret true
+end
+
+fn ui_message message view uchar * to void
+  put ks_result_n 0 ks_result_put 0 message
+end
+
+fn ui_path path view uchar * to bool
+  if or eq len path 0 ge len path len tools_path
+    ret false
+  end
+  if not ac_path_allowed path
+    ret false
+  end
+  for i ulong len path
+    put tools_path i get path i
+  end
+  put tools_lens 0 len path
+  ret tools_validate_path len path 0 1
+end
+
+fn ui_file path view uchar * to int
+  ui_message ui_read_fail
+  if not ui_path path
+    ret 66
+  end
+  fd = int tools_open_checked_reg tools_o_rdonly
+  if lt fd 0
+    ret 66
+  end
+  tools_save_snap_from_st 1
+  note Read a single agent message. Never return a truncated file as a full read.
+  size = fseek fd 0 2
+  if or lt size 0 gt size long len ks_result
+    c = fclose fd
+    ui_message ks_size_error
+    ret 64
+  end
+  count = pread fd ks_result 0 ulong size 0
+  c = fclose fd
+  put tools_lens 3 ulong size
+  if eq size 0
+    ui_message ui_zero_file
+    ret 0
+  end
+  if ne count size
+    ui_message ui_read_fail
+    ret 66
+  end
+  if not ks_valid view part ks_result 0 ulong size
+    ui_message ui_read_fail
+    ret 66
+  end
+  put ks_result_n 0 ulong size
+  ret 0
+end
+
+fn ui_probing to bool
+  ret and ne get ks_worker 0 0 eq get ks_payload 0 0
+end
+
+fn ui_sending to bool
+  ret and ne get ks_worker 0 0 ne get ks_payload 0 0
+end
+
+fn ui_available to void
+  ui_report ui_osc_idle
+  if eq get ui_surface 0 0
+    ui_tty_draw
+  else
+    ui_start_frame
+    ui_name_op
+    ui_flush
+  end
+end
+
+fn ui_info to int
+  port = ks_backend_port
+  if or eq get ks_model_n 0 0 eq port 0
+    ui_message ks_connect_error
+    ret 69
+  end
+  digits = new uchar 16 0
+  used = sync_fmt_u64 port digits 0
+  n = ks_result_put 0 ui_origin
+  n = ks_result_put n view part digits 0 used
+  n = ks_result_put n ui_origin_sep
+  n = ks_result_put n view part ks_model 0 get ks_model_n 0
+  put ks_result_n 0 ks_result_put n ui_privacy
+  ret 0
+end
+
+fn ui_command q view uchar * to int
+  put work_literal 0 0
+  if or ne get work_staged 0 0 or sx_equal q work_apply sx_equal q work_cancel
+    ret work_decide q
+  end
+  if dt_local q
+    ret 0
+  end
+  if sx_equal q work_undo
+    ret work_revert
+  end
+  if ui_begins q work_create
+    ret work_request view part q len work_create sub len q len work_create true true
+  end
+  if ui_begins q work_fix
+    ret work_request view part q len work_fix sub len q len work_fix true false
+  end
+  if ui_begins q work_question
+    ret work_request view part q len work_question sub len q len work_question false false
+  end
+  if sx_equal q sx_slash_help
+    ui_message ui_commands
+    put ks_result_n 0 ks_result_put ks_result_put get ks_result_n 0 ui_omega_hint br_footer
+    ret 0
+  end
+  if ui_begins q oc_slash_check
+    put work_literal 0 1
+    status = ui_file view part q len oc_slash_check sub len q len oc_slash_check
+    if ne status 0
+      ret status
+    end
+    if eq get tools_lens 3 0
+      ret 66
+    end
+    if ne oc_verify view part ks_result 0 get ks_result_n 0 0
+      ui_message view part oc_diag 0 get oc_diag_n 0
+      ret 66
+    end
+    ui_message oc_checked
+    ret 0
+  end
+  if br_local_command q
+    ret br_pane q
+  end
+  if or sx_equal q ui_model_cmd sx_equal q ui_state_cmd
+    ret ui_info
+  end
+  if ui_begins q ui_read_cmd
+    put work_literal 0 1
+    ret ui_file view part q len ui_read_cmd sub len q len ui_read_cmd
+  end
+  if ui_begins q oc_slash
+    if ui_blank_text view part q len oc_slash sub len q len oc_slash
+      ui_message ui_omega_hint
+      ret 66
+    end
+    ret ks_begin q
+  end
+  if sx_equal q ui_reconnect
+    if eq get ks_query_n 0 0
+      ui_message ui_no_last
+      ret 66
+    end
+    ret ks_begin view part ks_query 0 get ks_query_n 0
+  end
+  if eq get q 0 47
+    ui_message ui_no_command
+    ret 66
+  end
+  ret ks_begin q
+end
+
+fn ui_replied spinner bool code int to void
+  outcome = code
+  if and ne code 0 ne code 66
+    ks_issue code
+  end
+  if and spinner eq get oc_mode 0 1
+    put work_literal 0 1
+    if and eq outcome 0 eq get ks_isolated 0 0
+      n = get br_code_source_n 0
+      p = get ks_result_n 0
+      if and gt n 0 le add add p n len oc_note len ks_result
+        p = ks_result_put p oc_note
+        put ks_result_n 0 ks_result_put p view part br_code_source 0 n
+      end
+    end
+  end
+  if not ks_valid view part ks_result 0 get ks_result_n 0
+    outcome = int 65
+    ks_issue outcome
+  end
+  if ne get work_proposing 0 0
+    put work_proposing 0 0
+    if eq outcome 0
+      outcome = work_review
+    end
+  end
+  if ne get work_staged 0 0
+    ui_report work_wait
+  else
+  if eq outcome 0
+    ui_report ui_osc_done
+  else
+    if eq outcome 130
+      ui_report ui_osc_idle
+    else
+      ui_report ui_osc_error
+    end
+  end
+  end
+  if eq get ui_surface 0 0
+    ui_tty_answer outcome
+  else
+    ui_answer_frame spinner outcome
+  end
+end
+
+fn ui_empty to void
+  put ui_count 0 0
+  put ui_offset 0 0
+  put ui_bad 0 0
+  put ui_changed 0 1
+end
+
+fn ui_stop_request to void
+  if ne get pick_visible 0 0
+    pick_hide false
+    ret
+  end
+  if ui_probing
+    discarded = ks_end true
+    ui_available
+    ret
+  end
+  if ui_sending
+    outcome = ks_end true
+    ui_replied true outcome
+  else
+    ui_empty
+  end
+end
+
+fn ui_send_text q view uchar * to void
+  if or ui_sending ui_blank_text q
+    ret
+  end
+  if ui_probing
+    discarded = ks_end true
+  end
+  if and ne get ui_surface 0 0 sx_equal q ui_model_cmd
+    pick_show true
+    ret
+  end
+  if or sx_equal q sx_quit sx_equal q ui_exit
+    put ui_done 0 1
+    ret
+  end
+  if or sx_equal q sx_new sx_equal q ui_reset
+    ks_reset
+    put work_staged 0 0
+    put work_previous 0 0
+    put work_literal 0 0
+    ui_empty
+    put ui_current 0 0
+    discovered = ks_spawn 0
+    ui_report ui_osc_idle
+    if ne get ui_surface 0 0
+      ui_welcome true
+    else
+      ui_line_reset
+      ui_wordmark
+      ui_tty_draw
+    end
+    ret
+  end
+  put ui_current 0 add get ui_current 0 1
+  ui_empty
+  code = int 66
+  if ks_valid q
+    code = ui_command q
+  else
+    ui_message ui_bad_input
+  end
+  if br_local_command q
+    if ne get ui_surface 0 0
+      ui_post br_clear_text
+    else
+      ui_tty_post br_clear_text
+    end
+  else
+    if ne get ui_surface 0 0
+      ui_post q
+    else
+      ui_tty_post q
+    end
+  end
+  if ui_sending
+    ui_report ui_osc_work
+  else
+    ui_replied false code
+  end
+end
+
+fn ui_enter to void
+  if ui_sending
+    ret
+  end
+  if or ne get ui_bad 0 0 not ks_valid view part ui_typed 0 get ui_count 0
+    ui_empty
+    put ui_current 0 add get ui_current 0 1
+    if ne get ui_surface 0 0
+      ui_post ui_bad_input
+    end
+    ui_message ui_bad_input
+    ui_replied false 66
+    ret
+  end
+  ui_send_text view part ui_typed 0 get ui_count 0
+end
+
+fn ui_utf16 bytes ulong to ulong
+  units = ulong 0
+  for i ulong bytes
+    b = get ui_typed i
+    if ne and b 192 128
+      units = add units 1
+      if ge b 240
+        units = add units 1
+      end
+    end
+  end
+  ret units
+end
+
+note Refuse to split a UTF-16 surrogate pair or to apply an out-of-date edit.
+fn ui_byte_offset offset ulong to long
+  units = ulong 0
+  pos = ulong 0
+  n = get ui_count 0
+  while and lt pos n lt units offset bound 65536
+    size = ks_width get ui_typed pos
+    if eq size 0
+      ret -1
+    end
+    units = add units 1
+    if eq size 4
+      units = add units 1
+    end
+    pos = add pos size
+  end
+  if or ne units offset gt pos n
+    ret -1
+  end
+  ret long pos
+end
+
+fn ui_splice a ulong b ulong inserted view uchar * to bool
+  n = get ui_count 0
+  if or gt a b gt b n
+    ret false
+  end
+  total = add sub n sub b a len inserted
+  if gt total len ui_typed
+    put ui_bad 0 1
+    ret false
+  end
+  endpos = add a len inserted
+  tail = sub n b
+  for i ulong tail
+    k = i
+    if gt endpos b
+      k = sub sub tail 1 i
+    end
+    put ui_typed add endpos k get ui_typed add b k
+  end
+  for i ulong len inserted
+    put ui_typed add a i get inserted i
+  end
+  put ui_count 0 total
+  put ui_offset 0 endpos
+  put ui_changed 0 1
+  ret true
+end
+
+fn ui_left_char to ulong
+  pos = get ui_offset 0
+  while gt pos 0 bound 65536
+    pos = sub pos 1
+    if ne and get ui_typed pos 192 128
+      break
+    end
+  end
+  ret pos
+end
+
+fn ui_right_char to ulong
+  pos = get ui_offset 0
+  n = get ui_count 0
+  if lt pos n
+    pos = add pos 1
+    while lt pos n bound 65536
+      if ne and get ui_typed pos 192 128
+        break
+      end
+      pos = add pos 1
+    end
+  end
+  ret pos
+end

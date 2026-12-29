@@ -1,0 +1,133 @@
+note SPDX-License-Identifier: MIT
+const protocols_c_inbuf ulong 65536
+const protocols_c_line ulong 65536
+const protocols_c_out ulong 524288
+const protocols_c_id ulong 256
+const protocols_c_meth ulong 128
+const protocols_c_str ulong 16384
+const protocols_c_ans ulong 65536
+const protocols_c_fbuf ulong 32768
+text protocols_t_mcp "mcp"
+text protocols_t_acp "acp"
+text protocols_t_rpc "rpc"
+text protocols_t_20 "2.0"
+text protocols_t_jsonrpc "jsonrpc"
+text protocols_t_id "id"
+text protocols_t_method "method"
+text protocols_t_params "params"
+text protocols_t_type "type"
+text protocols_t_name "name"
+text protocols_t_arguments "arguments"
+text protocols_t_path "path"
+text protocols_t_offset "offset"
+text protocols_t_max_bytes "max_bytes"
+text protocols_t_scope "scope"
+text protocols_t_filter "filter"
+text protocols_t_query "query"
+text protocols_t_all "all"
+text protocols_t_session_id "sessionId"
+text protocols_t_prompt "prompt"
+text protocols_t_message "message"
+text protocols_t_text "text"
+text protocols_t_question "question"
+text protocols_t_dot "."
+text protocols_t_null "null"
+text protocols_t_true "true"
+text protocols_t_false "false"
+text protocols_t_sess_pfx "sess-"
+text protocols_t_mfd1 "sym_ans1"
+text protocols_t_mfd2 "sym_sav1"
+text protocols_t_m_init "initialize"
+text protocols_t_m_inited "notifications/initialized"
+text protocols_t_m_ping "ping"
+text protocols_t_m_tlist "tools/list"
+text protocols_t_m_tcall "tools/call"
+text protocols_t_m_snew "session/new"
+text protocols_t_m_sprompt "session/prompt"
+text protocols_t_m_gstate "get_state"
+text protocols_t_tool_read "read_file"
+text protocols_t_tool_list "list_dir"
+text protocols_t_tool_info "file_info"
+text protocols_t_tool_cwd "get_cwd"
+text protocols_t_tool_glist "guide_list"
+text protocols_t_tool_gshow "guide_show"
+text protocols_t_tool_gsearch "guide_search"
+text protocols_t_jr_pfx "{\"jsonrpc\":\"2.0\",\"id\":"
+text protocols_t_jr_res ",\"result\":"
+text protocols_t_jr_err ",\"error\":{\"code\":"
+text protocols_t_jr_msg ",\"message\":\""
+text protocols_t_jr_end "\"}}\n"
+text protocols_t_obj_end "}\n"
+text protocols_t_err_parse "Parse error"
+text protocols_t_err_req "Invalid Request"
+text protocols_t_err_meth "Method not found"
+text protocols_t_err_params "Invalid params"
+text protocols_t_err_tool "Unknown tool"
+text protocols_t_err_sess "Unknown sessionId"
+text protocols_t_err_ans "Prompt handler failed"
+text protocols_t_err_line "Line too long"
+text protocols_t_mcp_init "{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"sym\",\"version\":\"0.1.0-dev\"}}"
+text protocols_t_mcp_tools "{\"tools\":[{\"name\":\"read_file\",\"description\":\"Read bytes from a regular file (read-only)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"offset\":{\"type\":\"integer\"},\"max_bytes\":{\"type\":\"integer\"}},\"required\":[\"path\"]}},{\"name\":\"list_dir\",\"description\":\"List entries in a directory (read-only)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}}}},{\"name\":\"file_info\",\"description\":\"Inspect file metadata via lstat (read-only)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}},\"required\":[\"path\"]}},{\"name\":\"get_cwd\",\"description\":\"Return the current working directory (read-only)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},{\"name\":\"guide_list\",\"description\":\"List the built-in guides (read-only)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"scope\":{\"type\":\"string\",\"enum\":[\"all\",\"user\",\"agent\"]},\"filter\":{\"type\":\"string\"},\"max_bytes\":{\"type\":\"integer\"}}}},{\"name\":\"guide_show\",\"description\":\"Read an embedded guide by alias (user, agent, tutorial, symphony), path, or handbook chapter filename (read-only)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"offset\":{\"type\":\"integer\"},\"max_bytes\":{\"type\":\"integer\"}},\"required\":[\"name\"]}},{\"name\":\"guide_search\",\"description\":\"Search embedded guides case-insensitively (read-only)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"},\"max_bytes\":{\"type\":\"integer\"}},\"required\":[\"query\"]}}]}"
+text protocols_t_mcp_ct1 "{\"content\":[{\"type\":\"text\",\"text\":\""
+text protocols_t_mcp_ct_ok "\"}],\"isError\":false}"
+text protocols_t_mcp_ct_err "\"}],\"isError\":true}"
+text protocols_t_empty_obj "{}"
+text protocols_t_te_open "cannot open file"
+text protocols_t_te_reg "not a regular file"
+text protocols_t_te_seek "seek failed"
+text protocols_t_te_read "read failed"
+text protocols_t_te_dir "cannot open directory"
+text protocols_t_te_stat "stat failed"
+text protocols_t_te_cwd "cwd failed"
+text protocols_t_te_guide "no matching guide"
+text protocols_t_fi_type "type="
+text protocols_t_fi_file "file"
+text protocols_t_fi_dir "dir"
+text protocols_t_fi_lnk "symlink"
+text protocols_t_fi_oth "other"
+text protocols_t_fi_size " size="
+text protocols_t_fi_mode " mode="
+text protocols_t_acp_init "{\"protocolVersion\":1,\"agentCapabilities\":{\"loadSession\":false,\"promptCapabilities\":{\"image\":false,\"audio\":false,\"embeddedContext\":false}},\"agentInfo\":{\"name\":\"sym\",\"version\":\"0.1.0-dev\"}}"
+text protocols_t_acp_snew1 "{\"sessionId\":\"sess-"
+text protocols_t_acp_snew2 "\"}"
+text protocols_t_rpc_st1 "{\"mode\":\"rpc\",\"isStreaming\":false,\"isCompacting\":false,\"messageCount\":"
+text protocols_t_rpc_st2 ",\"sessionId\":\"rpc-"
+text protocols_t_rpc_st3 "\",\"autoCompactionEnabled\":false}"
+text protocols_t_rpc_pr1 "{\"ok\":true,\"text\":\""
+text protocols_t_rpc_pr2 "\",\"messageCount\":"
+text protocols_t_rpc_pr3 "}"
+text protocols_t_omp_r1 "{\"type\":\"response\",\"command\":\""
+text protocols_t_omp_id "\",\"id\":"
+text protocols_t_omp_ok ",\"success\":true,\"data\":"
+text protocols_t_omp_ok_noid "\",\"success\":true,\"data\":"
+text protocols_t_omp_er ",\"success\":false,\"error\":\""
+text protocols_t_omp_er_noid "\",\"success\":false,\"error\":\""
+text protocols_t_omp_pr1 "{\"text\":\""
+text protocols_t_omp_pr2 "\",\"messageCount\":"
+text protocols_t_omp_end "\"}\n"
+text protocols_t_hex "0123456789abcdef"
+global protocols_inbuf uchar 65536
+global protocols_line uchar 65536
+global protocols_out uchar 524288
+global protocols_outlen ulong 1
+global protocols_idbuf uchar 256
+global protocols_idlen ulong 1
+global protocols_hasid ulong 1
+global protocols_meth uchar 128
+global protocols_methlen ulong 1
+global protocols_str1 uchar 16384
+global protocols_str1len ulong 1
+global protocols_str2 uchar 16384
+global protocols_str2len ulong 1
+global protocols_keybuf uchar 128
+global protocols_keylen ulong 1
+global protocols_ansbuf uchar 65536
+global protocols_anslen ulong 1
+global protocols_fbuf uchar 32768
+global protocols_stbuf uchar 128
+global protocols_span ulong 2
+global protocols_state ulong 8
+text protocols_update1 "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\""
+text protocols_update2 "\",\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\""
+text protocols_update3 "\"}}}}\n"
+text protocols_finished "{\"stopReason\":\"end_turn\"}"

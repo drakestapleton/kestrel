@@ -1,0 +1,356 @@
+note SPDX-License-Identifier: MIT
+note Brain actions consume only local user commands. The model has no write path.
+
+fn br_end_word line view uchar * start ulong to ulong
+  i = start
+  while lt i len line bound 9223372036854775807
+    if le get line i 32
+      break
+    end
+    i = add i 1
+  end
+  ret i
+end
+
+fn br_skip_ws line view uchar * start ulong to ulong
+  i = start
+  while lt i len line bound 9223372036854775807
+    if gt get line i 32
+      break
+    end
+    i = add i 1
+  end
+  ret i
+end
+
+fn br_later a ulong b ulong to bool
+  na = get br_rows add a 6
+  nb = get br_rows add b 6
+  for i ulong na
+    if ge i nb
+      ret true
+    end
+    x = get br_pool add get br_rows add a 5 i
+    y = get br_pool add get br_rows add b 5 i
+    if ne x y
+      ret gt x y
+    end
+  end
+  ret gt a b
+end
+
+fn br_best to ulong
+  best = get br_len 0
+  top = ulong 0
+  p = ulong 0
+  while lt p get br_len 0 bound 9223372036854775807
+    r = get br_rows add p 10
+    if gt r top
+      best = p
+      top = r
+    else
+      if and ne r 0 eq r top
+        if br_later p best
+          best = p
+        end
+      end
+    end
+    p = add p BR_WIDTH
+  end
+  ret best
+end
+
+fn br_json_note to void
+  buf = new uchar 4096 0
+  n = atlas_json_escape buf 0 view part br_value 0 get br_value_n 0
+  if lt n 0
+    exit 65
+  end
+  br_emit br_body_start
+  br_emit view part br_key 0 get br_key_n 0
+  br_emit br_body_version
+  br_number get br_revision 0
+  br_emit br_body_value
+  br_emit view part buf 0 ulong n
+  br_emit br_body_end
+end
+
+note Bounded per-turn retrieval budget; the full index remains searchable.
+fn br_render_context to int
+  selected = new ulong 3 0
+  count = ulong 0
+  for i ulong len selected
+    p = br_best
+    if eq p get br_len 0
+      break
+    end
+    put br_rows add p 10 0
+    put selected i p
+    br_load p
+    if eq count 0
+      br_emit br_source
+    else
+      br_emit br_separator
+    end
+    br_label_note
+    count = add count 1
+  end
+  if ne count 0
+    br_emit sx_line
+    br_emit br_context
+    for j ulong count
+      br_load get selected j
+      br_json_note
+    end
+    br_emit br_end_context
+  end
+  ret 0
+end
+
+fn br_browse verb view uchar * q view uchar * to int
+  auto = sx_equal verb br_auto
+  explain = sx_equal verb br_why
+  listing = or sx_equal verb br_list sx_equal verb br_timeline
+  if eq listing gt len q 0
+    ret 64
+  end
+  p = ulong 0
+  while lt p get br_len 0 bound 9223372036854775807
+    br_load p
+    score = ulong 1
+    if not listing
+      score = br_score q or auto explain
+    end
+    put br_rows add p 10 score
+    p = add p BR_WIDTH
+  end
+  if auto
+    ret br_render_context
+  end
+  shown = ulong 0
+  while true bound 9223372036854775807
+    p = br_best
+    if eq p get br_len 0
+      break
+    end
+    rank = get br_rows add p 10
+    put br_rows add p 10 0
+    br_load p
+    br_print_note
+    shown = add shown 1
+    if explain
+      if ne get br_star 0 0
+        br_emit br_why_pin
+      else
+        if eq rank 1
+          br_emit br_why_resume
+        else
+          br_emit br_why_term
+        end
+      end
+      if eq shown 3
+        break
+      end
+    end
+  end
+  if eq get br_bytes 0 0
+    br_emit br_no_notes
+  end
+  ret 0
+end
+
+fn br_dump to int
+  buf = new uchar 8192 0
+  p = ulong 0
+  while lt p get br_len 0 bound 9223372036854775807
+    br_load p
+    br_set_space get br_page 0
+    n = br_record_json buf false true
+    br_emit view part buf 0 n
+    p = add p BR_WIDTH
+  end
+  ret 0
+end
+
+fn br_commit deleting bool to int
+  key = new uchar 96 0
+  id = new uchar 35 0
+  value = new uchar 2048 0
+  kn = get br_key_n 0
+  n = get br_value_n 0
+  for i ulong kn
+    put key i get br_key i
+  end
+  for i ulong n
+    put value i get br_value i
+  end
+  for i ulong len id
+    put id i get br_id i
+  end
+  star = get br_star 0
+  revision = add get br_revision 0 1
+  if not br_store deleting
+    ret 74
+  end
+  if ne br_fetch 0
+    ret 74
+  end
+  p = br_find view part key 0 kn
+  if deleting
+    if ne p get br_len 0
+      ret 74
+    end
+    br_emit br_gone
+    br_emit view part key 0 kn
+    br_emit sx_line
+    ret 0
+  end
+  if eq p get br_len 0
+    ret 74
+  end
+  br_load p
+  if or ne star get br_star 0 ne revision get br_revision 0
+    ret 74
+  end
+  if not sx_equal id view part br_id 0 len br_id
+    ret 74
+  end
+  if not sx_equal view part value 0 n view part br_value 0 get br_value_n 0
+    ret 74
+  end
+  br_emit br_saved
+  br_label_note
+  if ne star 0
+    br_emit br_pinned
+  end
+  br_emit sx_line
+  ret 0
+end
+
+fn br_change verb view uchar * key view uchar * value view uchar * to int
+  if not br_safe_key key
+    ret 64
+  end
+  if br_sensitive key
+    ret 78
+  end
+  creating = sx_equal verb br_remember
+  writing = or creating sx_equal verb br_correct
+  if writing
+    if not br_safe_note value
+      ret 78
+    end
+  else
+    if ne len value 0
+      ret 64
+    end
+  end
+  p = br_find key
+  if creating
+    if ne p get br_len 0
+      ret 73
+    end
+    if not br_new_id
+      ret 71
+    end
+    put br_revision 0 0
+    put br_star 0 0
+    put br_page 0 get br_free_page 0
+    put br_key_n 0 len key
+    for i ulong len key
+      put br_key i get key i
+    end
+  else
+    if eq p get br_len 0
+      ret 66
+    end
+    br_load p
+  end
+  if writing
+    put br_value_n 0 len value
+    for i ulong len value
+      put br_value i get value i
+    end
+    ret br_commit false
+  end
+  if sx_equal verb br_get
+    br_print_note
+    ret 0
+  end
+  if sx_equal verb br_forget
+    ret br_commit true
+  end
+  if sx_equal verb br_pin
+    put br_star 0 1
+    ret br_commit false
+  end
+  if sx_equal verb br_unpin
+    put br_star 0 0
+    ret br_commit false
+  end
+  ret 64
+end
+
+fn br_mutating verb view uchar * to bool
+  ret or sx_equal verb br_remember or sx_equal verb br_correct or sx_equal verb br_forget or sx_equal verb br_pin sx_equal verb br_unpin
+end
+
+fn br_process verb view uchar * args view uchar * to int
+  rc = br_fetch
+  if ne rc 0
+    ret rc
+  end
+  if sx_equal verb br_status
+    br_emit br_count_label
+    br_number div get br_len 0 BR_WIDTH
+    br_emit sx_line
+    ret 0
+  end
+  if sx_equal verb br_export
+    ret br_dump
+  end
+  if or sx_equal verb br_get br_mutating verb
+    n = br_end_word args 0
+    s = br_skip_ws args n
+    ret br_change verb view part args 0 n view part args s sub len args s
+  end
+  if or sx_equal verb br_auto or sx_equal verb br_list or sx_equal verb br_timeline or sx_equal verb br_recall sx_equal verb br_why
+    ret br_browse verb args
+  end
+  ret 64
+end
+
+note Serialise competing writers with a local, automatically released lock.
+fn br_lock to int
+  addr = new uchar 108 0
+  put addr 0 1
+  n = atlas_put_bytes addr 3 br_lockname
+  n = atlas_put_bytes addr ulong n view part br_hash 0 64
+  fd = int socknew boxlock_af_unix boxlock_sock_stream_cloexec 0
+  if lt fd 0
+    ret -1
+  end
+  if lt bind fd addr 0 ulong n 0
+    c = fclose fd
+    ret -1
+  end
+  ret fd
+end
+
+fn br_dispatch line view uchar * to int
+  n = br_end_word line 0
+  s = br_skip_ws line n
+  lock = int -1
+  if br_mutating view part line 0 n
+    lock = br_lock
+    if lt lock 0
+      ret 75
+    end
+  end
+  put br_bytes 0 0
+  rc = br_process view part line 0 n view part line s sub len line s
+  if ge lock 0
+    c = fclose lock
+  end
+  ret rc
+end

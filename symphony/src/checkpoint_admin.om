@@ -1,0 +1,100 @@
+note SPDX-License-Identifier: MIT
+note Export and deletion share the same local identity and content checks
+note as a load. A record name alone never authorizes a different project.
+fn cp_remove key view uchar * to bool
+  tmp = new uchar 64 0
+  n = cp_tmp key tmp
+  if not cp_clean view part tmp 0 n
+    ret false
+  end
+  if ne cp_rpc_number key 0
+    if cp_current_is key
+      n = cp_tmp cp_pointer tmp
+      if not cp_clean view part tmp 0 n
+        ret false
+      end
+      if ne unlink cp_pointer 0 len cp_pointer 0
+        ret false
+      end
+      if ne fsync get cp_dir 0 0
+        ret false
+      end
+    end
+  end
+  if ne unlink key 0 len key 0
+    ret false
+  end
+  ret eq fsync get cp_dir 0 0
+end
+
+fn cp_admin_key key view uchar * remove bool to bool
+  count = new ulong 1 0
+  if not cp_snapshot key
+    ret false
+  end
+  if not cp_validate count
+    ret false
+  end
+  if remove
+    ret cp_remove key
+  end
+  note Include the checksum in the exact byte-for-byte portable copy.
+  put cp_size 0 add get cp_size 0 add len cp_sha_field add 64 len cp_eol
+  ret true
+end
+
+fn cp_admin_locked key view uchar * remove bool to bool
+  buf = new uchar 37 0
+  if sx_equal key cp_current
+    n = cp_read_pointer buf
+    if le n 0
+      ret false
+    end
+    ret cp_admin_key view part buf 0 ulong n remove
+  end
+  ret cp_admin_key key remove
+end
+
+fn cp_admin to int
+  if and ne argcnt 4 ne argcnt 6
+    sx_write 2 cp_usage
+    ret 64
+  end
+  remove = sx_equal argview 2 cp_forget
+  if not or remove sx_equal argview 2 cp_export
+    sx_write 2 cp_usage
+    ret 64
+  end
+  if not or sx_equal argview 3 cp_current cp_valid_key argview 3
+    sx_write 2 cp_usage
+    ret 64
+  end
+  ok = false
+  if eq argcnt 6
+    if not sx_equal argview 4 cy_sessions
+      sx_write 2 cp_usage
+      ret 64
+    end
+    ok = cp_attach argview 5 false
+  else
+    ok = cp_default false
+  end
+  if ok
+    ok = cp_enter
+  end
+  if ok
+    ok = cp_admin_locked argview 3 remove
+    cp_leave
+  end
+  if not ok
+    sx_write 2 cp_failure
+    sx_write 2 sx_line
+    ret 73
+  end
+  if not remove
+    if not cp_write_image 1
+      ret 74
+    end
+  end
+  ret 0
+end

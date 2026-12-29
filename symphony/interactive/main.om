@@ -1,0 +1,207 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+note SSH passes the question as data, never as part of a remote command.
+note Read to EOF, including an extra byte to detect a truncated question.
+fn ui_stdin_question scoped bool to int
+  buf = new uchar 65634 0
+  n = ulong 0
+  while lt n len buf bound 9223372036854775807
+    k = read 0 buf n sub len buf n
+    if eq k -4
+      continue
+    end
+    if lt k 0
+      ret 74
+    end
+    if eq k 0
+      break
+    end
+    n = add n ulong k
+  end
+  from = ulong 0
+  if scoped
+    while lt from n bound 65634
+      if eq get buf from 10
+        break
+      end
+      from = add from 1
+    end
+    if or eq from n eq from 0
+      ret 64
+    end
+    if not br_init
+      ret 64
+    end
+    if not br_scope view part buf 0 from true
+      ret 64
+    end
+    from = add from 1
+  end
+  if or le n from gt sub n from len ks_query
+    ret 64
+  end
+  if not ks_valid view part buf from sub n from
+    ret 64
+  end
+  ret sx_ask_once view part buf from sub n from
+end
+
+note Accept only Tern's Bash question frame. The previous command stays
+note private. Leave --out untouched so no answer is staged as a command.
+fn ui_tern_question to int
+  if and ne argcnt 10 ne argcnt 12
+    ret 64
+  end
+  if not and sx_equal argview 2 ui_ask_shell sx_equal argview 3 ui_ask_bash
+    ret 64
+  end
+  if not and sx_equal argview 4 ui_ask_status sx_equal argview 6 ui_ask_out
+    ret 64
+  end
+  if eq argcnt 12
+    if not sx_equal argview 8 ui_ask_last
+      ret 64
+    end
+  end
+  last = sub ulong argcnt 1
+  if not sx_equal argview sub last 1 hv_separator
+    ret 64
+  end
+  if not ks_valid argview last
+    ret 64
+  end
+  ret sx_ask_once argview last
+end
+
+fn main to int
+  if eq argcnt 2
+    if sx_equal argview 1 br_internal
+      ret br_worker
+    end
+  end
+  if br_program argview 0
+    ret br_cli 1
+  end
+  if eq argcnt 1
+    ret ui_interactive 0
+  end
+  if sx_equal argview 1 br_cmd
+    ret br_cli 2
+  end
+  if sx_equal argview 1 co_cmd
+    ret co_cli
+  end
+  if or sx_equal argview 1 oc_check or sx_equal argview 1 oc_code sx_equal argview 1 oc_repair
+    ret oc_cli argview 1
+  end
+  if sx_equal argview 1 oc_cmd
+    ret opencode_serve
+  end
+  if sx_equal argview 1 cp_commands
+    ret cp_admin
+  end
+  if sx_equal argview 1 dt_cli
+    ret dt_run
+  end
+  if eq argcnt 2
+    if sx_equal argview 1 ui_stdin_ask
+      ret ui_stdin_question false
+    end
+    if sx_equal argview 1 br_named_input
+      ret ui_stdin_question true
+    end
+    if sx_equal argview 1 br_private_input
+      put br_disabled 0 1
+      ret ui_stdin_question false
+    end
+    if or sx_equal argview 1 sx_hh sx_equal argview 1 sx_h
+      sx_write 1 ui_usage
+      sx_write 1 oc_help
+      sx_write 1 co_help
+      sx_write 1 br_footer
+      sx_write 1 ui_omega_hint
+      sx_write 1 ui_commands
+      sx_write 1 sx_line
+      ret 0
+    end
+    if lc_selected argview 1
+      lc_print
+      ret 0
+    end
+    if sx_equal argview 1 ks_bridge
+      ret cp_acp_begin
+    end
+    if sx_equal argview 1 sx_acp
+      put ks_acp 0 1
+      ret protocols_run sx_acp
+    end
+    if sx_equal argview 1 sx_mcp
+      ret protocols_run sx_mcp
+    end
+    if or sx_equal argview 1 sr_eq_rpc sx_equal argview 1 sx_rpc
+      ret cy_session
+    end
+    if sx_equal argview 1 ks_standalone
+      ret ui_interactive 0
+    end
+    if sx_equal argview 1 ui_start_flag
+      ret ui_interactive 2
+    end
+    if sx_equal argview 1 ui_tsp_flag
+      ret ui_interactive 1
+    end
+  end
+  note An invalid launcher command must never turn into a prompt for the
+  note legacy CLI, launch a tool or select another inference endpoint.
+  if sx_equal argview 1 bk_guide
+    ret bk_run
+  end
+  if and sx_equal argview 1 ks_ask gt argcnt 3
+    ret ui_tern_question
+  end
+  if eq argcnt 3
+    if sx_equal argview 1 ks_ask
+      ret sx_entry 0
+    end
+    if sx_equal argview 1 sx_mode_arg
+      if sx_equal argview 2 sx_rpc
+        ret cy_session
+      end
+      if sx_equal argview 2 sx_acp
+        put ks_acp 0 1
+        ret protocols_run sx_acp
+      end
+    end
+  end
+  if gt argcnt 2
+    if sx_equal argview 1 ks_standalone
+      rc = ac_parse_flags 2
+      if ne rc 0
+        ret rc
+      end
+      if ne get ac_flags 4 0
+        ret ac_print_status
+      end
+      ret ui_interactive int get ac_flags 5
+    end
+  end
+  if gt argcnt 1
+    if ac_starts argview 1 ac_f_notunnel
+      rc = ac_parse_flags 1
+      if ne rc 0
+        ret rc
+      end
+      if ne get ac_flags 4 0
+        ret ac_print_status
+      end
+      ret ui_interactive int get ac_flags 5
+    end
+  end
+  if gt argcnt 3
+    if sx_equal argview 1 sx_mode_arg
+      ret cy_begin
+    end
+  end
+  sx_write 2 ui_usage
+  ret 64
+end

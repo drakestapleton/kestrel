@@ -1,0 +1,9 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+fn lc_selected a view uchar * to bool
+ret or sx_equal a lc_word or sx_equal a lc_alt sx_equal a lc_flag
+end
+
+fn lc_print to void
+sx_write 1 lc_text
+end

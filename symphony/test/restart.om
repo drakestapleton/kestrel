@@ -1,0 +1,1180 @@
+note SPDX-License-Identifier: MIT
+note Native process and loopback tests. The parent uses a kernel-assigned
+note port. The test child's only environment is that port and a fresh root.
+text rt_driver "--driver"
+text rt_env "SYM_BACKEND_PORT="
+text rt_other "other"
+text rt_system "/never/open/this"
+text rt_init "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":1}}\n"
+text rt_new "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"session/new\",\"params\":{\"mcpServers\":[]}}\n"
+text rt_load "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"session/load\",\"params\":{\"cwd\":\""
+text rt_load_key "\",\"mcpServers\":[],\"sessionId\":\""
+text rt_ask "{\"jsonrpc\":\"2.0\",\"id\":\"prompt-A\",\"method\":\"session/prompt\",\"params\":{\"sessionId\":\""
+text rt_cancel "{\"jsonrpc\":\"2.0\",\"method\":\"session/cancel\",\"params\":{\"sessionId\":\""
+text rt_ask_text "\",\"prompt\":[{\"type\":\"text\",\"text\":\""
+text rt_ask_end "\"}]}}\n"
+text rt_end "\"}}\n"
+text rt_bad_id "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"session/load\",\"params\":{\"sessionId\":\"../../other\",\"cwd\":\""
+text rt_dup "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"session/new\",\"params\":{\"cwd\":\"/\",\"c\\u0077d\":\"/\"}}\n"
+text rt_info "{\"id\":\"stats\",\"type\":\"get_state\"}\n"
+text rt_messages "{\"id\":\"all\",\"type\":\"get_messages\"}\n"
+text rt_rpc_prompt "{\"id\":\"rpc-A\",\"type\":\"prompt\",\"message\":\"<context>\\nDO_NOT_SAVE\\n</context>\\n\\nfirst \\\"note\\\"\\nΩ\"}\n"
+text rt_rpc_next "{\"id\":\"rpc-B\",\"type\":\"prompt\",\"message\":\"next\"}\n"
+text rt_rpc_tabs "{\"id\":\"rpc-C\",\"type\":\"prompt\",\"message\":\"/tabs\"}\n"
+text rt_rpc_help "{\"id\":\"rpc-H\",\"type\":\"prompt\",\"message\":\"/help\"}\n"
+text rt_rpc_preview "{\"id\":\"rpc-D\",\"type\":\"prompt\",\"message\":\"/preview show tabs\"}\n"
+text rt_preview "/preview scroll down"
+text rt_guide "/guide next tab"
+text rt_forbidden "/drive send secret"
+text rt_bg "/background send secret"
+text rt_session_extra "/session extra"
+text rt_unknown_action "/dry-run delete everything"
+text rt_bad_line "{\"model\":\"blue\",\"user\":\"ok\",\"assistant\":\"bad\",\"extra\":1}\n"
+text rt_alias "sess-10000000000000000000000000000000"
+text rt_partial "interrupted"
+text rt_slash "../x"
+text rt_mcp_home "/mcp-home"
+text rt_sym_parent "/symparent"
+text rt_world_parent "/world"
+text rt_state_dir "/state"
+text rt_carly_dir "/state/sessions"
+text rt_carly_moved "/state/sessions-moved"
+text rt_mcp_show "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}\n"
+text rt_mcp_guide "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"desktop_preview\",\"arguments\":{\"mode\":\"guide\",\"command\":\"open downloads\"}}}\n"
+text rt_mcp_drive "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"desktop_preview\",\"arguments\":{\"mode\":\"drive\",\"command\":\"open downloads\"}}}\n"
+text rt_mcp_extra "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"desktop_preview\",\"arguments\":{\"mode\":\"guide\",\"command\":\"show tabs\",\"apply\":true}}}\n"
+text rt_mcp_invalid "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":\"desktop_preview\",\"arguments\":{\"mode\":\"preview\",\"command\":\"scroll down; pay\"}}}\n"
+text rt_mcp_dup "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"tools/call\",\"params\":{\"name\":\"desktop_preview\",\"arguments\":{\"mode\":\"guide\",\"m\\u006fde\":\"drive\",\"command\":\"show tabs\"}}}\n"
+text rt_rpc_abort "{\"type\":\"abort\"}\n"
+text rt_rpc_new "{\"id\":\"reset\",\"type\":\"new_session\"}\n"
+text rt_rpc_bad_new "{\"id\":\"bad\",\"type\":\"new_session\",\"parentSession\":\"other\"}\n"
+text rt_role_user "\"sessionUpdate\":\"user_message_chunk\""
+text rt_role_agent "\"sessionUpdate\":\"agent_message_chunk\""
+text rt_result "\"result\":{}"
+text rt_unknown "\"code\":-32602"
+text rt_backend_error "\"code\":-32603"
+text rt_stopped "\"stopReason\":\"cancelled\""
+text rt_finished "\"stopReason\":\"end_turn\""
+text rt_prompt_id "\"id\":\"prompt-A\""
+text rt_can_load "\"loadSession\":true"
+text rt_ready "\"type\":\"ready\""
+text rt_count_0 "\"messageCount\":0"
+text rt_count_2 "\"messageCount\":2"
+text rt_count_4 "\"messageCount\":4"
+text rt_none "\"messages\":[]"
+text rt_invalid "\"success\":false"
+text rt_success "\"success\":true"
+text rt_ok "\"status\":\"completed\""
+text rt_aborted "\"status\":\"aborted\""
+text rt_error "\"status\":\"error\""
+text rt_reply "\"message_end\""
+text rt_delta "\"message_update\""
+text rt_invoked "\"agentInvoked\":true"
+text rt_started "\"agent_start\""
+text rt_settled "\"agent_end\""
+text rt_first "first \\\"note\\\"\\nΩ"
+text rt_private "DO_NOT_SAVE"
+text rt_answer "one\\n💙"
+text rt_second "next"
+text rt_start_body "{\"model\":\"blue\",\"stream\":true,\"messages\":[{\"role\":\"user\",\"content\":\""
+text rt_prior "\"},{\"role\":\"assistant\",\"content\":\"one\\n💙\"},{\"role\":\"user\",\"content\":\""
+text rt_done_body "\"}]}"
+text rt_catalog "HTTP/1.1 200 OK\nConnection: close\n\n{\"data\":[{\"id\":\"blue\",\"owned_by\":\"omega-native\"}]}"
+text rt_wrong "HTTP/1.1 200 OK\nConnection: close\n\n{\"data\":[{\"id\":\"green\",\"owned_by\":\"omega-native\"}]}"
+text rt_chunk "HTTP/1.1 200 OK\nContent-Type: text/event-stream\nConnection: close\n\ndata: {\"object\":\"chat.completion.chunk\",\"model\":\"blue\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"one\\n💙\"},\"finish_reason\":null}]}\n\n"
+text rt_tail "data: {\"object\":\"chat.completion.chunk\",\"model\":\"blue\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+text rt_fail "Unexpected test frame: "
+text rt_suite_a "ACP: restart, role replay, provider request and project separation\n"
+text rt_suite_b "ACP: stale child, cancellation, failed stream, unrelated session\n"
+text rt_suite_c "Carly: --continue, message history, cancellation and rotation\n"
+text rt_suite_d "Storage: checksums, identity, partial files, links, modes and deletion\n"
+text rt_suite_e "Offline: preview, guidance, refusal and read-only MCP\n"
+text rt_suite_f "ACP: distinct Brain permissions, local coding turn and chat identity\n"
+text rt_cwd_open "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"session/new\",\"params\":{\"cwd\":\""
+text rt_cwd_close "\"}}"
+text rt_no_params "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"session/new\"}"
+text rt_direct_flag "--direct-check"
+text rt_direct_body "{\"model\":\"blue\",\"stream\":false,\"messages\":[{\"role\":\"user\",\"content\":\"next\"}]}"
+text rt_direct_good "HTTP/1.1 200 OK\nConnection: close\n\n{\"model\":\"blue\",\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"green\"},\"finish_reason\":\"stop\"}]}"
+text rt_direct_bad "HTTP/1.1 200 OK\nConnection: close\n\n{\"model\":\"red\",\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"green\"},\"finish_reason\":\"stop\"}]}"
+global rt_direct ulong 1
+text rt_code_q "/code write a program that returns 25"
+text rt_code_a "om2\nfn main to int\nret 25\nend\n"
+text rt_blue "blue"
+text rt_green "green"
+text rt_success_all "PASS Symphony session recovery\n"
+global rt_pid int 2
+global rt_input int 2
+global rt_output int 2
+global rt_sel ulong 1
+global rt_server int 1
+global rt_port ulong 1
+global rt_line uchar 32768
+global rt_n ulong 1
+global rt_id uchar 37
+global rt_id2 uchar 37
+global rt_mcp ulong 1
+
+fn rt_listen to void
+  addr = new uchar 16 0
+  put addr 0 2
+  put addr 4 127
+  put addr 7 1
+  fd = int socknew 2 524289 0
+  if lt fd 0
+    exit 11
+  end
+  if ne bind fd addr 0 16 0
+    exit 12
+  end
+  if ne sockname fd addr 0 16 16
+    exit 13
+  end
+  if ne listen fd 4 0
+    exit 14
+  end
+  put rt_port 0 add shl ulong get addr 2 8 ulong get addr 3
+  put rt_server 0 fd
+end
+
+fn rt_child rpc bool resume bool elsewhere bool to int
+  packet = new uchar 16384 0
+  env = new uchar 4096 0
+  item = new uchar 4096 0
+  root = new uchar 4096 0
+  n = cwd root 0 len root
+  if or le n 1 ge n 4000
+    ret 15
+  end
+  size = sub ulong n 1
+  put env 0 2
+  voice_copy_bytes item cp_env
+  for i ulong size
+    put item add len cp_env i get root i
+  end
+  q = hv_add env 2 view part item 0 add len cp_env size
+  voice_copy_bytes item rt_env
+  num = sync_fmt_u64 get rt_port 0 item len rt_env
+  q = hv_add env q view part item 0 num
+  if ne get rt_mcp 0 0
+    put env 0 3
+    voice_copy_bytes item sx_cfg
+    for i ulong size
+      put item add len sx_cfg i get root i
+    end
+    for i ulong len rt_mcp_home
+      put item add add len sx_cfg size i get rt_mcp_home i
+    end
+    q = hv_add env q view part item 0 add add len sx_cfg size len rt_mcp_home
+  end
+  p = hv_add packet 2 argview 0
+  if ne get rt_direct 0 0
+    put packet 0 2
+    p = hv_add packet p rt_direct_flag
+    if or le p 0 le q 0
+      ret 16
+    end
+    fail = execenv packet 0 ulong p env 0 ulong q
+    ret 18
+  end
+  if rpc
+    put packet 0 17
+    p = hv_add packet p cy_mode
+    p = hv_add packet p sx_rpc
+    p = hv_add packet p cy_none
+    p = hv_add packet p cy_tools_flag
+    p = hv_add packet p cy_list
+    p = hv_add packet p cy_skills
+    p = hv_add packet p cy_rules
+    p = hv_add packet p cy_ext
+    p = hv_add packet p cy_lsp
+    p = hv_add packet p cy_title
+    p = hv_add packet p cy_model
+    p = hv_add packet p cy_auto
+    p = hv_add packet p cy_system
+    p = hv_add packet p rt_system
+    p = hv_add packet p cy_sessions
+    p = hv_add packet p view part root 0 size
+    if resume
+      put packet 0 18
+      p = hv_add packet p cy_keep
+    end
+  else
+    put packet 0 2
+    if ne get rt_mcp 0 0
+      p = hv_add packet p sx_mcp
+    else
+      p = hv_add packet p ks_bridge
+    end
+  end
+  if or le p 0 le q 0
+    ret 16
+  end
+  if elsewhere
+    if ne chdir rt_other 0 len rt_other 0
+      ret 17
+    end
+  end
+  fail = execenv packet 0 ulong p env 0 ulong q
+  ret 18
+end
+
+fn rt_open rpc bool resume bool elsewhere bool to void
+  inpipe = new uchar 8 0
+  outpipe = new uchar 8 0
+  if or ne pipefds inpipe 0 8 524288 0 ne pipefds outpipe 0 8 524288 0
+    exit 19
+  end
+  pid = int fork
+  if eq pid 0
+    if or lt dupfd int ks_u32 inpipe 0 0 0 0 lt dupfd int ks_u32 outpipe 4 1 0 0
+      exit 20
+    end
+    exit rt_child rpc resume elsewhere
+  end
+  if lt pid 0
+    exit 21
+  end
+  slot_close int ks_u32 inpipe 0
+  slot_close int ks_u32 outpipe 4
+  i = get rt_sel 0
+  put rt_input i int ks_u32 inpipe 4
+  put rt_output i int ks_u32 outpipe 0
+  put rt_pid i pid
+end
+
+fn rt_close code uchar to void
+  i = get rt_sel 0
+  if ge get rt_input i 0
+    slot_close get rt_input i
+  end
+  status = new uchar 4 0
+  pid = get rt_pid i
+  if ne waitpid pid status 0 4 0 long pid
+    exit 22
+  end
+  if or ne get status 0 0 ne get status 1 code
+    exit 23
+  end
+  if ne read get rt_output i rt_line 0 1 0
+    exit 24
+  end
+  slot_close get rt_output i
+end
+
+fn rt_send data view uchar * to void
+  sx_write get rt_input get rt_sel 0 data
+end
+
+fn rt_has val view uchar * to bool
+  n = get rt_n 0
+  if gt len val n
+    ret false
+  end
+  for i ulong add 1 sub n len val
+    if sx_equal view part rt_line i len val val
+      ret true
+    end
+  end
+  ret false
+end
+
+fn rt_expect val view uchar * to void
+  if not rt_has val
+    sx_write 2 rt_fail
+    sx_write 2 view part rt_line 0 get rt_n 0
+    sx_write 2 sx_line
+    sx_write 2 val
+    sx_write 2 sx_line
+    exit 25
+  end
+end
+
+fn rt_frame val view uchar * to void
+  fd = get rt_output get rt_sel 0
+  tape = new uint 2048 0
+  for i ulong len rt_line
+    if ne read fd rt_line i 1 1
+      exit 26
+    end
+    if eq get rt_line i 10
+      if ne js_init tape i jsdcap 0
+        exit 27
+      end
+      if lt js_parse view part rt_line 0 i tape i 0
+        exit 28
+      end
+      put rt_n 0 i
+      rt_expect val
+      ret
+    end
+  end
+  exit 29
+end
+
+fn rt_http expected view uchar * to int
+  buf = new uchar 8192 0
+  host = new uchar 48 0
+  voice_copy_bytes host atlas_hdr_host
+  hn = sync_fmt_u64 get rt_port 0 host len atlas_hdr_host
+  put host hn 13
+  put host add hn 1 10
+  note waitio takes nanoseconds. Bound a missing request to five seconds.
+  if le waitio get rt_server 0 1 5000000000 0
+    exit 111
+  end
+  fd = int accept get rt_server 0 0
+  if lt fd 0
+    exit 30
+  end
+  pos = ulong 0
+  while lt pos len buf bound 8192
+    n = recv fd buf pos sub len buf pos 0
+    if le n 0
+      exit 31
+    end
+    pos = add pos ulong n
+    off = atlas_http_find_body buf pos
+    if lt off 0
+      continue
+    end
+    start = add len atlas_post_head 2
+    if eq len expected 0
+      start = add len atlas_get_head 2
+    end
+    if gt add start add hn 2 ulong off
+      exit 93
+    end
+    if not sx_equal view part buf start add hn 2 view part host 0 add hn 2
+      exit 93
+    end
+    if eq len expected 0
+      if not sx_equal view part buf 0 len atlas_get_head atlas_get_head
+        exit 32
+      end
+      ret fd
+    end
+    if lt pos add ulong off len expected
+      continue
+    end
+    if not sx_equal view part buf ulong off sub pos ulong off expected
+      sx_write 2 view part buf 0 pos
+      exit 33
+    end
+    ret fd
+  end
+  exit 34
+end
+
+fn rt_catalog_reply data view uchar * to void
+  fd = rt_http cp_empty
+  if not atlas_send_all fd data len data
+    exit 35
+  end
+  slot_close fd
+end
+
+fn rt_direct_checks to void
+  put rt_direct 0 1
+  rt_open false false false
+  put rt_direct 0 0
+  for i ulong 2
+    rt_catalog_reply rt_catalog
+    fd = rt_http rt_direct_body
+    if eq i 0
+      if not atlas_send_all fd rt_direct_good len rt_direct_good
+        exit 100
+      end
+    else
+      if not atlas_send_all fd rt_direct_bad len rt_direct_bad
+        exit 101
+      end
+    end
+    slot_close fd
+  end
+  note A named model that disagrees with discovery gets no POST.
+  rt_catalog_reply rt_catalog
+  rt_close 0
+end
+
+fn rt_model prev ulong to int
+  rt_catalog_reply rt_catalog
+  protocols_out_reset
+  protocols_out_slice rt_start_body
+  if gt prev 0
+    protocols_out_slice rt_first
+    protocols_out_slice rt_prior
+    for i ulong sub prev 1
+      protocols_out_slice rt_second
+      protocols_out_slice rt_prior
+    end
+    protocols_out_slice rt_second
+  else
+    protocols_out_slice rt_first
+  end
+  protocols_out_slice rt_done_body
+  fd = rt_http view part protocols_out 0 get protocols_outlen 0
+  if not atlas_send_all fd rt_chunk len rt_chunk
+    exit 36
+  end
+  ret fd
+end
+
+fn rt_finish fd int to void
+  if not atlas_send_all fd rt_tail len rt_tail
+    exit 37
+  end
+  slot_close fd
+end
+
+fn rt_acp elsewhere bool to void
+  rt_open false false elsewhere
+  rt_send rt_init
+  rt_frame rt_can_load
+end
+
+fn rt_create second bool to void
+  rt_send rt_new
+  rt_frame protocols_t_sess_pfx
+  tape = new uint 128 0
+  buf = new uchar 37 0
+  n = get rt_n 0
+  if ne js_init tape n jsdcap 0
+    exit 38
+  end
+  if lt js_parse view part rt_line 0 n tape n 0
+    exit 39
+  end
+  obj = ks_member view part rt_line 0 n tape 0 cy_result_key
+  id = ks_member view part rt_line 0 n tape obj protocols_t_session_id
+  if ne js_sget view part rt_line 0 n js_off tape id buf 37
+    exit 40
+  end
+  if not cp_acp_key buf
+    exit 41
+  end
+  for i ulong 37
+    if second
+      put rt_id2 i get buf i
+    else
+      put rt_id i get buf i
+    end
+  end
+end
+
+fn rt_load_id elsewhere bool to void
+  root = new uchar 4096 0
+  r = cwd root 0 len root
+  if le r 1
+    exit 42
+  end
+  rt_send rt_load
+  protocols_out_reset
+  cp_quote view part root 0 sub ulong r 1
+  rt_send view part protocols_out 0 get protocols_outlen 0
+  if elsewhere
+    rt_send cp_root
+    rt_send rt_other
+  end
+  rt_send rt_load_key
+  rt_send rt_id
+  rt_send rt_end
+end
+
+fn rt_replay n ulong to void
+  rt_load_id false
+  for i ulong n
+    rt_frame rt_role_user
+    rt_expect rt_id
+    if eq i 0
+      rt_expect rt_first
+    else
+      rt_expect rt_second
+    end
+    rt_frame rt_role_agent
+    rt_expect rt_answer
+  end
+  rt_frame rt_result
+end
+
+fn rt_ask_id key view uchar * msg view uchar * to void
+  rt_send rt_ask
+  rt_send key
+  rt_send rt_ask_text
+  rt_send msg
+  rt_send rt_ask_end
+end
+
+fn rt_prompt_ok prev ulong to void
+  fd = rt_model prev
+  rt_frame rt_role_agent
+  rt_expect rt_answer
+  rt_finish fd
+  rt_frame rt_finished
+  rt_expect rt_prompt_id
+end
+
+fn rt_local cmd view uchar * want view uchar * to void
+  rt_ask_id rt_id cmd
+  rt_frame rt_role_agent
+  rt_expect want
+  rt_frame rt_finished
+  rt_expect rt_prompt_id
+end
+
+fn rt_no_model to void
+  sx_write 1 rt_suite_e
+  rt_local rt_preview dt_p_down
+  rt_local rt_guide dt_g_next
+  rt_local rt_forbidden dt_refused
+  rt_local rt_bg dt_refused
+  rt_local rt_unknown_action dt_choices
+  rt_local dt_slash_session rt_id
+  rt_local rt_session_extra rt_id
+  if ne waitio get rt_server 0 1 0 0
+    exit 45
+  end
+  put rt_sel 0 1
+  put rt_mcp 0 1
+  rt_open false false false
+  rt_send rt_mcp_show
+  rt_frame dt_tool
+  rt_send rt_mcp_guide
+  rt_frame dt_g_folder
+  rt_send rt_mcp_drive
+  rt_frame rt_unknown
+  rt_send rt_mcp_extra
+  rt_frame rt_unknown
+  rt_send rt_mcp_invalid
+  rt_frame rt_unknown
+  rt_send rt_mcp_dup
+  rt_frame rt_unknown
+  rt_close 0
+  put rt_mcp 0 0
+  put rt_sel 0 0
+end
+
+fn rt_acp_cases to void
+  sx_write 1 rt_suite_a
+  rt_acp false
+  rt_create false
+  rt_no_model
+  rt_send rt_dup
+  rt_frame rt_unknown
+  root = new uchar 4096 0
+  rlen = cwd root 0 len root
+  if le rlen 1
+    exit 42
+  end
+  rt_send rt_bad_id
+  protocols_out_reset
+  cp_quote view part root 0 sub ulong rlen 1
+  rt_send view part protocols_out 0 get protocols_outlen 0
+  rt_send rt_end
+  rt_frame rt_unknown
+  rt_ask_id rt_id rt_first
+  rt_prompt_ok 0
+  rt_close 0
+  rt_acp true
+  rt_load_id true
+  rt_frame rt_unknown
+  rt_close 0
+  rt_acp false
+  rt_ask_id rt_id rt_second
+  rt_frame rt_unknown
+  rt_replay 1
+  put rt_sel 0 1
+  rt_acp false
+  rt_replay 1
+  rt_ask_id rt_id rt_second
+  paused = rt_model 1
+  rt_frame rt_role_agent
+  put rt_sel 0 0
+  rt_ask_id rt_id rt_second
+  rt_prompt_ok 1
+  sx_write 1 rt_suite_b
+  put rt_sel 0 1
+  rt_finish paused
+  rt_frame rt_backend_error
+  rt_expect cp_failure
+  rt_ask_id rt_id rt_second
+  rt_frame rt_unknown
+  rt_replay 2
+  rt_close 0
+  put rt_sel 0 0
+  rt_ask_id rt_id rt_second
+  fd = rt_model 2
+  rt_frame rt_role_agent
+  rt_send rt_cancel
+  rt_send rt_id
+  rt_send rt_end
+  rt_frame rt_stopped
+  rt_expect rt_prompt_id
+  slot_close fd
+  rt_ask_id rt_id rt_second
+  fd = rt_model 2
+  rt_frame rt_role_agent
+  slot_close fd
+  rt_frame rt_backend_error
+  rt_ask_id rt_id rt_second
+  rt_catalog_reply rt_wrong
+  rt_frame rt_backend_error
+  rt_create true
+  if sx_equal rt_id rt_id2
+    exit 43
+  end
+  rt_ask_id rt_id2 rt_first
+  rt_prompt_ok 0
+  rt_ask_id rt_id rt_second
+  rt_prompt_ok 2
+  rt_close 0
+  rt_acp false
+  rt_replay 3
+  rt_close 0
+end
+
+fn rt_carly_cases to void
+  sx_write 1 rt_suite_c
+  rt_open true false false
+  rt_frame rt_ready
+  rt_send rt_info
+  rt_frame rt_count_0
+  rt_send rt_rpc_preview
+  rt_frame rt_invoked
+  rt_frame rt_started
+  rt_frame rt_delta
+  rt_expect dt_p_tabs
+  rt_frame rt_reply
+  rt_frame rt_settled
+  rt_frame rt_ok
+  rt_send rt_rpc_help
+  rt_frame rt_invoked
+  rt_frame rt_started
+  rt_frame rt_delta
+  rt_expect cy_intro
+  rt_frame rt_reply
+  rt_frame rt_settled
+  rt_frame rt_ok
+  rt_send rt_rpc_tabs
+  rt_frame rt_invoked
+  rt_frame rt_started
+  rt_frame rt_settled
+  rt_frame rt_error
+  if ne waitio get rt_server 0 1 0 0
+    exit 45
+  end
+  rt_send rt_info
+  rt_frame rt_count_0
+  rt_send rt_messages
+  rt_frame rt_none
+  rt_send rt_rpc_prompt
+  rt_frame rt_invoked
+  rt_frame rt_started
+  note Closing stdin after the acknowledgement must still produce one
+  note complete prompt_result, a durable turn and an orderly exit.
+  slot_close get rt_input 0
+  put rt_input 0 -1
+  fd = rt_model 0
+  rt_frame rt_delta
+  rt_finish fd
+  rt_frame rt_reply
+  rt_expect rt_answer
+  rt_frame rt_settled
+  rt_frame rt_ok
+  rt_close 0
+  rt_open true true true
+  rt_close 73
+  rt_open true true false
+  rt_frame rt_ready
+  rt_send rt_info
+  rt_frame rt_count_2
+  rt_send rt_messages
+  rt_frame rt_first
+  rt_expect rt_answer
+  if rt_has rt_private
+    exit 44
+  end
+  rt_send rt_rpc_next
+  rt_frame rt_invoked
+  rt_frame rt_started
+  fd = rt_model 1
+  rt_frame rt_delta
+  rt_send rt_rpc_abort
+  rt_frame rt_success
+  rt_frame rt_settled
+  rt_frame rt_aborted
+  slot_close fd
+  put rt_sel 0 1
+  rt_open true true false
+  rt_frame rt_ready
+  rt_send rt_rpc_next
+  rt_frame rt_invoked
+  rt_frame rt_started
+  paused = rt_model 1
+  rt_frame rt_delta
+  put rt_sel 0 0
+  rt_send rt_rpc_next
+  rt_frame rt_invoked
+  rt_frame rt_started
+  fd = rt_model 1
+  rt_frame rt_delta
+  rt_finish fd
+  rt_frame rt_reply
+  rt_frame rt_settled
+  rt_frame rt_ok
+  put rt_sel 0 1
+  rt_finish paused
+  rt_frame rt_settled
+  rt_frame rt_error
+  rt_expect cp_failure
+  rt_close 0
+  put rt_sel 0 0
+  rt_close 0
+  rt_open true true false
+  rt_frame rt_ready
+  rt_send rt_rpc_bad_new
+  rt_frame rt_invalid
+  rt_send rt_info
+  rt_frame rt_count_4
+  rt_send rt_rpc_new
+  rt_frame rt_success
+  rt_send rt_info
+  rt_frame rt_count_0
+  rt_close 0
+  rt_open true true false
+  rt_frame rt_ready
+  rt_send rt_messages
+  rt_frame rt_none
+  rt_close 0
+end
+
+fn rt_adversarial key view uchar * to void
+  tmp = new uchar 64 0
+  packet = new uchar 256 0
+  if not cp_admin_key key false
+    exit 46
+  end
+  n = get cp_size 0
+  k = cp_tmp key tmp
+  if not cp_stage view part tmp 0 k rt_partial
+    exit 47
+  end
+  if not cp_admin_key key false
+    exit 48
+  end
+  if ne n get cp_size 0
+    exit 49
+  end
+  if not cp_publish rt_alias cp_empty true
+    exit 50
+  end
+  if cp_admin_key rt_alias false
+    exit 51
+  end
+  if not cp_clean rt_alias
+    exit 52
+  end
+  pair = sync_pack_pair key rt_alias packet
+  if le pair 0
+    exit 53
+  end
+  if ne symlnk packet 0 ulong pair 0
+    exit 54
+  end
+  if or cp_fetch rt_alias cp_clean rt_alias
+    exit 55
+  end
+  if ne unlink rt_alias 0 len rt_alias 0
+    exit 56
+  end
+  if ne link packet 0 ulong pair 0
+    exit 57
+  end
+  if or cp_fetch rt_alias cp_fetch key
+    exit 58
+  end
+  if ne unlink rt_alias 0 len rt_alias 0
+    exit 59
+  end
+  if ne chmod key 0 len key 420 0
+    exit 60
+  end
+  if cp_fetch key
+    exit 61
+  end
+  if ne chmod key 0 len key 384 0
+    exit 62
+  end
+  if not cp_admin_key key false
+    exit 63
+  end
+  if ne truncate key 0 len key long sub n 1 0
+    exit 67
+  end
+  cp_leave
+  rt_acp false
+  rt_load_id false
+  rt_frame rt_unknown
+  rt_close 0
+  if not cp_enter
+    exit 68
+  end
+  pos = sub n add 2 len cp_eol
+  orig = get cp_image pos
+  if eq orig 48
+    put cp_image pos 49
+  else
+    put cp_image pos 48
+  end
+  if not cp_publish key cp_empty false
+    exit 69
+  end
+  put cp_image pos orig
+  cp_leave
+  rt_acp false
+  rt_load_id false
+  rt_frame rt_unknown
+  rt_close 0
+  if not cp_enter
+    exit 68
+  end
+  if not cp_publish key cp_empty false
+    exit 69
+  end
+  if not cp_snapshot key
+    exit 70
+  end
+  note A valid outer checksum cannot make a malformed turn replayable.
+  protocols_out_reset
+  protocols_out_slice rt_bad_line
+  if not cp_append
+    exit 71
+  end
+  if not cp_seal key false
+    exit 72
+  end
+  cp_leave
+  rt_acp false
+  rt_load_id false
+  rt_frame rt_unknown
+  rt_close 0
+  if not cp_enter
+    exit 73
+  end
+  if not cp_snapshot key
+    exit 74
+  end
+  put cp_size 0 sub get cp_size 0 len rt_bad_line
+  if not cp_seal key false
+    exit 75
+  end
+  if not cp_admin_key key true
+    exit 76
+  end
+  if or cp_fetch key ne cp_open view part tmp 0 k -2
+    exit 77
+  end
+end
+
+fn rt_join base view uchar * suffix view uchar * dst edit uchar * to ulong
+  for i ulong len base
+    put dst i get base i
+  end
+  for i ulong len suffix
+    put dst add len base i get suffix i
+  end
+  ret add len base len suffix
+end
+
+fn rt_parents root view uchar * to void
+  a = new uchar 4096 0
+  b = new uchar 4096 0
+  pkt = new uchar 8192 0
+  na = rt_join root rt_sym_parent a
+  pair = sync_pack_pair root view part a 0 na pkt
+  if or le pair 0 ne symlnk pkt 0 ulong pair 0
+    exit 90
+  end
+  if cp_attach view part a 0 na true
+    exit 91
+  end
+  na = rt_join root rt_world_parent a
+  if or ne makedir a 0 na 448 0 ne chmod a 0 na 511 0
+    exit 92
+  end
+  if cp_attach view part a 0 na true
+    exit 93
+  end
+  na = rt_join root rt_state_dir a
+  if ne makedir a 0 na 448 0
+    exit 94
+  end
+  na = rt_join root rt_carly_dir a
+  if or ne makedir a 0 na 448 0 ne chmod a 0 na 509 0
+    exit 95
+  end
+  if not cp_attach view part a 0 na true
+    exit 96
+  end
+  if not cp_enter
+    exit 97
+  end
+  cp_leave
+  nb = rt_join root rt_carly_moved b
+  pair = sync_pack_pair view part a 0 na view part b 0 nb pkt
+  if or le pair 0 ne renames pkt 0 ulong pair 0 0
+    exit 98
+  end
+  if cp_enter
+    exit 99
+  end
+end
+
+fn rt_dispatch_buf to void
+  size = get protocols_outlen 0
+  for i ulong size
+    put protocols_line i get protocols_out i
+  end
+  protocols_dispatch_line size
+end
+
+fn rt_check_slots to void
+  sink = int memfd sx_label 0 len sx_label 1
+  if lt sink 0
+    exit 90
+  end
+  if lt dupfd sink 1 0 0
+    exit 90
+  end
+  slot_close sink
+  put ks_acp 0 1
+  put cp_requested 0 1
+  put protocols_state 0 2
+  put protocols_state 1 1
+  first = new uchar 37 0
+  second = new uchar 37 0
+  protocols_out_reset
+  protocols_out_slice rt_cwd_open
+  cp_quote view part cp_workspace 0 get cp_workspace_n 0
+  protocols_out_slice rt_cwd_close
+  rt_dispatch_buf
+  if ne get cp_active_n 0 37
+    exit 90
+  end
+  voice_copy_bytes first cp_active
+  slot = get ks_session 0
+  if ge slot len br_acp_allowed
+    exit 91
+  end
+  if ne get br_acp_allowed slot 1
+    exit 91
+  end
+  put ks_query_n 0 ks_query_put 0 rt_code_q
+  put ks_result_n 0 ks_result_put 0 rt_code_a
+  if not cp_save rt_blue
+    exit 92
+  end
+  protocols_out_reset
+  protocols_out_slice rt_no_params
+  rt_dispatch_buf
+  voice_copy_bytes second cp_active
+  if or eq get ks_session 0 slot ge get ks_session 0 len br_acp_allowed
+    exit 94
+  end
+  if ne get br_acp_allowed get ks_session 0 0
+    exit 95
+  end
+  if not cp_select first false
+    exit 96
+  end
+  if or ne get ks_session 0 slot ne get br_acp_allowed slot 1
+    exit 96
+  end
+  if or ne get ks_count 0 1 not sx_equal view part ks_model 0 get ks_model_n 0 rt_blue
+    exit 97
+  end
+  put ks_query_n 0 ks_query_put 0 rt_second
+  put ks_result_n 0 ks_result_put 0 rt_answer
+  if not cp_save rt_blue
+    exit 98
+  end
+  if not cp_select second false
+    exit 98
+  end
+  if or ne get ks_count 0 0 ne get br_acp_allowed get ks_session 0 0
+    exit 98
+  end
+  if not cp_select first false
+    exit 98
+  end
+  if or ne get ks_count 0 2 not sx_equal view part ks_model 0 get ks_model_n 0 rt_blue
+    exit 98
+  end
+  if cp_chat_model rt_green
+    exit 98
+  end
+  protocols_out_reset
+  protocols_out_slice rt_load
+  cp_quote view part cp_workspace 0 get cp_workspace_n 0
+  protocols_out_slice rt_load_key
+  protocols_out_slice second
+  protocols_out_slice rt_cwd_close
+  rt_dispatch_buf
+  if not sx_equal second cp_active
+    exit 102
+  end
+  if ne get br_acp_allowed get ks_session 0 1
+    exit 103
+  end
+end
+
+fn rt_acp_slots to void
+  sx_write 1 rt_suite_f
+  pid = int fork
+  if eq pid 0
+    rt_check_slots
+    exit 0
+  end
+  if lt pid 0
+    exit 104
+  end
+  status = new uchar 4 0
+  if ne waitpid pid status 0 4 0 long pid
+    exit 105
+  end
+  if ne get status 0 0
+    exit 106
+  end
+  if ne get status 1 0
+    exit int get status 1
+  end
+end
+
+fn rt_storage to void
+  sx_write 1 rt_suite_d
+  if or cp_valid_key rt_slash cp_valid_key rt_partial
+    exit 78
+  end
+  if not cp_attach argview 2 false
+    exit 79
+  end
+  rt_acp_slots
+  if not cp_enter
+    exit 80
+  end
+  rt_adversarial rt_id
+  saved = new uchar 37 0
+  torn = new uchar 74 0
+  sn = cp_read_pointer saved
+  if le sn 0
+    exit 81
+  end
+  for i ulong ulong sn
+    put torn i get saved i
+    put torn add i ulong sn get saved i
+  end
+  last = sub mul ulong sn 2 1
+  if eq get torn last 48
+    put torn last 49
+  else
+    put torn last 48
+  end
+  if not cp_publish cp_pointer view part torn 0 mul ulong sn 2 false
+    exit 81
+  end
+  cp_leave
+  rt_open true true false
+  rt_close 73
+  if not cp_enter
+    exit 81
+  end
+  if not cp_point view part saved 0 ulong sn
+    exit 81
+  end
+  if not cp_admin_locked cp_current false
+    exit 81
+  end
+  if not cp_admin_locked cp_current true
+    exit 82
+  end
+  if cp_admin_locked cp_current false
+    exit 83
+  end
+  if not cp_admin_locked rt_id2 false
+    exit 84
+  end
+  if cp_reserve add cp_limit 1
+    exit 85
+  end
+  cp_leave
+  rt_acp false
+  rt_load_id false
+  rt_frame rt_unknown
+  rt_close 0
+  rt_open true true false
+  rt_close 73
+  if ne fchmod get cp_dir 0 493 0
+    exit 86
+  end
+  if cp_enter
+    exit 87
+  end
+  if ne fchmod get cp_dir 0 448 0
+    exit 88
+  end
+  if not cp_enter
+    exit 89
+  end
+  cp_leave
+  rt_parents argview 2
+end
+
+fn main to int
+  if lt argcnt 2
+    ret 64
+  end
+  if not sx_equal argview 1 rt_driver
+    if or eq ks_backend_port 0 eq ks_backend_port 18090
+      ret 93
+    end
+    if sx_equal argview 1 rt_direct_flag
+      if ne ks_direct rt_second ks_backend_port 0
+        ret 107
+      end
+      if not sx_equal view part ks_result 0 get ks_result_n 0 rt_green
+        ret 108
+      end
+      if ne ks_direct rt_second ks_backend_port 65
+        ret 109
+      end
+      put atlas_selected_arg 0 1
+      if ne ks_direct rt_second ks_backend_port 65
+        ret 110
+      end
+      ret 0
+    end
+    ret sx_entry 0
+  end
+  if ne argcnt 3
+    ret 64
+  end
+  root = new uchar 4096 0
+  size = argread 2 root 0 len root
+  if or le size 0 gt size 4000
+    ret 64
+  end
+  if ne chdir root 0 ulong size 0
+    ret 65
+  end
+  if ne makedir rt_other 0 len rt_other 448 0
+    ret 66
+  end
+  rt_listen
+  rt_direct_checks
+  rt_acp_cases
+  rt_carly_cases
+  rt_storage
+  slot_close get rt_server 0
+  sx_write 1 rt_success_all
+  ret 0
+end

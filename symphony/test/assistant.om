@@ -1,0 +1,242 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+note Synthetic text only. Never opens a notes service, a model or a project.
+text ka_start "Omegese routing, identity, isolation and project memory\n"
+text ka_generate "Write an Omegese program that prints a decimal line."
+text ka_default "Implement a function to return the smaller input."
+text ka_read "Explain this Python function."
+text ka_foreign "Write a Rust program to print the letter s."
+text ka_translate "Translate this Python into Omegese: def square(n): return n * n"
+text ka_other "Convert the Omegese program to JavaScript."
+text ka_snippet "Write only the function signature in Omegese."
+text ka_review "Review the code in worker.om and describe how it works."
+text ka_command "/code write a program"
+text ka_plain "write a program"
+text ka_bad "```om2\nfn main to int\nret 0\nend\n"
+text ka_fence "```om2\nfn main to int\nret 0\nend\n```\n"
+text ka_lib "om2\nfn worker x int to int\nret x\nend\n"
+text ka_darwin "target a64macos\nom2\nfn main to int\nret 0\nend\n"
+text ka_token "Authorization: Bearer synthetic"
+text ka_key "project_id"
+text ka_query "what is the project id"
+text ka_other_query "why is the sea blue"
+text ka_sandbox "om2\ntext path \"/dev/null\"\nfn main to int\nfd = fopen path 0 len path 0 0\nif eq fd -1\nret 0\nend\nret 1\nend\n"
+text ka_input "AAa4"
+text ka_output "279\n"
+text ka_denied "om2\nfn main to int\ntrap 3\nend\n"
+text ka_bad_infix "om2\nfn main() -> int { return 3 + ; }\n"
+text ka_correct_infix "fn main() -> int { return (int(6) + 4) * 3; }\n"
+text ka_range_infix "om2\nfn count(n: int) -> int {\n  s = int(0)\n  for i in 2..n+1 {\n    s = s + 1\n  }\n  return s\n}\nfn main() -> int { return count(9) }\n"
+text ka_primes_infix "om2\nfn is_prime(x: int) -> int {\n  if x <= 1 { return 0 }\n  i = int(2)\n  while i < x bound 1000000 {\n    if x % i == 0 { return 0 }\n    i = i + 1\n  }\n  return 1\n}\nfn count_primes(n: int) -> int {\n  s = int(0)\n  i = int(2)\n  while i < n + 1 bound 1000000 {\n    if is_prime(i) == 1 { s = s + 1 }\n    i = i + 1\n  }\n  return s\n}\nfn main() -> int { return count_primes(100) }\n"
+text ka_range_rule "a for loop can only start at 0."
+text ka_primes_ask "Write is_prime x int to int (returns 1 if prime else 0) and count_primes n int to int (returns how many primes are <= n). Main returns count_primes 100."
+text ka_ambiguous_infix "fn main() -> int { return (6 + 4) * 3; }\n"
+
+fn ka_routes to int
+  if or ne oc_pick ka_generate 1 ne oc_pick ka_default 1
+    ret 132
+  end
+  if or ne oc_pick ka_foreign 0 ne oc_pick ka_read 0
+    ret 133
+  end
+  if or ne oc_pick ka_translate 1 ne oc_pick ka_other 0
+    ret 134
+  end
+  if or ne oc_pick ka_snippet 2 ne oc_pick ka_review 2
+    ret 135
+  end
+  put ks_isolated 0 0
+  oc_prepare ka_command oc_pick ka_command
+  if ne get oc_mode 0 1
+    ret 136
+  end
+  if not sx_equal view part oc_task 0 get oc_task_n 0 ka_plain
+    ret 137
+  end
+  oc_prepare ka_read 0
+  if ne get oc_mode 0 0
+    ret 138
+  end
+  if or oc_standalone ka_lib oc_standalone ka_darwin
+    ret 139
+  end
+  if not oc_standalone kat_om_good
+    ret 140
+  end
+  ret 0
+end
+
+fn ka_memory to int
+  if or br_safe_note ka_token br_safe_note ka_bad
+    ret 147
+  end
+  if not and br_safe_note ka_plain br_safe_key ka_key
+    ret 148
+  end
+  for i ulong len ka_key
+    put br_key i get ka_key i
+  end
+  put br_key_n 0 len ka_key
+  put br_value_n 0 0
+  put br_star 0 0
+  if or eq br_score ka_query true 0 ne br_score ka_other_query true 0
+    ret 149
+  end
+  put br_star 0 1
+  if or eq br_score ka_other_query true 0 ne br_score ka_other_query false 0
+    ret 150
+  end
+  ret 0
+end
+
+fn ka_programs to int
+  put ks_result_n 0 ks_result_put 0 ka_bad
+  if oc_clean
+    ret 151
+  end
+  put ks_result_n 0 ks_result_put 0 ka_fence
+  if not oc_clean
+    ret 152
+  end
+  if not sx_equal view part ks_result 0 get ks_result_n 0 kat_om_good
+    ret 153
+  end
+  put oc_test 0 1
+  put oc_expected 0 0
+  if ne oc_verify ka_sandbox 0
+    ret 154
+  end
+  if ne oc_verify ka_denied 65
+    ret 155
+  end
+  put ks_result_n 0 ks_result_put 0 ka_bad_infix
+  if oc_clean
+    ret 167
+  end
+  if not bk_prefix view part oc_diag 0 get oc_diag_n 0 oi_invalid
+    ret 168
+  end
+  put ks_result_n 0 ks_result_put 0 ka_range_infix
+  if oc_clean
+    ret 211
+  end
+  if not bk_prefix view part oc_diag 0 get oc_diag_n 0 oi_range_fix
+    ret 212
+  end
+  guide = new uchar 65536 0
+  g = oi_examples guide ka_primes_ask
+  if not br_in view part guide 0 g ka_range_rule true
+    ret 213
+  end
+  put ks_result_n 0 ks_result_put 0 ka_primes_infix
+  if not oc_clean
+    ret 214
+  end
+  put oc_expected 0 25
+  if ne oc_verify view part ks_result 0 get ks_result_n 0 0
+    ret 215
+  end
+  put ks_result_n 0 ks_result_put 0 ka_correct_infix
+  if not oc_clean
+    ret 169
+  end
+  if not oc_standalone view part ks_result 0 get ks_result_n 0
+    ret 170
+  end
+  put oc_expected 0 30
+  if ne oc_verify view part ks_result 0 get ks_result_n 0 0
+    ret 171
+  end
+  put ks_result_n 0 ks_result_put 0 oi_range
+  if not oc_clean
+    ret 172
+  end
+  if not sx_equal view part ks_result 0 get ks_result_n 0 oc_range_sample
+    ret 173
+  end
+  put ks_result_n 0 ks_result_put 0 ka_ambiguous_infix
+  if not oc_clean
+    ret 174
+  end
+  if ne oc_verify view part ks_result 0 get ks_result_n 0 65
+    ret 175
+  end
+  put oc_expected 0 24
+  if ne oc_verify oc_range_sample 0
+    ret 156
+  end
+  put oc_expected 0 23
+  if ne oc_verify oc_range_sample 65
+    ret 157
+  end
+  put oc_expected 0 8
+  if ne oc_verify oc_branch_sample 0
+    ret 163
+  end
+  put oc_expected 0 5
+  if ne oc_verify oc_while_sample 0
+    ret 164
+  end
+  put oc_input 0 9
+  put oc_input 1 90
+  put oc_input 2 128
+  put oc_input_n 0 3
+  put oc_expected 0 2
+  if ne oc_verify oc_select_sample 0
+    ret 165
+  end
+  put oc_output 0 46
+  put oc_output 1 90
+  put oc_output 2 128
+  put oc_output_n 0 3
+  put oc_expected 0 0
+  put oc_match_out 0 1
+  if ne oc_verify oc_transform_sample 0
+    ret 166
+  end
+  put ks_result_n 0 ks_result_put 0 oc_scan_sample
+  if not oc_clean
+    ret 158
+  end
+  put oc_expected 0 0
+  put oc_match_out 0 1
+  for j ulong len ka_input
+    put oc_input j get ka_input j
+  end
+  put oc_input_n 0 len ka_input
+  for j ulong len ka_output
+    put oc_output j get ka_output j
+  end
+  put oc_output_n 0 len ka_output
+  if not oc_store_case
+    ret 159
+  end
+  put oc_input_n 0 0
+  put oc_output 0 48
+  put oc_output 1 10
+  put oc_output_n 0 2
+  if not oc_store_case
+    ret 160
+  end
+  if ne oc_verify view part ks_result 0 get ks_result_n 0 0
+    ret 161
+  end
+  put oc_samples get oc_cases 5 49
+  if ne oc_verify view part ks_result 0 get ks_result_n 0 65
+    ret 162
+  end
+  ret 0
+end
+
+fn kat_assistant to int
+  sx_write 1 ka_start
+  rc = ka_routes
+  if ne rc 0
+    ret rc
+  end
+  rc = ka_memory
+  if ne rc 0
+    ret rc
+  end
+  ret ka_programs
+end

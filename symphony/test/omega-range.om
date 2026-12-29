@@ -1,0 +1,13 @@
+om2
+note SPDX-License-Identifier: MIT
+fn product n int to int
+acc = int 1
+for i int n
+x = add i 1
+acc = mul acc x
+end
+ret acc
+end
+fn main to int
+ret product 4
+end

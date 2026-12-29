@@ -1,0 +1,65 @@
+note SPDX-License-Identifier: MIT
+fn sx_candidate word view uchar * to void
+sx_write 1 word
+sx_write 1 sx_line
+end
+
+fn sx_commands to int
+sx_candidate sx_acp
+sx_candidate sx_adapter
+sx_candidate sx_agents
+sx_candidate sx_browser
+sx_candidate sx_cmds
+sx_candidate cv_compare
+sx_candidate cv_action
+sx_candidate sx_completions
+sx_candidate sx_debug
+sx_candidate sx_edit
+sx_candidate sx_enroll
+sx_candidate sx_export
+sx_candidate sx_ext
+sx_candidate sx_fix
+sx_candidate sx_fleet
+sx_candidate sx_forget
+sx_candidate sx_grep
+sx_candidate bk_guide
+sx_candidate bk_turing
+sx_candidate sx_h
+sx_candidate hv_glob
+sx_candidate hv_cmd
+sx_candidate hv_todo
+sx_candidate lc_word
+sx_candidate sx_ls
+sx_candidate sx_lsp
+sx_candidate sx_mcp
+sx_candidate sx_model
+sx_candidate sx_models
+sx_candidate sx_note
+sx_candidate sx_projects
+sx_candidate sx_read
+sx_candidate sx_resume
+sx_candidate sx_rpc
+sx_candidate sx_status
+sx_candidate sx_sync
+sx_candidate sx_tools
+sx_candidate sx_undo
+sx_candidate sx_voice
+sx_candidate sx_write_cmd
+ret 0
+end
+
+fn sx_completion shell_name view uchar * to int
+if sx_equal shell_name sx_bash
+sx_write 1 sx_bash_registration
+ret 0
+end
+if sx_equal shell_name sx_zsh
+sx_write 1 sx_zsh_registration
+ret 0
+end
+if sx_equal shell_name sx_fish
+sx_write 1 sx_fish_registration
+ret 0
+end
+ret 64
+end

@@ -1,0 +1,71 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+note One resident engine. Use Tern's picker without offering a change to
+note machine-wide routing or manufacturing a catalog of external providers.
+text pick_id "models"
+text pick_open "[\"add\",\"models\",\"layer\",null,{\"id\":\"models\",\"k\":\"picker\",\"p\":{\"title\":\"Models\",\"icon\":\"cpu\",\"noun\":\"models\",\"size\":\"md\",\"layout\":\"rows\",\"preview\":\"none\",\"state\":\"ready\",\"items\":[{\"id\":\"local\",\"label\":\""
+text pick_mid "\",\"mono\":true,\"mark\":{\"text\":\"Ω\",\"seed\":\"Omega\"},\"badges\":[{\"text\":\"Omega · local\",\"tone\":\"success\"}]}],\"total\":1,\"selected\":\"local\",\"current\":\"local\",\"actions\":[{\"id\":\"close\",\"label\":\"Done\",\"keys\":[\"esc\",\"enter\"],\"primary\":true}]}}]"
+text pick_down "\",\"disabled\":true}],\"total\":1,\"actions\":[{\"id\":\"close\",\"label\":\"Close\",\"keys\":[\"esc\"],\"end\":true},{\"id\":\"refresh\",\"label\":\"Reconnect\",\"keys\":[\"enter\"],\"primary\":true}]}}]"
+text pick_close "[\"del\",\"models\"]"
+text pick_dismiss "close"
+text pick_retry "refresh"
+text pick_activate "activate"
+global pick_visible ulong 1
+
+fn pick_show clear bool to void
+  if or ne get pick_visible 0 0 ui_sending
+    ret
+  end
+  if ui_probing
+    ret
+  end
+  ui_start_frame
+  if clear
+    ui_empty
+    ui_editor
+    bk_tsp_byte 44
+  end
+  bk_tsp_slice pick_open
+  ui_model_name
+  if eq get ks_model_n 0 0
+    bk_tsp_slice pick_down
+  else
+    bk_tsp_slice pick_mid
+  end
+  put pick_visible 0 1
+  ui_flush
+end
+
+fn pick_hide refresh bool to void
+  if eq get pick_visible 0 0
+    ret
+  end
+  put pick_visible 0 0
+  ui_start_frame
+  bk_tsp_slice pick_close
+  if and refresh eq get ks_model_n 0 0
+    r = ks_spawn 0
+    bk_tsp_byte 44
+    ui_name_op
+  end
+  bk_tsp_slice ui_target
+  ui_flush
+end
+
+fn pick_event to void
+  if not ui_match atlas_k_id pick_id
+    ret
+  end
+  if ui_match ui_ev pick_activate
+    pick_hide false
+    ret
+  end
+  if ui_match ui_ev ui_action
+    if ui_match ui_act pick_dismiss
+      pick_hide false
+    end
+    if ui_match ui_act pick_retry
+      pick_hide true
+    end
+  end
+end

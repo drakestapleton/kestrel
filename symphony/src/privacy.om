@@ -1,0 +1,80 @@
+note SPDX-License-Identifier: MIT
+note MCP is explicitly started in a trusted project. Keep private paths out of its read tools.
+
+fn sx_public_path n ulong directory bool to bool
+if or eq n 0 ge n 4095
+ret false
+end
+if and directory eq n 1
+if eq get protocols_str1 0 46
+ret true
+end
+end
+start = true
+for i ulong n
+b = get protocols_str1 i
+if and start or eq b 46 eq b 47
+ret false
+end
+if lt b 32
+ret false
+end
+put tools_path i b
+start = eq b 47
+end
+if start
+ret false
+end
+ret tools_check_parents n
+end
+
+fn sx_forget_local to int
+n = sx_join sx_peers
+r = unlink sx_path 0 n
+if and ne r 0 ne r -2
+ret 74
+end
+if ne sx_history 3 0
+ret 74
+end
+sx_write 1 sx_forgot
+ret 0
+end
+
+fn sx_same_bytes left int right int to bool
+a = new uchar 8192 0
+b = new uchar 8192 0
+while true bound 9223372036854775807
+n = read left a 0 len a
+if lt n 0
+ret false
+end
+if ne read right b 0 len b n
+ret false
+end
+if eq n 0
+ret true
+end
+for i ulong ulong n
+if ne get a i get b i
+ret false
+end
+end
+end
+ret false
+end
+
+fn sx_same_event fd int path view uchar * to int
+other = sync_open_src_reg path
+same = false
+if ge other 0
+same = sx_same_bytes fd other
+c = fclose other
+end
+c = fclose fd
+if not same
+sx_write 2 sx_conflict
+ret 1
+end
+ret 0
+end

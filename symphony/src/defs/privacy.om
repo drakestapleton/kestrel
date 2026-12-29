@@ -1,0 +1,4 @@
+note SPDX-License-Identifier: MIT
+text sx_peers "/sync_peers"
+text sx_forgot "Removed local history and disconnected shared folders. Peer copies and project undo files remain.\n"
+text sx_conflict "History conflict. Two different turns have the same ID. Both originals were kept.\n"

@@ -1,0 +1,18 @@
+om2
+note SPDX-License-Identifier: MIT
+note The generated program receives the verified print_num helper.
+fn main to int
+buf = new uchar 1024 0
+n = read 0 buf 0 len buf
+if lt n 0
+ret 1
+end
+total = ulong 0
+for i ulong ulong n
+c = get buf i
+if gt c 32
+total = add total ulong c
+end
+end
+ret print_num total
+end

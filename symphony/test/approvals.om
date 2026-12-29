@@ -1,0 +1,170 @@
+note SPDX-License-Identifier: MIT
+note This entry runs only inside a fresh build directory. Exercise the actual
+note review, cancellation, compiler, journal and undo path without a model.
+text ka_workspace_opt "--workspace-test"
+text ka_workspace_ok "Kestrel: preview, reject, apply, conflict, undo and function checks passed\n"
+text ka_second "om2\nfn main to int\nret 9\nend\n"
+text ka_other_file "om2\nfn main to int\nret 7\nend\n"
+text ka_call0 "product 0"
+text ka_call5 "product 5"
+text ka_call_bad "product 3\nret 6"
+text ka_call_invalid "product 2+3"
+text ka_call_signed "smaller -7 12"
+text ka_call_constant "om2\nnote fn main to int\nfn product x int to int\nret 24\nend\nfn main to int\nret 24\nend\n"
+
+fn ka_missing to bool
+  st = new uchar 128 0
+  ret eq lstat kat_p_ok1 0 len kat_p_ok1 st 0 len st tools_enoent
+end
+
+fn ka_file_is wanted view uchar * to bool
+  if ne ui_file kat_p_ok1 0
+    ret false
+  end
+  ret sx_equal view part ks_result 0 get ks_result_n 0 wanted
+end
+
+fn ka_preview proposal view uchar * to int
+  if not ui_path kat_p_ok1
+    ret 1
+  end
+  if ka_missing
+    put tools_snap 0 0
+    put tools_lens 3 0
+  else
+    if ne ui_file kat_p_ok1 0
+      ret 2
+    end
+    a = enlarge tools_orig get tools_lens 3
+    if lt a 0
+      ret 3
+    end
+    for j ulong get tools_lens 3
+      put tools_orig j get ks_result j
+    end
+  end
+  tools_sha_of_orig get tools_lens 3
+  tools_sha_save_orig
+  ui_message proposal
+  ret work_review
+end
+
+fn ka_calls to int
+  if or oc_call_valid ka_call_bad oc_call_valid ka_call_invalid
+    ret 190
+  end
+  if or oc_call_valid oc_entry not oc_call_valid ka_call_signed
+    ret 191
+  end
+  if not oc_store_call ka_call0 1
+    ret 192
+  end
+  if not oc_store_call ka_call5 120
+    ret 193
+  end
+  put oc_expected 0 24
+  put oc_test 0 1
+  if ne oc_verify oc_range_sample 0
+    ret 194
+  end
+  if or ne get oc_expected 0 24 ne get oc_test 0 1
+    ret 195
+  end
+  if ne oc_verify ka_call_constant 65
+    ret 196
+  end
+  put oc_calls 5 121
+  if ne oc_verify oc_range_sample 65
+    ret 197
+  end
+  put oc_calls 5 120
+  if ne oc_verify oc_range_sample 0
+    ret 198
+  end
+  ret 0
+end
+
+fn ka_workspace to int
+  st = new uchar 128 0
+  if not ka_missing
+    ret 176
+  end
+  if ne lstat tools_sym_dir 0 len tools_sym_dir st 0 len st tools_enoent
+    ret 177
+  end
+  put tools_reviewed 0 1
+  if ne ka_preview kat_om_bad 66
+    ret 178
+  end
+  if or ne get work_staged 0 0 not ka_missing
+    ret 179
+  end
+  if ne ka_preview kat_om_good 0
+    ret 180
+  end
+  if or not ka_missing ne work_decide work_cancel 0
+    ret 181
+  end
+  if or not ka_missing ne work_decide work_apply 66
+    ret 182
+  end
+  if ne ka_preview kat_om_good 0
+    ret 183
+  end
+  note A broken draft substituted after preview must fail at final approval.
+  put tools_new 0 33
+  if ne work_decide work_apply 66
+    ret 184
+  end
+  if not ka_missing
+    ret 185
+  end
+  if ne ka_preview kat_om_good 0
+    ret 186
+  end
+  if ne work_decide work_apply 0
+    ret 187
+  end
+  if not ka_file_is kat_om_good
+    ret 188
+  end
+  if ne ka_preview ka_second 0
+    ret 189
+  end
+  if ne work_decide work_apply 0
+    ret 199
+  end
+  if not ka_file_is ka_second
+    ret 200
+  end
+  if ne work_revert 0
+    ret 201
+  end
+  if not ka_file_is kat_om_good
+    ret 202
+  end
+  if ne ka_preview ka_second 0
+    ret 203
+  end
+  fd = int fopen kat_p_ok1 0 len kat_p_ok1 or tools_o_wronly tools_o_nofol 0
+  if lt fd 3
+    ret 204
+  end
+  n = write fd ka_other_file 0 len ka_other_file
+  c = fclose fd
+  if ne n long len ka_other_file
+    ret 205
+  end
+  if ne work_decide work_apply 66
+    ret 206
+  end
+  if not ka_file_is ka_other_file
+    ret 207
+  end
+  rc = ka_calls
+  if ne rc 0
+    ret rc
+  end
+  sx_write 1 ka_workspace_ok
+  ret 0
+end

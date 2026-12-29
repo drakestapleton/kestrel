@@ -1,0 +1,8 @@
+note SPDX-License-Identifier: MIT
+note Argument and environment packets for programs started without a shell.
+fn hv_add packet edit uchar * offset long item view uchar * to long
+if lt offset 0
+ret -1
+end
+ret voice_pkt_append packet ulong offset item
+end

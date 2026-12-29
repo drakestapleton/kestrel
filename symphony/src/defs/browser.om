@@ -1,0 +1,44 @@
+note SPDX-License-Identifier: MIT
+global browser_arg uchar 128
+global browser_url uchar 2048
+global browser_req uchar 4096
+global browser_rsp uchar 65536
+global browser_body uchar 65536
+global browser_out uchar 65536
+global browser_sa uchar 16
+global browser_fid uchar 256
+global browser_ftyp uchar 64
+global browser_ftit uchar 1024
+global browser_furl uchar 2048
+global browser_jkey uchar 64
+global browser_jval uchar 2048
+global browser_meta ulong 8
+global browser_flen ulong 4
+global browser_peek uchar 1
+text browser_cmd_list "list"
+text browser_cmd_open "open"
+text browser_m_get "GET "
+text browser_m_put "PUT "
+text browser_p_list "/json/list"
+text browser_p_new "/json/new?"
+text browser_h_ver " HTTP/1.1"
+text browser_h_host "Host: 127.0.0.1:9222"
+text browser_h_ua "User-Agent: symphony-browser/1.0"
+text browser_h_cl0 "Content-Length: 0"
+text browser_h_conn "Connection: close"
+text browser_k_cl "content-length"
+text browser_k_te "transfer-encoding"
+text browser_v_chk "chunked"
+text browser_j_id "id"
+text browser_j_typ "type"
+text browser_j_tit "title"
+text browser_j_url "url"
+text browser_e_use "usage: sym browser <list|open URL>\n"
+text browser_e_url "browser: open requires an explicit URL\n"
+text browser_e_bad "browser: rejected invalid or unsafe URL\n"
+text browser_e_con "browser: failed to connect to 127.0.0.1:9222\n"
+text browser_e_io "browser: HTTP transport error or timeout\n"
+text browser_e_htp "browser: malformed HTTP response\n"
+text browser_e_st "browser: HTTP error status "
+text browser_e_jsn "browser: malformed CDP JSON response\n"
+text browser_e_big "browser: HTTP response exceeds buffer limit\n"

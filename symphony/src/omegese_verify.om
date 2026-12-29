@@ -1,0 +1,403 @@
+note SPDX-License-Identifier: MIT
+note Compile only through the exact release recorded at build time. Keep the
+note checked descriptor open so a path replacement cannot swap the compiler.
+fn oc_message s view uchar * to void
+  n = get oc_diag_n 0
+  for i ulong len s
+    if ge n len oc_diag
+      break
+    end
+    put oc_diag n get s i
+    n = add n 1
+  end
+  put oc_diag_n 0 n
+end
+
+fn oc_fail s view uchar * rc int to int
+  put oc_diag_n 0 0
+  oc_message s
+  ret rc
+end
+
+fn oc_digits n ulong to void
+  buf = new uchar 24 0
+  p = atlas_put_ulong buf 0 n
+  oc_message view part buf 0 ulong p
+end
+
+fn oc_digest fd int pin view uchar * to bool
+  size = fseek fd 0 2
+  if or le size 0 ne len pin 64
+    ret false
+  end
+  if ne fseek fd 0 0 0
+    ret false
+  end
+  shEnsure ulong size
+  if ne read fd sh_dat 0 ulong size size
+    ret false
+  end
+  sh_all ulong size
+  for i ulong 32
+    x = uint get sh_dig i
+    if ne sh_hexd shr x 4 get pin mul i 2
+      ret false
+    end
+    if ne sh_hexd and x 15 get pin add mul i 2 1
+      ret false
+    end
+  end
+  ret true
+end
+
+fn oc_pin_compiler to bool
+  if ge get oc_pinned 0 3
+    ret true
+  end
+  path = new uchar 4096 0
+  n = sx_env oc_env path
+  if eq n 0
+    n = sx_env sx_home path
+    if or eq n 0 gt add n len oc_omc len path
+      ret false
+    end
+    for i ulong len oc_omc
+      put path add n i get oc_omc i
+    end
+    n = add n len oc_omc
+  end
+  if ne get path 0 47
+    ret false
+  end
+  fd = int fopen path 0 n 526336 0
+  if lt fd 0
+    ret false
+  end
+  if or lt fd 3 not oc_digest fd oc_pin
+    c = fclose fd
+    ret false
+  end
+  put oc_pinned 0 fd
+  ret true
+end
+
+fn oc_fd_path parent long fd int path edit uchar * to ulong
+  n = atlas_put_bytes path 0 oc_proc
+  n = atlas_put_ulong path ulong n ulong parent
+  n = atlas_put_bytes path ulong n oc_fd
+  ret ulong atlas_put_ulong path ulong n ulong fd
+end
+
+fn oc_dup input int output int errors int to void
+  if or lt input 3 or lt output 3 lt errors 3
+    exit 126
+  end
+  if ne dupfd input 0 0 0
+    exit 126
+  end
+  if ne dupfd output 1 0 1
+    exit 126
+  end
+  if ne dupfd errors 2 0 2
+    exit 126
+  end
+end
+
+fn oc_invoke input int output int errors int explain int to int
+  pkt = new uchar 256 0
+  env = new uchar 64 0
+  path = new uchar 80 0
+  num = new uchar 24 0
+  n = oc_fd_path long getpid get oc_pinned 0 path
+  put pkt 0 1
+  p = hv_add pkt 2 view part path 0 n
+  if gt explain 0
+    put pkt 0 4
+    p = hv_add pkt p oc_agent
+    p = hv_add pkt p oc_explain
+    digits = atlas_put_ulong num 0 ulong explain
+    p = hv_add pkt p view part num 0 ulong digits
+  end
+  put env 0 1
+  e = hv_add env 2 oc_env_diag
+  if or lt p 0 lt e 0
+    ret 126
+  end
+  pid = int fork
+  if eq pid 0
+    oc_dup input output errors
+    r = execenv pkt 0 ulong p env 0 ulong e
+    exit 127
+  end
+  if lt pid 0
+    ret 126
+  end
+  ret br_wait pid 15000000000
+end
+
+fn oc_guidance fd int output int errors int code int to void
+  b = new uchar 32768 0
+  t = new uint 4096 0
+  hint = new uchar 1024 0
+  if ne fseek output 0 0 0
+    ret
+  end
+  if ne ftrunc output 0 0
+    ret
+  end
+  if ne oc_invoke fd output errors code 0
+    ret
+  end
+  size = pread output b 0 len b 0
+  if le size 0
+    ret
+  end
+  if ne js_init t ulong size jsdcap 0
+    ret
+  end
+  if lt js_parse b t ulong size 0
+    ret
+  end
+  fix_id = ks_member b t 0 oc_k_fix
+  if ne js_type t fix_id jsstr
+    ret
+  end
+  n = js_sget b js_off t fix_id hint
+  if gt n 0
+    oc_message oc_tip
+    oc_message view part hint 0 ulong n
+  end
+end
+
+fn oc_compile input int output int errors int to int
+  hdr = new uchar 64 0
+  rc = oc_invoke input output errors 0
+  if ne rc 0
+    if or lt rc 1 gt rc 30
+      ret oc_fail oc_io 69
+    end
+    n = pread errors oc_diag 0 2048 0
+    if le n 0
+      ret oc_fail oc_io 69
+    end
+    put oc_diag_n 0 br_end_line view part oc_diag 0 ulong n
+    if not ks_valid view part oc_diag 0 ulong n
+      ret oc_fail oc_unusable 65
+    end
+    if eq rc 10
+      oc_message oc_tip
+      oc_message oc_duplicate
+    else
+      if br_in view part oc_diag 0 get oc_diag_n 0 oc_case_type true
+        oc_message oc_tip
+        oc_message oc_fixed_for
+      else
+        oc_guidance input output errors rc
+      end
+    end
+    ret 65
+  end
+  if ne pread output hdr 0 len hdr 0 long len hdr
+    ret oc_fail oc_missing 65
+  end
+  if or ne ks_u32 hdr 0 0x464c457f ne ks_u32 hdr 16 0x00b70002
+    ret oc_fail oc_missing 65
+  end
+  ret 0
+end
+
+note Explicit test cases only. execpure restricts the generated program to
+note stdin, stdout, stderr and exit, with kernel limits. Never retry unsandboxed.
+fn oc_test_child exe int input int output int errors int option view uchar * to int
+  path = new uchar 80 0
+  pkt = new uchar 128 0
+  status = new uchar 4 0
+  n = oc_fd_path long getpid exe path
+  put pkt 0 1
+  p = hv_add pkt 2 view part path 0 n
+  if ne len option 0
+    put pkt 0 2
+    p = hv_add pkt p option
+  end
+  if lt p 0
+    ret -1
+  end
+  pid = int fork
+  if eq pid 0
+    oc_dup input output errors
+    bad = execpure pkt 0 ulong p
+    exit 127
+  end
+  if lt pid 0
+    ret -1
+  end
+  start = monons
+  while true bound 9223372036854775807
+    r = waitpid pid status 0 4 1
+    if eq r long pid
+      if ne get status 0 0
+        ret -1
+      end
+      ret int get status 1
+    end
+    if and lt r 0 ne r -4
+      ret -1
+    end
+    if gt sub monons start 3500000000
+      k = killpid pid 9
+      c = voice_wait_child pid
+      ret -1
+    end
+    delay = sleepns 1000000
+  end
+  ret -1
+end
+
+fn oc_run exe int input int errors int output int to int
+  if or ne ftrunc input 0 0 ne fseek input 0 0 0
+    ret oc_fail oc_io 69
+  end
+  if not atlas_write_all input view part oc_input 0 get oc_input_n 0 0 get oc_input_n 0
+    ret oc_fail oc_io 69
+  end
+  if or ne fseek input 0 0 0 ne fchmod exe 448 0
+    ret oc_fail oc_io 69
+  end
+  rc = oc_test_child exe input output errors oc_empty
+  if or lt rc 0 or eq rc 126 eq rc 127
+    ret oc_fail oc_isolation 70
+  end
+  if ne ulong rc get oc_expected 0
+    put oc_diag_n 0 0
+    oc_message oc_wrong_exit
+    oc_digits ulong rc
+    oc_message oc_need
+    oc_digits get oc_expected 0
+    ret 65
+  end
+  if ne get oc_match_out 0 0
+    size = fseek output 0 2
+    if ne size long get oc_output_n 0
+      ret oc_fail oc_wrong_stdout 65
+    end
+    if ne pread output oc_actual 0 get oc_output_n 0 0 size
+      ret oc_fail oc_io 69
+    end
+    for i ulong get oc_output_n 0
+      if ne get oc_actual i get oc_output i
+        ret oc_fail oc_wrong_stdout 65
+      end
+    end
+  end
+  ret 0
+end
+
+fn oc_run_cases exe int input int errors int output int to int
+  if eq get oc_cases_n 0 0
+    ret oc_run exe input errors output
+  end
+  for i ulong get oc_cases_n 0
+    base = mul i 5
+    p = get oc_cases base
+    n = get oc_cases add base 1
+    m = get oc_cases add base 2
+    put oc_input_n 0 n
+    put oc_output_n 0 m
+    put oc_match_out 0 get oc_cases add base 3
+    put oc_expected 0 get oc_cases add base 4
+    for j ulong n
+      put oc_input j get oc_samples add p j
+    end
+    for j ulong m
+      put oc_output j get oc_samples add add p n j
+    end
+    if or ne ftrunc output 0 0 ne fseek output 0 0 0
+      ret oc_fail oc_io 69
+    end
+    if or ne ftrunc errors 0 0 ne fseek errors 0 0 0
+      ret oc_fail oc_io 69
+    end
+    rc = oc_run exe input errors output
+    if ne rc 0
+      if gt get oc_cases_n 0 1
+        oc_message oc_case_msg
+        oc_digits add i 1
+      end
+      ret rc
+    end
+  end
+  ret 0
+end
+
+note Landlock requires a filesystem inode. Keep the test ELF anonymous with
+note O_TMPFILE, then close the writable description before executing it.
+fn oc_readonly fd int to int
+  path = new uchar 80 0
+  n = oc_fd_path long getpid fd path
+  ro = int fopen path 0 n 524288 0
+  c = fclose fd
+  ret ro
+end
+
+fn oc_verify_once source view uchar * to int
+  put oc_diag_n 0 0
+  if not oc_pin_compiler
+    ret oc_fail oc_not_pinned 69
+  end
+  input = int memfd oc_name 0 len oc_name 1
+  exe = int -1
+  if eq get oc_test 0 0
+    exe = int memfd oc_name 0 len oc_name 1
+  else
+    exe = int fopen oc_tmp 0 len oc_tmp 4734978 448
+  end
+  errors = int memfd oc_name 0 len oc_name 1
+  rc = int 69
+  if and ge input 3 and ge exe 3 ge errors 3
+    if atlas_write_all input source 0 len source
+      if eq fseek input 0 0 0
+        rc = oc_compile input exe errors
+        if and eq rc 0 ne get oc_test 0 0
+          exe = oc_readonly exe
+          output = int memfd oc_name 0 len oc_name 1
+          if and ge output 3 ge exe 3
+            rc = oc_run_cases exe input errors output
+          else
+            rc = 69
+          end
+          c = fclose output
+        end
+      end
+    end
+  end
+  a = fclose input
+  b = fclose exe
+  c = fclose errors
+  if and ne rc 0 eq get oc_diag_n 0 0
+    ret oc_fail oc_io 69
+  end
+  ret rc
+end
+
+fn oc_verify source view uchar * to int
+  rc = oc_verify_once source
+  if or ne rc 0 eq get oc_calls_n 0 0
+    ret rc
+  end
+  return_code = get oc_expected 0
+  input_n = get oc_input_n 0
+  use_out = get oc_match_out 0
+  cases = get oc_cases_n 0
+  test_main = get oc_test 0
+  put oc_input_n 0 0
+  put oc_match_out 0 0
+  put oc_cases_n 0 0
+  put oc_test 0 1
+  rc = oc_check_calls source
+  put oc_input_n 0 input_n
+  put oc_match_out 0 use_out
+  put oc_cases_n 0 cases
+  put oc_test 0 test_main
+  put oc_expected 0 return_code
+  ret rc
+end

@@ -1,0 +1,1347 @@
+note SPDX-License-Identifier: MIT
+note Local model adapter.
+note Caller provides target, om2, and main.
+note Return codes:
+note   0 = success
+note   1 = socket, connect, send, recv, or timeout failure
+note   2 = non-2xx HTTP status or malformed HTTP response
+note   3 = JSON parse, escape, or missing field error
+note   4 = buffer overflow or stdout write failure
+
+
+fn atlas_put_byte dst edit uchar * pos ulong b uchar to long
+if ge pos len dst
+ret neg long 1
+end
+put dst pos b
+ret long add pos ulong 1
+end
+
+fn atlas_put_crlf dst edit uchar * pos ulong to long
+cap = len dst
+if lt cap ulong 2
+ret neg long 1
+end
+if gt pos sub cap ulong 2
+ret neg long 1
+end
+put dst pos uchar 13
+put dst add pos ulong 1 uchar 10
+ret long add pos ulong 2
+end
+
+fn atlas_put_bytes dst edit uchar * pos ulong src view uchar * to long
+n = len src
+cap = len dst
+if gt n cap
+ret neg long 1
+end
+if gt pos sub cap n
+ret neg long 1
+end
+if gt n ulong 262144
+ret neg long 1
+end
+for i ulong n bound 262144
+put dst add pos i get src i
+end
+ret long add pos n
+end
+
+fn atlas_put_ulong dst edit uchar * pos ulong val ulong to long
+tmp = new uchar 24 0
+if eq val ulong 0
+ret atlas_put_byte dst pos uchar 48
+end
+idx = ulong 24
+x = val
+while gt x ulong 0 bound 24
+idx = sub idx ulong 1
+put tmp idx uchar add ulong 48 rem x ulong 10
+x = div x ulong 10
+end
+cnt = sub ulong 24 idx
+if gt cnt len dst
+ret neg long 1
+end
+if gt pos sub len dst cnt
+ret neg long 1
+end
+for i ulong cnt bound 24
+put dst add pos i get tmp add idx i
+end
+ret long add pos cnt
+end
+
+fn atlas_json_esc_len src view uchar * to long
+n = len src
+if gt n ulong 65536
+ret neg long 1
+end
+tot = ulong 0
+for i ulong n bound 65536
+b = get src i
+if or eq b uchar 34 or eq b uchar 92 or eq b uchar 8 or eq b uchar 12 or eq b uchar 10 or eq b uchar 13 eq b uchar 9
+tot = add tot ulong 2
+else
+if lt b uchar 32
+tot = add tot ulong 6
+else
+tot = add tot ulong 1
+end
+end
+end
+ret long tot
+end
+
+fn atlas_put_esc2 dst edit uchar * pos ulong c uchar to long
+cap = len dst
+if lt cap ulong 2
+ret neg long 1
+end
+if gt pos sub cap ulong 2
+ret neg long 1
+end
+put dst pos uchar 92
+put dst add pos ulong 1 c
+ret long add pos ulong 2
+end
+
+fn atlas_put_u00xx dst edit uchar * pos ulong b uchar to long
+cap = len dst
+if lt cap ulong 6
+ret neg long 1
+end
+if gt pos sub cap ulong 6
+ret neg long 1
+end
+hi = ulong and shr b uchar 4 uchar 15
+lo = ulong and b uchar 15
+put dst pos uchar 92
+put dst add pos ulong 1 uchar 117
+put dst add pos ulong 2 uchar 48
+put dst add pos ulong 3 uchar 48
+put dst add pos ulong 4 get atlas_hex hi
+put dst add pos ulong 5 get atlas_hex lo
+ret long add pos ulong 6
+end
+
+fn atlas_json_escape dst edit uchar * pos ulong src view uchar * to long
+n = len src
+if gt n ulong 65536
+ret neg long 1
+end
+p = pos
+for i ulong n bound 65536
+b = get src i
+r = neg long 1
+if eq b uchar 34
+r = atlas_put_esc2 dst p uchar 34
+else
+if eq b uchar 92
+r = atlas_put_esc2 dst p uchar 92
+else
+if eq b uchar 8
+r = atlas_put_esc2 dst p uchar 98
+else
+if eq b uchar 12
+r = atlas_put_esc2 dst p uchar 102
+else
+if eq b uchar 10
+r = atlas_put_esc2 dst p uchar 110
+else
+if eq b uchar 13
+r = atlas_put_esc2 dst p uchar 114
+else
+if eq b uchar 9
+r = atlas_put_esc2 dst p uchar 116
+else
+if lt b uchar 32
+r = atlas_put_u00xx dst p b
+else
+r = atlas_put_byte dst p b
+end
+end
+end
+end
+end
+end
+end
+end
+if lt r long 0
+ret neg long 1
+end
+p = ulong r
+end
+ret long p
+end
+
+fn atlas_write_all fd int buf view uchar * off ulong cnt ulong to bool
+written = ulong 0
+while lt written cnt bound 65536
+k = write fd buf add off written sub cnt written
+if eq k neg long 4
+continue
+end
+if le k long 0
+ret false
+end
+written = add written ulong k
+end
+ret true
+end
+
+fn atlas_send_all fd int buf view uchar * cnt ulong to bool
+sent = ulong 0
+while lt sent cnt bound 65536
+k = send fd buf sent sub cnt sent int 0
+if eq k neg long 4
+continue
+end
+if le k long 0
+ret false
+end
+sent = add sent ulong k
+end
+ret true
+end
+
+fn atlas_connect_loopback port ulong to long
+sa = new uchar 16 0
+if or eq port ulong 0 gt port ulong 65535
+ret neg long 1
+end
+fd = socknew int 2 int 1 int 0
+if lt fd long 0
+ret neg long 1
+end
+put sa ulong 0 uchar 2
+put sa ulong 1 uchar 0
+put sa ulong 2 uchar and shr port ulong 8 ulong 255
+put sa ulong 3 uchar and port ulong 255
+put sa ulong 4 uchar 127
+put sa ulong 5 uchar 0
+put sa ulong 6 uchar 0
+put sa ulong 7 uchar 1
+for tries ulong ulong 8 bound 8
+rc = connect int fd sa ulong 0 ulong 16
+if eq rc long 0
+ret fd
+end
+if ne rc neg long 4
+z = fclose int fd
+ret neg long 1
+end
+end
+z2 = fclose int fd
+ret neg long 1
+end
+
+fn atlas_recv_all fd int dst edit uchar * to long
+ret atlas_recv_for fd dst atlas_model_wait
+end
+
+note A single deadline covers the body, interruptions and final EOF check.
+fn atlas_recv_for fd int dst edit uchar * budget long to long
+peek = new uchar 1 0
+cap = len dst
+tot = ulong 0
+deadline = add monons budget
+while lt tot cap bound 262150
+left = sub deadline monons
+if le left 0
+ret neg long 1
+end
+w = waitio fd int 1 left
+if eq w neg long 4
+continue
+end
+if le w long 0
+ret neg long 1
+end
+r = recv fd dst tot sub cap tot int 0
+if eq r neg long 4
+continue
+end
+if lt r long 0
+ret neg long 1
+end
+if eq r long 0
+ret long tot
+end
+tot = add tot ulong r
+end
+for tries ulong ulong 8 bound 8
+left = sub deadline monons
+if le left 0
+ret neg long 1
+end
+w = waitio fd int 1 left
+if eq w neg long 4
+continue
+end
+if le w long 0
+ret neg long 1
+end
+r = recv fd peek ulong 0 ulong 1 int 0
+if eq r neg long 4
+continue
+end
+if eq r long 0
+ret long tot
+end
+if gt r long 0
+ret neg long 2
+end
+ret neg long 1
+end
+ret neg long 1
+end
+
+fn atlas_http_exchange port ulong req view uchar * resp edit uchar * to long
+fd = atlas_connect_loopback port
+if lt fd long 0
+ret neg long 1
+end
+if not atlas_send_all int fd req len req
+z0 = fclose int fd
+ret neg long 1
+end
+rlen = atlas_recv_all int fd resp
+z1 = fclose int fd
+ret rlen
+end
+
+fn atlas_http_find_body buf view uchar * rlen ulong to long
+if lt rlen ulong 2
+ret neg long 1
+end
+i = ulong 0
+while lt i rlen bound 262150
+c = get buf i
+if eq c uchar 13
+if le add i ulong 4 rlen
+if eq get buf add i ulong 1 uchar 10
+if eq get buf add i ulong 2 uchar 13
+if eq get buf add i ulong 3 uchar 10
+ret long add i ulong 4
+end
+end
+end
+end
+end
+if eq c uchar 10
+if le add i ulong 2 rlen
+if eq get buf add i ulong 1 uchar 10
+ret long add i ulong 2
+end
+end
+end
+i = add i ulong 1
+end
+ret neg long 1
+end
+
+fn atlas_http_status buf view uchar * hdr_end ulong to int
+if lt hdr_end ulong 12
+ret neg int 1
+end
+for i ulong ulong 7 bound 7
+if ne get buf i get atlas_http_pfx i
+ret neg int 1
+end
+end
+ver = get buf ulong 7
+if and ne ver uchar 48 ne ver uchar 49
+ret neg int 1
+end
+if ne get buf ulong 8 uchar 32
+ret neg int 1
+end
+if gt hdr_end ulong 12
+sep = get buf ulong 12
+if and ne sep uchar 32 and ne sep uchar 13 ne sep uchar 10
+ret neg int 1
+end
+end
+acc = int 0
+for j ulong ulong 3 bound 3
+d = get buf add ulong 9 j
+if or lt d uchar 48 gt d uchar 57
+ret neg int 1
+end
+acc = add mul acc int 10 int sub d uchar 48
+end
+ret acc
+end
+
+fn atlas_ascii_lower b uchar to uchar
+if ge b uchar 65
+if le b uchar 90
+ret add b uchar 32
+end
+end
+ret b
+end
+
+fn atlas_match_ci buf view uchar * pos ulong lim ulong pat view uchar * to bool
+pl = len pat
+if gt pl lim
+ret false
+end
+if gt pos sub lim pl
+ret false
+end
+if gt pl ulong 64
+ret false
+end
+for i ulong pl bound 64
+if ne atlas_ascii_lower get buf add pos i get pat i
+ret false
+end
+end
+ret true
+end
+
+fn atlas_is_te_delim b uchar to bool
+if or eq b uchar 32 or eq b uchar 9 or eq b uchar 44 or eq b uchar 58 eq b uchar 13
+ret true
+end
+ret false
+end
+
+fn atlas_line_has_chunked buf view uchar * start ulong lend ulong to bool
+pl = len atlas_chunked_val
+if lt lend start
+ret false
+end
+if lt sub lend start pl
+ret false
+end
+p = start
+lim = sub lend pl
+while le p lim bound 4096
+if atlas_match_ci buf p lend atlas_chunked_val
+ok = true
+if gt p start
+if not atlas_is_te_delim get buf sub p ulong 1
+ok = false
+end
+end
+if lt add p pl lend
+if not atlas_is_te_delim get buf add p pl
+ok = false
+end
+end
+if ok
+ret true
+end
+end
+p = add p ulong 1
+end
+ret false
+end
+
+fn atlas_http_is_chunked buf view uchar * hdr_end ulong to bool
+i = ulong 0
+while lt i hdr_end bound 65536
+if eq get buf i uchar 10
+i = add i ulong 1
+break
+end
+i = add i ulong 1
+end
+while lt i hdr_end bound 4096
+ls = i
+while lt i hdr_end bound 65536
+if eq get buf i uchar 10
+break
+end
+i = add i ulong 1
+end
+le_pos = i
+if lt i hdr_end
+i = add i ulong 1
+end
+if atlas_match_ci buf ls le_pos atlas_te_key
+if atlas_line_has_chunked buf add ls len atlas_te_key le_pos
+ret true
+end
+end
+end
+ret false
+end
+
+fn atlas_hex_val b uchar to int
+if ge b uchar 48
+if le b uchar 57
+ret int sub b uchar 48
+end
+end
+if ge b uchar 97
+if le b uchar 102
+ret add int sub b uchar 97 int 10
+end
+end
+if ge b uchar 65
+if le b uchar 70
+ret add int sub b uchar 65 int 10
+end
+end
+ret neg int 1
+end
+
+fn atlas_skip_eol buf view uchar * pos ulong lim ulong to long
+i = pos
+while lt i lim bound 4096
+c = get buf i
+if eq c uchar 10
+ret long add i ulong 1
+end
+if eq c uchar 13
+if lt add i ulong 1 lim
+if eq get buf add i ulong 1 uchar 10
+ret long add i ulong 2
+end
+end
+ret neg long 1
+end
+i = add i ulong 1
+end
+ret neg long 1
+end
+
+fn atlas_consume_crlf buf view uchar * pos ulong lim ulong to long
+if ge pos lim
+ret neg long 1
+end
+c = get buf pos
+if eq c uchar 13
+if ge add pos ulong 1 lim
+ret neg long 1
+end
+if ne get buf add pos ulong 1 uchar 10
+ret neg long 1
+end
+ret long add pos ulong 2
+end
+if eq c uchar 10
+ret long add pos ulong 1
+end
+ret neg long 1
+end
+
+fn atlas_http_unchunk buf edit uchar * body_off ulong rlen ulong to long
+src = body_off
+dst = body_off
+while lt src rlen bound 65536
+csz = ulong 0
+ndig = ulong 0
+while lt src rlen bound 32
+hv = atlas_hex_val get buf src
+if lt hv int 0
+break
+end
+if gt csz ulong 1048576
+ret neg long 1
+end
+csz = add shl csz ulong 4 ulong hv
+ndig = add ndig ulong 1
+src = add src ulong 1
+end
+if eq ndig ulong 0
+ret neg long 1
+end
+nxt = atlas_skip_eol buf src rlen
+if lt nxt long 0
+ret neg long 1
+end
+src = ulong nxt
+if eq csz ulong 0
+ret long sub dst body_off
+end
+if gt csz sub rlen src
+ret neg long 1
+end
+if gt csz ulong 262144
+ret neg long 1
+end
+for k ulong csz bound 262144
+put buf dst get buf src
+dst = add dst ulong 1
+src = add src ulong 1
+end
+nxt = atlas_consume_crlf buf src rlen
+if lt nxt long 0
+ret neg long 1
+end
+src = ulong nxt
+end
+ret neg long 1
+end
+
+fn atlas_http_parse_ok resp edit uchar * rlen ulong out_meta edit ulong * to int
+boff_s = atlas_http_find_body resp rlen
+if lt boff_s long 0
+ret int 2
+end
+boff = ulong boff_s
+hdr_end = sub boff ulong 2
+if ge boff ulong 4
+if eq get resp sub boff ulong 2 uchar 13
+hdr_end = sub boff ulong 4
+end
+end
+st = atlas_http_status resp hdr_end
+if or lt st int 200 gt st int 299
+ret int 2
+end
+blen = sub rlen boff
+if atlas_http_is_chunked resp hdr_end
+dlen = atlas_http_unchunk resp boff rlen
+if lt dlen long 0
+ret int 2
+end
+blen = ulong dlen
+end
+put out_meta ulong 0 boff
+put out_meta ulong 1 blen
+ret int 0
+end
+
+fn atlas_json_skip_ws buf view uchar * pos ulong lim ulong to ulong
+i = pos
+while lt i lim bound 262150
+c = get buf i
+if or eq c uchar 32 or eq c uchar 9 or eq c uchar 10 eq c uchar 13
+i = add i ulong 1
+else
+break
+end
+end
+ret i
+end
+
+fn atlas_json_skip_str buf view uchar * pos ulong lim ulong to long
+if ge pos lim
+ret neg long 1
+end
+if ne get buf pos uchar 34
+ret neg long 1
+end
+i = add pos ulong 1
+while lt i lim bound 262150
+c = get buf i
+if eq c uchar 34
+ret long add i ulong 1
+end
+if eq c uchar 92
+i = add i ulong 1
+if ge i lim
+ret neg long 1
+end
+i = add i ulong 1
+continue
+end
+if lt c uchar 32
+ret neg long 1
+end
+i = add i ulong 1
+end
+ret neg long 1
+end
+
+fn atlas_json_skip_val buf view uchar * pos ulong lim ulong to long
+if ge pos lim
+ret neg long 1
+end
+c0 = get buf pos
+if eq c0 uchar 34
+ret atlas_json_skip_str buf pos lim
+end
+if or eq c0 uchar 123 eq c0 uchar 91
+sx_depth = ulong 0
+i = pos
+while lt i lim bound 262150
+c = get buf i
+if eq c uchar 34
+nxt = atlas_json_skip_str buf i lim
+if lt nxt long 0
+ret neg long 1
+end
+i = ulong nxt
+continue
+end
+if or eq c uchar 123 eq c uchar 91
+sx_depth = add sx_depth ulong 1
+i = add i ulong 1
+continue
+end
+if or eq c uchar 125 eq c uchar 93
+if eq sx_depth ulong 0
+ret neg long 1
+end
+sx_depth = sub sx_depth ulong 1
+i = add i ulong 1
+if eq sx_depth ulong 0
+ret long i
+end
+continue
+end
+i = add i ulong 1
+end
+ret neg long 1
+end
+i = pos
+while lt i lim bound 1024
+c = get buf i
+if or eq c uchar 32 or eq c uchar 9 or eq c uchar 10 or eq c uchar 13 or eq c uchar 44 or eq c uchar 125 eq c uchar 93
+break
+end
+i = add i ulong 1
+end
+if eq i pos
+ret neg long 1
+end
+ret long i
+end
+
+fn atlas_json_key_eq buf view uchar * pos ulong lim ulong key view uchar * to long
+nxt = atlas_json_skip_str buf pos lim
+if lt nxt long 0
+ret neg long 1
+end
+raw_start = add pos ulong 1
+raw_len = sub sub ulong nxt ulong 1 raw_start
+kl = len key
+if ne raw_len kl
+ret long 0
+end
+if gt kl ulong 64
+ret long 0
+end
+for i ulong kl bound 64
+if ne get buf add raw_start i get key i
+ret long 0
+end
+end
+ret nxt
+end
+
+fn atlas_json_find_key buf view uchar * obj_pos ulong lim ulong key view uchar * to long
+if ge obj_pos lim
+ret neg long 1
+end
+if ne get buf obj_pos uchar 123
+ret neg long 1
+end
+i = atlas_json_skip_ws buf add obj_pos ulong 1 lim
+if ge i lim
+ret neg long 1
+end
+if eq get buf i uchar 125
+ret neg long 1
+end
+for pairs ulong ulong 4096 bound 4096
+if ge i lim
+ret neg long 1
+end
+if ne get buf i uchar 34
+ret neg long 1
+end
+m = atlas_json_key_eq buf i lim key
+if lt m long 0
+ret neg long 1
+end
+if gt m long 0
+i = ulong m
+else
+m2 = atlas_json_skip_str buf i lim
+if lt m2 long 0
+ret neg long 1
+end
+i = ulong m2
+end
+i = atlas_json_skip_ws buf i lim
+if ge i lim
+ret neg long 1
+end
+if ne get buf i uchar 58
+ret neg long 1
+end
+i = atlas_json_skip_ws buf add i ulong 1 lim
+if ge i lim
+ret neg long 1
+end
+if gt m long 0
+ret long i
+end
+nv = atlas_json_skip_val buf i lim
+if lt nv long 0
+ret neg long 1
+end
+i = atlas_json_skip_ws buf ulong nv lim
+if ge i lim
+ret neg long 1
+end
+if eq get buf i uchar 125
+ret neg long 1
+end
+if ne get buf i uchar 44
+ret neg long 1
+end
+i = atlas_json_skip_ws buf add i ulong 1 lim
+end
+ret neg long 1
+end
+
+fn atlas_simple_esc e uchar to int
+if eq e uchar 34
+ret int 34
+end
+if eq e uchar 92
+ret int 92
+end
+if eq e uchar 47
+ret int 47
+end
+if eq e uchar 98
+ret int 8
+end
+if eq e uchar 102
+ret int 12
+end
+if eq e uchar 110
+ret int 10
+end
+if eq e uchar 114
+ret int 13
+end
+if eq e uchar 116
+ret int 9
+end
+ret neg int 1
+end
+
+fn atlas_parse_hex4 buf view uchar * pos ulong lim ulong to int
+if lt lim ulong 4
+ret neg int 1
+end
+if gt pos sub lim ulong 4
+ret neg int 1
+end
+acc = int 0
+for j ulong ulong 4 bound 4
+hv = atlas_hex_val get buf add pos j
+if lt hv int 0
+ret neg int 1
+end
+acc = add shl acc int 4 hv
+end
+ret acc
+end
+
+fn atlas_emit_utf8 dst edit uchar * pos ulong cp uint to long
+cap = len dst
+if le cp uint 127
+ret atlas_put_byte dst pos uchar cp
+end
+if le cp uint 2047
+if lt cap ulong 2
+ret neg long 1
+end
+if gt pos sub cap ulong 2
+ret neg long 1
+end
+put dst pos uchar or uint 192 shr cp uint 6
+put dst add pos ulong 1 uchar or uint 128 and cp uint 63
+ret long add pos ulong 2
+end
+if le cp uint 65535
+if lt cap ulong 3
+ret neg long 1
+end
+if gt pos sub cap ulong 3
+ret neg long 1
+end
+put dst pos uchar or uint 224 shr cp uint 12
+put dst add pos ulong 1 uchar or uint 128 and shr cp uint 6 uint 63
+put dst add pos ulong 2 uchar or uint 128 and cp uint 63
+ret long add pos ulong 3
+end
+if le cp uint 1114111
+if lt cap ulong 4
+ret neg long 1
+end
+if gt pos sub cap ulong 4
+ret neg long 1
+end
+put dst pos uchar or uint 240 shr cp uint 18
+put dst add pos ulong 1 uchar or uint 128 and shr cp uint 12 uint 63
+put dst add pos ulong 2 uchar or uint 128 and shr cp uint 6 uint 63
+put dst add pos ulong 3 uchar or uint 128 and cp uint 63
+ret long add pos ulong 4
+end
+ret neg long 1
+end
+
+fn atlas_decode_u_esc src view uchar * pos ulong lim ulong cp_out edit uint * to long
+h1 = atlas_parse_hex4 src pos lim
+if lt h1 int 0
+ret neg long 1
+end
+i = add pos ulong 4
+cp = uint h1
+if ge cp uint 56320
+if le cp uint 57343
+ret neg long 1
+end
+end
+if ge cp uint 55296
+if le cp uint 56319
+if lt lim ulong 6
+ret neg long 1
+end
+if gt i sub lim ulong 6
+ret neg long 1
+end
+if ne get src i uchar 92
+ret neg long 1
+end
+if ne get src add i ulong 1 uchar 117
+ret neg long 1
+end
+h2 = atlas_parse_hex4 src add i ulong 2 lim
+if lt h2 int 0
+ret neg long 1
+end
+lo = uint h2
+if or lt lo uint 56320 gt lo uint 57343
+ret neg long 1
+end
+i = add i ulong 6
+cp = add uint 65536 add shl sub cp uint 55296 uint 10 sub lo uint 56320
+end
+end
+put cp_out ulong 0 cp
+ret long i
+end
+
+fn atlas_json_decode_str src view uchar * pos ulong lim ulong dst edit uchar * to long
+cp_box = new uint 1 0
+if ge pos lim
+ret neg long 1
+end
+if ne get src pos uchar 34
+ret neg long 1
+end
+i = add pos ulong 1
+o = ulong 0
+while lt i lim bound 262150
+c = get src i
+if eq c uchar 34
+ret long o
+end
+if lt c uchar 32
+ret neg long 1
+end
+if ne c uchar 92
+r = atlas_put_byte dst o c
+if lt r long 0
+ret neg long 1
+end
+o = ulong r
+i = add i ulong 1
+continue
+end
+i = add i ulong 1
+if ge i lim
+ret neg long 1
+end
+e = get src i
+i = add i ulong 1
+se = atlas_simple_esc e
+if ge se int 0
+r = atlas_put_byte dst o uchar se
+if lt r long 0
+ret neg long 1
+end
+o = ulong r
+continue
+end
+if ne e uchar 117
+ret neg long 1
+end
+ni = atlas_decode_u_esc src i lim cp_box
+if lt ni long 0
+ret neg long 1
+end
+i = ulong ni
+r = atlas_emit_utf8 dst o get cp_box ulong 0
+if lt r long 0
+ret neg long 1
+end
+o = ulong r
+end
+ret neg long 1
+end
+
+fn atlas_build_ask_req dst edit uchar * prompt view uchar * port ulong to long
+idx = get atlas_selected_arg 0
+if ne idx 0
+ret atlas_build_for dst prompt port argview idx
+end
+ret atlas_build_for dst prompt port atlas_default
+end
+
+fn atlas_build_for dst edit uchar * prompt view uchar * port ulong model view uchar * to long
+payload = new uchar 131072 0
+esc_len = atlas_payload payload prompt
+if lt esc_len long 0
+ret neg long 1
+end
+ret atlas_request dst view part payload 0 ulong esc_len port model
+end
+
+note Accept one encoded user message or a sequence of escaped conversation turns.
+fn atlas_request dst edit uchar * payload view uchar * port ulong model view uchar * to long
+p = atlas_headers dst len payload port model
+if lt p 0
+ret neg long 1
+end
+p = atlas_put_bytes dst ulong p payload
+if lt p 0
+ret neg long 1
+end
+ret atlas_put_bytes dst ulong p atlas_req_suf
+end
+
+fn atlas_headers dst edit uchar * payload_len ulong port ulong model view uchar * to long
+ret atlas_header_for dst payload_len port model atlas_user
+end
+
+fn atlas_header_for dst edit uchar * payload_len ulong port ulong model view uchar * framing view uchar * to long
+ml = atlas_json_esc_len model
+if le ml 0
+ret neg long 1
+end
+blen = add add len atlas_req_pre payload_len len atlas_req_suf
+blen = add blen add ulong ml len framing
+p = atlas_put_bytes dst ulong 0 atlas_post_head
+if lt p long 0
+ret neg long 1
+end
+p = atlas_put_crlf dst ulong p
+if lt p long 0
+ret neg long 1
+end
+p = atlas_put_bytes dst ulong p atlas_hdr_host
+if lt p long 0
+ret neg long 1
+end
+p = atlas_put_ulong dst ulong p port
+if lt p long 0
+ret neg long 1
+end
+p = atlas_put_crlf dst ulong p
+if lt p long 0
+ret neg long 1
+end
+p = atlas_put_bytes dst ulong p atlas_hdr_ct
+if lt p long 0
+ret neg long 1
+end
+p = atlas_put_crlf dst ulong p
+if lt p long 0
+ret neg long 1
+end
+p = atlas_put_bytes dst ulong p atlas_hdr_close
+if lt p long 0
+ret neg long 1
+end
+p = atlas_put_crlf dst ulong p
+if lt p long 0
+ret neg long 1
+end
+p = atlas_put_bytes dst ulong p atlas_hdr_cl
+if lt p long 0
+ret neg long 1
+end
+p = atlas_put_ulong dst ulong p blen
+if lt p long 0
+ret neg long 1
+end
+p = atlas_put_crlf dst ulong p
+if lt p long 0
+ret neg long 1
+end
+p = atlas_put_crlf dst ulong p
+if lt p long 0
+ret neg long 1
+end
+p = atlas_put_bytes dst ulong p atlas_req_pre
+if lt p long 0
+ret neg long 1
+end
+p = atlas_json_escape dst ulong p model
+if lt p 0
+ret neg long 1
+end
+p = atlas_put_bytes dst ulong p framing
+if lt p 0
+ret neg long 1
+end
+ret p
+end
+
+fn atlas_ask_send prompt view uchar * port ulong resp edit uchar * to long
+req = new uchar 131072 0
+req_len = atlas_build_ask_req req prompt port
+if lt req_len long 0
+ret neg long 2
+end
+ret atlas_http_exchange port view part req ulong 0 ulong req_len resp
+end
+
+fn atlas_extract_content body view uchar * boff ulong bend ulong dst edit uchar * to long
+p0 = atlas_json_skip_ws body boff bend
+p1 = atlas_json_find_key body p0 bend atlas_k_choices
+if lt p1 long 0
+ret neg long 1
+end
+if ge ulong p1 bend
+ret neg long 1
+end
+if ne get body ulong p1 uchar 91
+ret neg long 1
+end
+p2 = atlas_json_skip_ws body add ulong p1 ulong 1 bend
+p3 = atlas_json_find_key body p2 bend atlas_k_message
+if lt p3 long 0
+ret neg long 1
+end
+p4 = atlas_json_find_key body ulong p3 bend atlas_k_content
+if lt p4 long 0
+ret neg long 1
+end
+ret atlas_json_decode_str body ulong p4 bend dst
+end
+
+fn atlas_ask_emit body view uchar * boff ulong bend ulong to int
+obuf = new uchar 262144 0
+olen = atlas_extract_content body boff bend obuf
+if lt olen long 0
+ret int 3
+end
+if gt olen long 0
+if not atlas_write_all int 1 obuf ulong 0 ulong olen
+ret int 4
+end
+end
+ret int 0
+end
+
+fn atlas_ask_port prompt view uchar * port ulong to int
+resp = new uchar 262144 0
+meta = new ulong 2 0
+rlen = atlas_ask_send prompt port resp
+if and eq port ulong 18090 lt rlen long 0
+if ne rlen neg long 2
+w = write int 2 atlas_warm_msg ulong 0 len atlas_warm_msg
+rlen = atlas_ask_send prompt port resp
+end
+end
+if eq rlen neg long 2
+ret int 4
+end
+if lt rlen long 0
+ret int 1
+end
+hrc = atlas_http_parse_ok resp ulong rlen meta
+if ne hrc int 0
+ret hrc
+end
+boff = get meta ulong 0
+bend = add boff get meta ulong 1
+ret atlas_ask_emit resp boff bend
+end
+
+fn atlas_ask prompt view uchar * to int
+ret atlas_ask_port prompt ulong 18090
+end
+
+fn atlas_build_models_req dst edit uchar * port ulong to long
+p = atlas_put_bytes dst ulong 0 atlas_get_head
+if lt p long 0
+ret neg long 1
+end
+p = atlas_put_crlf dst ulong p
+if lt p long 0
+ret neg long 1
+end
+p = atlas_put_bytes dst ulong p atlas_hdr_host
+if lt p long 0
+ret neg long 1
+end
+p = atlas_put_ulong dst ulong p port
+if lt p long 0
+ret neg long 1
+end
+p = atlas_put_crlf dst ulong p
+if lt p long 0
+ret neg long 1
+end
+p = atlas_put_bytes dst ulong p atlas_hdr_close
+if lt p long 0
+ret neg long 1
+end
+p = atlas_put_crlf dst ulong p
+if lt p long 0
+ret neg long 1
+end
+p = atlas_put_crlf dst ulong p
+ret p
+end
+
+fn atlas_models_send port ulong resp edit uchar * to long
+req = new uchar 512 0
+req_len = atlas_build_models_req req port
+if lt req_len long 0
+ret neg long 2
+end
+ret atlas_http_exchange port view part req ulong 0 ulong req_len resp
+end
+
+fn atlas_append_model_id body view uchar * ipos ulong bend ulong dst edit uchar * to long
+idp = atlas_json_find_key body ipos bend atlas_k_id
+if lt idp long 0
+ret neg long 1
+end
+dlen = atlas_json_decode_str body ulong idp bend dst
+if lt dlen long 0
+ret neg long 1
+end
+ret atlas_put_byte dst ulong dlen uchar 10
+end
+
+fn atlas_extract_models body view uchar * boff ulong bend ulong dst edit uchar * to long
+p0 = atlas_json_skip_ws body boff bend
+p1 = atlas_json_find_key body p0 bend atlas_k_data
+if lt p1 long 0
+ret neg long 1
+end
+if ge ulong p1 bend
+ret neg long 1
+end
+if ne get body ulong p1 uchar 91
+ret neg long 1
+end
+i = atlas_json_skip_ws body add ulong p1 ulong 1 bend
+if ge i bend
+ret neg long 1
+end
+if eq get body i uchar 93
+ret long 0
+end
+olen = ulong 0
+for items ulong ulong 1024 bound 1024
+if ge i bend
+ret neg long 1
+end
+if ne get body i uchar 123
+ret neg long 1
+end
+if ge olen len dst
+ret neg long 1
+end
+addn = atlas_append_model_id body i bend part dst olen sub len dst olen
+if lt addn long 0
+ret neg long 1
+end
+olen = add olen ulong addn
+nv = atlas_json_skip_val body i bend
+if lt nv long 0
+ret neg long 1
+end
+i = atlas_json_skip_ws body ulong nv bend
+if ge i bend
+ret neg long 1
+end
+if eq get body i uchar 93
+ret long olen
+end
+if ne get body i uchar 44
+ret neg long 1
+end
+i = atlas_json_skip_ws body add i ulong 1 bend
+end
+ret neg long 1
+end
+
+fn atlas_models_emit body view uchar * boff ulong bend ulong to int
+obuf = new uchar 65536 0
+olen = atlas_extract_models body boff bend obuf
+if lt olen long 0
+ret int 3
+end
+if gt olen long 0
+if not atlas_write_all int 1 obuf ulong 0 ulong olen
+ret int 4
+end
+end
+ret int 0
+end
+
+fn atlas_models_port port ulong to int
+resp = new uchar 262144 0
+meta = new ulong 2 0
+rlen = atlas_models_send port resp
+if eq rlen neg long 2
+ret int 4
+end
+if lt rlen long 0
+ret int 1
+end
+hrc = atlas_http_parse_ok resp ulong rlen meta
+if ne hrc int 0
+ret hrc
+end
+boff = get meta ulong 0
+bend = add boff get meta ulong 1
+ret atlas_models_emit resp boff bend
+end
+
+fn atlas_models to int
+ret atlas_models_port ulong 18090
+end
+
+note Offsets describe the previous question, its reply, and the new question.
+fn atlas_payload dst edit uchar * prompt view uchar * to long
+next = get atlas_turn 3
+if eq next 0
+ret atlas_json_escape dst 0 prompt
+end
+u = get atlas_turn 0
+a = get atlas_turn 1
+b = get atlas_turn 2
+if or gt u a or gt a b or gt b next gt next len prompt
+ret -1
+end
+pos = atlas_json_escape dst 0 view part prompt 0 u
+if lt pos 0
+ret -1
+end
+pos = atlas_put_bytes dst ulong pos atlas_reply
+if lt pos 0
+ret -1
+end
+pos = atlas_json_escape dst ulong pos view part prompt a sub b a
+if lt pos 0
+ret -1
+end
+pos = atlas_put_bytes dst ulong pos atlas_next
+if lt pos 0
+ret -1
+end
+ret atlas_json_escape dst ulong pos view part prompt next sub len prompt next
+end

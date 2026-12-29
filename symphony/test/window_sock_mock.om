@@ -1,0 +1,173 @@
+om2
+note SPDX-License-Identifier: MIT
+note Pure-OM-2 ephemeral AF_UNIX mock Kestrel TERN_WINDOW_SOCKET listener for local tests.
+note Usage: window_sock_mock SOCKET_PATH CAPTURE_FILE ok|fail [COUNT]
+
+const ws_af_unix int 1
+const ws_sock_stream int 524289
+const ws_o_create int 557249
+const ws_mode_rw int 384
+text ws_ok "ok"
+text ws_rep_ok "{\"reply\":\"opened\",\"blocks\":[7]}\n"
+text ws_rep_fail "{\"reply\":\"failed\",\"error\":\"mock denied\"}\n"
+
+fn ws_eq a view uchar * b view uchar * to bool
+if ne len a len b
+ret false
+end
+for i ulong len a bound 64
+if ne get a i get b i
+ret false
+end
+end
+ret true
+end
+
+fn ws_write_all fd int data view uchar * to bool
+tot = len data
+off = ulong 0
+while lt off tot bound 65536
+w = write fd data off sub tot off
+if gt w long 0
+off = add off ulong w
+else
+if ne w neg long 4
+ret false
+end
+end
+end
+ret true
+end
+
+fn ws_parse_count s view uchar * to ulong
+n = len s
+if or eq n 0 gt n 6
+ret 0
+end
+acc = ulong 0
+for i ulong n bound 6
+b = get s i
+if or lt b 48 gt b 57
+ret 0
+end
+acc = add mul acc 10 ulong sub b 48
+end
+ret acc
+end
+
+fn ws_copy src view uchar * dst edit uchar * cap ulong to ulong
+n = len src
+if gt n cap
+ret 0
+end
+for i ulong n bound 512
+put dst i get src i
+end
+ret n
+end
+
+fn main to int
+if or lt argcnt 4 gt argcnt 5
+ret 64
+end
+count = ulong 1
+if eq argcnt 5
+count = ws_parse_count argview 4
+if or eq count 0 gt count 16
+ret 64
+end
+end
+sp = new uchar 128 0
+slen = ws_copy argview 1 sp 106
+if eq slen 0
+ret 64
+end
+cp = new uchar 512 0
+clen = ws_copy argview 2 cp 500
+if eq clen 0
+ret 64
+end
+sun = new uchar 128 0
+put sun 0 1
+put sun 1 0
+for i ulong slen bound 108
+put sun add i 2 get sp i
+end
+put sun add slen 2 0
+ig = unlink sp 0 slen
+fd = socknew ws_af_unix ws_sock_stream 0
+if lt fd 0
+ret 74
+end
+if ne bind int fd sun 0 add slen 3 0
+c = fclose int fd
+ret 74
+end
+if ne listen int fd 8 0
+c = fclose int fd
+ret 74
+end
+ig2 = unlink cp 0 clen
+cfd = fopen cp 0 clen ws_o_create ws_mode_rw
+if lt cfd 0
+c = fclose int fd
+ret 74
+end
+req = new uchar 4096 0
+is_ok = ws_eq argview 3 ws_ok
+for iter ulong count bound 16
+conn = accept int fd 0
+if lt conn 0
+c1 = fclose int cfd
+c2 = fclose int fd
+ret 74
+end
+got = ulong 0
+done = false
+while and lt got 4096 not done bound 4096
+r = read int conn req got sub 4096 got
+if lt r 0
+if eq r neg long 4
+continue
+end
+break
+end
+if eq r 0
+break
+end
+for k ulong ulong r bound 4096
+if eq get req add got k 10
+done = true
+break
+end
+end
+got = add got ulong r
+end
+if not ws_write_all int cfd view part req 0 got
+c1 = fclose int conn
+c2 = fclose int cfd
+c3 = fclose int fd
+ret 74
+end
+if is_ok
+if not ws_write_all int conn ws_rep_ok
+c1 = fclose int conn
+c2 = fclose int cfd
+c3 = fclose int fd
+ret 74
+end
+else
+if not ws_write_all int conn ws_rep_fail
+c1 = fclose int conn
+c2 = fclose int cfd
+c3 = fclose int fd
+ret 74
+end
+end
+cc = fclose int conn
+end
+c1 = fclose int cfd
+c2 = fclose int fd
+u = unlink sp 0 slen
+ret 0
+end

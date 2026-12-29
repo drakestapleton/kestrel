@@ -1,0 +1,2137 @@
+note SPDX-License-Identifier: MIT
+fn bk_lower v uchar to uchar
+if and ge v 65 le v 90
+ret add v 32
+end
+ret v
+end
+
+fn bk_has data view uchar * needle view uchar * to bool
+if eq len needle 0
+ret true
+end
+if gt len needle len data
+ret false
+end
+for i ulong add sub len data len needle 1
+if eq bk_lower get data i bk_lower get needle 0
+hit = true
+for j ulong len needle
+if ne bk_lower get data add i j bk_lower get needle j
+hit = false
+break
+end
+end
+if hit
+ret true
+end
+end
+end
+ret false
+end
+
+fn bk_has_exact data view uchar * needle view uchar * to bool
+if eq len needle 0
+ret true
+end
+if gt len needle len data
+ret false
+end
+for i ulong add sub len data len needle 1 bound 16384
+if eq get data i get needle 0
+hit = true
+for j ulong len needle bound 64
+if ne get data add i j get needle j
+hit = false
+break
+end
+end
+if hit
+ret true
+end
+end
+end
+ret false
+end
+
+fn bk_prefix data view uchar * pre view uchar * to bool
+if gt len pre len data
+ret false
+end
+for i ulong len pre
+if ne get data i get pre i
+ret false
+end
+end
+ret true
+end
+
+fn bk_suffix data view uchar * suf view uchar * to bool
+if gt len suf len data
+ret false
+end
+off = sub len data len suf
+for i ulong len suf bound 64
+if ne get data add off i get suf i
+ret false
+end
+end
+ret true
+end
+
+fn bk_is_user name view uchar * to bool
+if sx_equal name bk_p_sym
+ret true
+end
+if or bk_prefix name bk_p_hb bk_prefix name bk_p_ol
+ret true
+end
+ret false
+end
+
+fn bk_is_agent name view uchar * to bool
+ret sx_equal name bk_agent_doc
+end
+
+fn bk_match_scope name view uchar * scope ulong to bool
+if eq scope 1
+ret bk_is_user name
+end
+if eq scope 2
+ret bk_is_agent name
+end
+ret true
+end
+
+fn bk_match_show name view uchar * query view uchar * to bool
+if sx_equal name query
+ret true
+end
+if and bk_prefix name bk_p_hb eq len name add len bk_p_hb len query
+if sx_equal view part name len bk_p_hb len query query
+ret true
+end
+end
+ret false
+end
+
+fn bk_set_q s view uchar * to void
+n = len s
+if gt n bk_cap_q
+n = bk_cap_q
+end
+for i ulong n bound 1024
+put bk_qbuf i get s i
+end
+put bk_qlen 0 n
+end
+
+fn bk_set_q_alias s view uchar * to void
+if or sx_equal s bk_user or sx_equal s bk_a_ug1 or sx_equal s bk_a_ug2 sx_equal s bk_a_hb
+bk_set_q bk_user_doc
+ret
+end
+if or sx_equal s bk_agent or sx_equal s bk_a_ag1 sx_equal s bk_a_ag2
+bk_set_q bk_agent_doc
+ret
+end
+if sx_equal s bk_a_sym
+bk_set_q bk_p_sym
+ret
+end
+if sx_equal s bk_a_tut
+bk_set_q bk_tut_doc
+ret
+end
+bk_set_q s
+end
+
+fn bk_set_title s view uchar * to void
+n = len s
+if gt n bk_cap_title
+n = bk_cap_title
+end
+for i ulong n bound 256
+put bk_title i get s i
+end
+put bk_titlelen 0 n
+end
+
+fn bk_out_reset to void
+put bk_outlen 0 0
+end
+
+fn bk_out_byte b uchar to void
+n = get bk_outlen 0
+if lt n bk_cap_out
+put bk_out n b
+put bk_outlen 0 add n 1
+end
+end
+
+fn bk_out_slice s view uchar * to void
+m = len s
+for i ulong m bound 262144
+bk_out_byte get s i
+end
+end
+
+fn bk_cap_reset to void
+put bk_caplen 0 0
+end
+
+fn bk_cap_byte b uchar to void
+n = get bk_caplen 0
+lim = get bk_limit 0
+if and gt lim 0 ge n lim
+ret
+end
+if lt n bk_cap_mcp
+put bk_cap n b
+put bk_caplen 0 add n 1
+end
+end
+
+fn bk_cap_slice s view uchar * to void
+m = len s
+for i ulong m bound 32768
+bk_cap_byte get s i
+end
+end
+
+fn bk_tsp_reset to void
+put bk_tsplen 0 0
+end
+
+fn bk_tsp_byte b uchar to void
+n = get bk_tsplen 0
+if lt n bk_cap_out
+put bk_tsp n b
+put bk_tsplen 0 add n 1
+end
+end
+
+fn bk_tsp_slice s view uchar * to void
+m = len s
+for i ulong m bound 262144
+bk_tsp_byte get s i
+end
+end
+
+fn bk_tsp_u64 v ulong to void
+tmp = new uchar 24 0
+if eq v 0
+bk_tsp_byte 48
+ret
+end
+k = ulong 0
+while gt v 0 bound 24
+d = rem v 10
+put tmp k add uchar d 48
+v = div v 10
+k = add k 1
+end
+while gt k 0 bound 24
+k = sub k 1
+bk_tsp_byte get tmp k
+end
+end
+
+fn bk_tsp_json_byte b uchar to void
+if eq b 34
+bk_tsp_byte 92
+bk_tsp_byte 34
+ret
+end
+if eq b 92
+bk_tsp_byte 92
+bk_tsp_byte 92
+ret
+end
+if eq b 8
+bk_tsp_byte 92
+bk_tsp_byte 98
+ret
+end
+if eq b 12
+bk_tsp_byte 92
+bk_tsp_byte 102
+ret
+end
+if eq b 10
+bk_tsp_byte 92
+bk_tsp_byte 110
+ret
+end
+if eq b 13
+bk_tsp_byte 92
+bk_tsp_byte 114
+ret
+end
+if eq b 9
+bk_tsp_byte 92
+bk_tsp_byte 116
+ret
+end
+if lt b 32
+bk_tsp_byte 92
+bk_tsp_byte 117
+bk_tsp_byte 48
+bk_tsp_byte 48
+hi = ulong shr b 4
+lo = ulong and b 15
+bk_tsp_byte get bk_hex hi
+bk_tsp_byte get bk_hex lo
+ret
+end
+bk_tsp_byte b
+end
+
+fn bk_tsp_json_slice s view uchar * to void
+m = len s
+for i ulong m bound 262144
+bk_tsp_json_byte get s i
+end
+end
+
+fn bk_is_digit b uchar to bool
+ret and ge b 48 le b 57
+end
+
+fn bk_is_param_byte b uchar to bool
+if and ge b 65 le b 90
+ret true
+end
+if and ge b 97 le b 122
+ret true
+end
+if and ge b 48 le b 57
+ret true
+end
+if or eq b 95 eq b 45
+ret true
+end
+ret false
+end
+
+fn bk_tsp_json_md_links s view uchar * to void
+m = len s
+i = ulong 0
+while lt i m bound 262144
+b = get s i
+bk_tsp_json_byte b
+if and eq b 40 gt i 0
+if eq get s sub i 1 93
+if lt add i 4 m
+if and bk_is_digit get s add i 1 and bk_is_digit get s add i 2 eq get s add i 3 45
+bk_tsp_json_slice bk_om_hb_pfx
+end
+end
+end
+end
+i = add i 1
+end
+end
+
+fn bk_write_all fd int data view uchar * to bool
+p = ulong 0
+while lt p len data bound 262144
+r = write fd data p sub len data p
+if lt r 0
+if eq r neg long 4
+continue
+end
+ret false
+end
+if eq r 0
+ret false
+end
+p = add p ulong r
+end
+ret true
+end
+
+fn bk_send_apc body view uchar * to void
+esc = new uchar 2 0
+put esc 0 27
+put esc 1 95
+st = new uchar 2 0
+put st 0 27
+put st 1 92
+sx_write 1 view part esc 0 2
+sx_write 1 bk_tsp_pfx
+sx_write 1 body
+sx_write 1 view part st 0 2
+end
+
+fn bk_send_tsp_frame seq ulong to void
+total = get bk_tsplen 0
+esc = new uchar 2 0
+put esc 0 27
+put esc 1 95
+st = new uchar 2 0
+put st 0 27
+put st 1 92
+if le total bk_tsp_chunk
+sx_write 1 view part esc 0 2
+sx_write 1 bk_tsp_pfx
+sx_write 1 bk_tsp_f_raw
+sx_write 1 view part bk_tsp 0 total
+sx_write 1 view part st 0 2
+ret
+end
+hdr = new uchar 48 0
+tmp = new uchar 24 0
+off = ulong 0
+while lt off total bound 64
+remn = sub total off
+take = remn
+if gt take bk_tsp_chunk
+take = bk_tsp_chunk
+bk_backtrack = ulong 0
+while and lt bk_backtrack 64 gt take 1 bound 64
+if not bk_is_param_byte get bk_tsp add off take
+break
+end
+take = sub take 1
+bk_backtrack = add bk_backtrack 1
+end
+end
+hl = ulong 0
+for j ulong len bk_tsp_ch1 bound 16
+put hdr hl get bk_tsp_ch1 j
+hl = add hl 1
+end
+v = seq
+k = ulong 0
+if eq v 0
+put tmp 0 48
+k = 1
+else
+while gt v 0 bound 24
+put tmp k add uchar rem v 10 48
+v = div v 10
+k = add k 1
+end
+end
+while gt k 0 bound 24
+k = sub k 1
+put hdr hl get tmp k
+hl = add hl 1
+end
+if lt add off take total
+for j ulong len bk_tsp_ch_m bound 16
+put hdr hl get bk_tsp_ch_m j
+hl = add hl 1
+end
+else
+put hdr hl 59
+hl = add hl 1
+end
+sx_write 1 view part esc 0 2
+sx_write 1 bk_tsp_pfx
+sx_write 1 view part hdr 0 hl
+sx_write 1 view part bk_tsp off take
+sx_write 1 view part st 0 2
+off = add off take
+end
+end
+
+fn bk_st_mode to ulong
+b0 = ulong get bk_st 16
+b1 = ulong get bk_st 17
+b2 = ulong get bk_st 18
+b3 = ulong get bk_st 19
+ret or or b0 shl b1 8 or shl b2 16 shl b3 24
+end
+
+fn bk_has_dotdot s view uchar * to bool
+n = len s
+if eq n 0
+ret true
+end
+for i ulong n bound 4096
+if eq get s i 0
+ret true
+end
+end
+i = ulong 0
+while lt i n bound 4096
+if eq get s i 46
+if lt add i 1 n
+if eq get s add i 1 46
+prev_ok = false
+if eq i 0
+prev_ok = true
+else
+if eq get s sub i 1 47
+prev_ok = true
+end
+end
+next_ok = false
+if eq add i 2 n
+next_ok = true
+else
+if eq get s add i 2 47
+next_ok = true
+end
+end
+if and prev_ok next_ok
+ret true
+end
+end
+end
+end
+i = add i 1
+end
+ret false
+end
+
+fn bk_ensure_dir plen ulong to bool
+sr = lstat bk_pbuf 0 plen bk_st 0 128
+if eq sr 0
+ret eq and bk_st_mode 61440 16384
+end
+r = makedir bk_pbuf 0 plen bk_m_dir
+if and lt r 0 ne r -17
+ret false
+end
+sr2 = lstat bk_pbuf 0 plen bk_st 0 128
+if ne sr2 0
+ret false
+end
+ret eq and bk_st_mode 61440 16384
+end
+
+fn bk_build_exp_path name view uchar * to ulong
+dlen = get bk_dirlen 0
+nlen = len name
+if gt add add dlen 1 nlen 4000
+ret 0
+end
+for i ulong dlen bound 4096
+put bk_pbuf i get bk_dir i
+end
+put bk_pbuf dlen 47
+for i ulong nlen bound 4096
+put bk_pbuf add add dlen 1 i get name i
+end
+ret add add dlen 1 nlen
+end
+
+fn bk_write_ro_footer plen ulong data view uchar * bk_depth ulong add_foot bool to bool
+sr = lstat bk_pbuf 0 plen bk_st 0 128
+if eq sr 0
+if ne and bk_st_mode 61440 32768
+ret false
+end
+if ne unlink bk_pbuf 0 plen 0
+ret false
+end
+end
+fd = int fopen bk_pbuf 0 plen bk_o_excl bk_m_rw
+if lt fd 0
+ret false
+end
+ok = bk_write_all fd data
+if and ok add_foot
+if not bk_write_all fd bk_foot1
+ok = false
+end
+for k ulong bk_depth bound 16
+if and ok not bk_write_all fd bk_foot_up
+ok = false
+end
+end
+if and ok not bk_write_all fd bk_foot2
+ok = false
+end
+end
+cm = fchmod fd bk_m_ro
+cl = fclose fd
+if or not ok or lt cm 0 lt cl 0
+ig = unlink bk_pbuf 0 plen
+ret false
+end
+ret true
+end
+
+fn bk_export_one name view uchar * data view uchar * to bool
+if eq len name 0
+ret false
+end
+if eq get name 0 47
+ret false
+end
+if bk_has_dotdot name
+ret false
+end
+plen = bk_build_exp_path name
+if eq plen 0
+ret false
+end
+dlen = get bk_dirlen 0
+bk_depth = ulong 0
+i = add dlen 1
+while lt i plen bound 4096
+if eq get bk_pbuf i 47
+bk_depth = add bk_depth 1
+if not bk_ensure_dir i
+ret false
+end
+end
+i = add i 1
+end
+ret bk_write_ro_footer plen data bk_depth bk_suffix name bk_md_ext
+end
+
+fn bk_line name view uchar * line view uchar * to void
+if bk_has line argview sx_arg get bk_query 0
+sx_write 1 name
+sx_write 1 bk_sep
+sx_write 1 line
+sx_write 1 sx_line
+put bk_hits 0 1
+end
+end
+
+fn bk_line_collect name view uchar * line view uchar * md_link bool to void
+lim = get bk_limit 0
+if and gt lim 0 ge get bk_hits 0 lim
+ret
+end
+if bk_has line view part bk_qbuf 0 get bk_qlen 0
+if md_link
+bk_out_slice bk_md_li1
+bk_out_slice name
+bk_out_slice bk_md_li_om
+bk_out_slice name
+bk_out_slice bk_md_li_end
+bk_out_slice bk_md_colon
+bk_out_slice line
+bk_out_slice bk_md_nl
+else
+bk_out_slice name
+bk_out_slice bk_sep
+bk_out_slice line
+bk_out_slice bk_md_nl
+end
+put bk_hits 0 add get bk_hits 0 1
+end
+end
+
+fn bk_line_cap name view uchar * line view uchar * to void
+if bk_has line view part bk_qbuf 0 get bk_qlen 0
+bk_cap_slice name
+bk_cap_slice bk_sep
+bk_cap_slice line
+bk_cap_slice bk_md_nl
+put bk_hits 0 add get bk_hits 0 1
+end
+end
+
+fn bk_item name view uchar * data view uchar * to void
+mode = get bk_mode 0
+if eq mode 1
+if bk_match_show name argview sx_arg get bk_query 0
+sx_write 1 data
+put bk_hits 0 1
+end
+ret
+end
+if eq mode 5
+if sx_equal name bk_user_doc
+sx_write 1 data
+put bk_hits 0 1
+end
+ret
+end
+if eq mode 6
+if sx_equal name bk_agent_doc
+sx_write 1 data
+put bk_hits 0 1
+end
+ret
+end
+if eq mode 2
+start = ulong 0
+for i ulong len data
+if eq get data i 10
+bk_line name view part data start sub i start
+start = add i 1
+end
+end
+if lt start len data
+bk_line name view part data start sub len data start
+end
+ret
+end
+if eq mode 9
+if not or bk_is_user name bk_is_agent name
+ret
+end
+if ne get bk_errcode 0 0
+ret
+end
+if not bk_export_one name data
+put bk_errcode 0 1
+ret
+end
+put bk_hits 0 add get bk_hits 0 1
+ret
+end
+if eq mode 10
+if not bk_match_scope name get bk_scope 0
+ret
+end
+if gt get bk_qlen 0 0
+if not bk_has name view part bk_qbuf 0 get bk_qlen 0
+ret
+end
+end
+bk_out_slice name
+bk_out_slice bk_md_nl
+put bk_hits 0 add get bk_hits 0 1
+ret
+end
+if eq mode 11
+if ne get bk_hits 0 0
+ret
+end
+if bk_match_show name view part bk_qbuf 0 get bk_qlen 0
+bk_set_title name
+off = get bk_offset 0
+lim = get bk_limit 0
+if lt off len data
+avail = sub len data off
+if and gt lim 0 gt avail lim
+avail = lim
+end
+bk_out_slice view part data off avail
+end
+put bk_hits 0 1
+end
+ret
+end
+if or eq mode 12 eq mode 15
+if not bk_match_scope name get bk_scope 0
+ret
+end
+md_link = eq mode 15
+start = ulong 0
+for i ulong len data
+if eq get data i 10
+bk_line_collect name view part data start sub i start md_link
+start = add i 1
+end
+end
+if lt start len data
+bk_line_collect name view part data start sub len data start md_link
+end
+ret
+end
+if eq mode 13
+if not and bk_is_user name bk_suffix name bk_md_ext
+ret
+end
+bk_out_slice bk_md_li1
+bk_out_slice name
+bk_out_slice bk_md_li2
+bk_out_slice name
+bk_out_slice bk_md_li3
+ret
+end
+if eq mode 14
+if not and bk_is_agent name bk_suffix name bk_md_ext
+ret
+end
+bk_out_slice bk_md_li1
+bk_out_slice name
+bk_out_slice bk_md_li2
+bk_out_slice name
+bk_out_slice bk_md_li3
+ret
+end
+if eq mode 16
+if not bk_match_scope name get bk_scope 0
+ret
+end
+bk_out_slice bk_md_li1
+bk_out_slice name
+bk_out_slice bk_md_li_om
+bk_out_slice name
+bk_out_slice bk_md_li3
+put bk_hits 0 add get bk_hits 0 1
+ret
+end
+if eq mode 17
+if not bk_match_scope name get bk_scope 0
+ret
+end
+if gt get bk_qlen 0 0
+if not bk_has name view part bk_qbuf 0 get bk_qlen 0
+ret
+end
+end
+bk_cap_slice name
+bk_cap_slice bk_md_nl
+put bk_hits 0 add get bk_hits 0 1
+ret
+end
+if eq mode 18
+if ne get bk_hits 0 0
+ret
+end
+if bk_match_show name view part bk_qbuf 0 get bk_qlen 0
+bk_set_title name
+off = get bk_offset 0
+if lt off len data
+avail = sub len data off
+lim = get bk_limit 0
+if and gt lim 0 gt avail lim
+avail = lim
+end
+bk_cap_slice view part data off avail
+end
+put bk_hits 0 1
+end
+ret
+end
+if eq mode 19
+start = ulong 0
+for i ulong len data
+if eq get data i 10
+bk_line_cap name view part data start sub i start
+start = add i 1
+end
+end
+if lt start len data
+bk_line_cap name view part data start sub len data start
+end
+ret
+end
+if eq mode 20
+if ne get bk_hits 0 0
+ret
+end
+if not or bk_is_user name bk_is_agent name
+ret
+end
+if bk_match_show name view part bk_qbuf 0 get bk_qlen 0
+bk_set_title name
+put bk_hits 0 1
+end
+ret
+end
+if eq mode 4
+if not bk_has name argview sx_arg get bk_query 0
+ret
+end
+end
+if eq mode 7
+if not bk_is_user name
+ret
+end
+end
+if eq mode 8
+if not bk_is_agent name
+ret
+end
+end
+sx_write 1 name
+sx_write 1 sx_line
+put bk_hits 0 1
+end
+
+fn bk_export_silent dir view uchar * to int
+cbuf = new uchar 2048 0
+if or eq len dir 0 or gt len dir 3500 bk_has_dotdot dir
+ret 64
+end
+dlen = len dir
+while gt dlen 1 bound 4096
+if ne get dir sub dlen 1 47
+break
+end
+dlen = sub dlen 1
+end
+if eq get dir 0 47
+for i ulong dlen bound 4096
+put bk_dir i get dir i
+put bk_pbuf i get dir i
+end
+put bk_dirlen 0 dlen
+else
+cn = cwd cbuf 0 2048
+if le cn 0
+ret 74
+end
+clen = ulong cn
+if gt clen 0
+if eq get cbuf sub clen 1 0
+clen = sub clen 1
+end
+end
+while gt clen 1 bound 2048
+if ne get cbuf sub clen 1 47
+break
+end
+clen = sub clen 1
+end
+if gt add add clen 1 dlen 3500
+ret 64
+end
+for i ulong clen bound 2048
+put bk_dir i get cbuf i
+put bk_pbuf i get cbuf i
+end
+put bk_dir clen 47
+put bk_pbuf clen 47
+for i ulong dlen bound 3500
+put bk_dir add add clen 1 i get dir i
+put bk_pbuf add add clen 1 i get dir i
+end
+dlen = add add clen 1 dlen
+put bk_dirlen 0 dlen
+end
+if not bk_ensure_dir dlen
+ret 74
+end
+put bk_mode 0 9
+put bk_hits 0 0
+put bk_errcode 0 0
+bk_index
+if or ne get bk_errcode 0 0 eq get bk_hits 0 0
+ret 74
+end
+bk_out_reset
+bk_out_slice bk_contents_hdr1
+bk_out_slice bk_contents_hdr2
+put bk_mode 0 13
+bk_index
+bk_out_slice bk_contents_ag
+put bk_mode 0 14
+bk_index
+cplen = bk_build_exp_path bk_contents_name
+if eq cplen 0
+ret 74
+end
+if not bk_write_ro_footer cplen view part bk_out 0 get bk_outlen 0 0 false
+ret 74
+end
+ret 0
+end
+
+fn bk_export_run dir view uchar * to int
+rc = bk_export_silent dir
+if ne rc 0
+if eq rc 74
+sx_write 2 bk_err_exp
+end
+ret rc
+end
+cplen = bk_build_exp_path bk_contents_name
+sx_write 1 view part bk_pbuf 0 cplen
+sx_write 1 bk_md_nl
+ret 0
+end
+
+fn bk_collect_show target view uchar * off ulong lim ulong to bool
+bk_out_reset
+bk_set_q_alias target
+put bk_mode 0 11
+put bk_hits 0 0
+put bk_offset 0 off
+put bk_limit 0 lim
+bk_index
+ret gt get bk_hits 0 0
+end
+
+fn bk_resolve_exported target view uchar * to bool
+bk_set_q_alias target
+put bk_mode 0 20
+put bk_hits 0 0
+bk_index
+ret gt get bk_hits 0 0
+end
+
+fn bk_valid_uint s view uchar * to bool
+n = len s
+if or eq n 0 gt n 19
+ret false
+end
+for i ulong n bound 20
+if not bk_is_digit get s i
+ret false
+end
+end
+ret true
+end
+
+fn bk_pb_reset to void
+put bk_pblen 0 0
+end
+
+fn bk_pb_push b uchar to void
+n = get bk_pblen 0
+if lt n bk_pb_cap
+put bk_pb n b
+put bk_pblen 0 add n 1
+end
+end
+
+fn bk_pb_varint v ulong to void
+cur = v
+for step ulong 10 bound 10
+low = and cur 127
+cur = shr cur 7
+if gt cur 0
+bk_pb_push uchar or low 128
+else
+bk_pb_push uchar low
+break
+end
+end
+end
+
+fn bk_varint_len v ulong to ulong
+cur = v
+n = ulong 1
+for step ulong 9 bound 9
+cur = shr cur 7
+if eq cur 0
+break
+end
+n = add n 1
+end
+ret n
+end
+
+fn bk_pb_u32le off ulong v ulong to void
+if gt add off 4 bk_pb_cap
+ret
+end
+put bk_pb off uchar and v 255
+put bk_pb add off 1 uchar and shr v 8 255
+put bk_pb add off 2 uchar and shr v 16 255
+put bk_pb add off 3 uchar and shr v 24 255
+end
+
+fn bk_read_exact_buf fd int dst edit uchar * want ulong to bool
+got = ulong 0
+while lt got want bound 16384
+r = read fd dst got sub want got
+if lt r 0
+if eq r neg long 4
+continue
+end
+ret false
+end
+if eq r 0
+ret false
+end
+got = add got ulong r
+end
+ret eq got want
+end
+
+fn bk_drain_exact fd int left_in ulong to bool
+scratch = new uchar 4096 0
+left = left_in
+while gt left 0 bound 4096
+want = left
+if gt want 4096
+want = 4096
+end
+r = read fd scratch 0 want
+if lt r 0
+if eq r neg long 4
+continue
+end
+ret false
+end
+if eq r 0
+ret false
+end
+left = sub left ulong r
+end
+ret eq left 0
+end
+
+fn bk_read_daemon_frame fd int to long
+hdr = new uchar 4 0
+if not bk_read_exact_buf fd edit hdr 4
+ret neg long 1
+end
+flen = or or ulong get hdr 0 shl ulong get hdr 1 8 or shl ulong get hdr 2 16 shl ulong get hdr 3 24
+if or eq flen 0 gt flen 16777216
+ret neg long 1
+end
+keep = flen
+if gt keep bk_cap_in
+keep = bk_cap_in
+end
+got = ulong 0
+while lt got keep bound 16384
+r = read fd bk_in got sub keep got
+if lt r 0
+if eq r neg long 4
+continue
+end
+ret neg long 1
+end
+if eq r 0
+ret neg long 1
+end
+got = add got ulong r
+end
+if lt got keep
+ret neg long 1
+end
+if gt flen keep
+if not bk_drain_exact fd sub flen keep
+ret neg long 1
+end
+end
+ret long keep
+end
+
+fn bk_pb_decode_varint buf view uchar * pos ulong lim ulong out_val edit ulong * to ulong
+acc = ulong 0
+sh = ulong 0
+p = pos
+for step ulong 10 bound 10
+if ge p lim
+ret add lim 1
+end
+b = ulong get buf p
+p = add p 1
+acc = or acc shl and b 127 sh
+if eq and b 128 0
+put out_val 0 acc
+ret p
+end
+sh = add sh 7
+end
+ret add lim 1
+end
+
+fn bk_pb_skip_field buf view uchar * wt ulong pos ulong lim ulong to ulong
+tmp = new ulong 1 0
+if eq wt 0
+ret bk_pb_decode_varint buf pos lim edit tmp
+end
+if eq wt 1
+if gt add pos 8 lim
+ret add lim 1
+end
+ret add pos 8
+end
+if eq wt 2
+p2 = bk_pb_decode_varint buf pos lim edit tmp
+if gt p2 lim
+ret add lim 1
+end
+lv = get tmp 0
+if gt lv sub lim p2
+ret add lim 1
+end
+ret add p2 lv
+end
+if eq wt 5
+if gt add pos 4 lim
+ret add lim 1
+end
+ret add pos 4
+end
+ret add lim 1
+end
+
+fn bk_daemon_check_open_reply buf view uchar * to int
+n = len buf
+pos = ulong 0
+key = new ulong 1 0
+mlen = new ulong 1 0
+ikey = new ulong 1 0
+ival = new ulong 1 0
+while lt pos n bound 64
+p1 = bk_pb_decode_varint buf pos n edit key
+if gt p1 n
+ret 1
+end
+k = get key 0
+fnum = shr k 3
+wt = and k 7
+if and eq fnum 28 eq wt 2
+p2 = bk_pb_decode_varint buf p1 n edit mlen
+if gt p2 n
+ret 1
+end
+mv = get mlen 0
+if gt mv sub n p2
+ret 1
+end
+mend = add p2 mv
+ipos = p2
+got_id = ulong 0
+id_ok = false
+rep_off = ulong 0
+rep_len = ulong 0
+while lt ipos mend bound 64
+ip1 = bk_pb_decode_varint buf ipos mend edit ikey
+if gt ip1 mend
+ret 1
+end
+ik = get ikey 0
+ifn = shr ik 3
+iwt = and ik 7
+if and eq ifn 1 eq iwt 0
+ip2 = bk_pb_decode_varint buf ip1 mend edit ival
+if gt ip2 mend
+ret 1
+end
+got_id = 1
+id_ok = eq get ival 0 1
+ipos = ip2
+else
+if and eq ifn 2 eq iwt 2
+ip2 = bk_pb_decode_varint buf ip1 mend edit ival
+if gt ip2 mend
+ret 1
+end
+rv = get ival 0
+if gt rv sub mend ip2
+ret 1
+end
+rep_off = ip2
+rep_len = rv
+ipos = add ip2 rv
+else
+ipos = bk_pb_skip_field buf iwt ip1 mend
+if gt ipos mend
+ret 1
+end
+end
+end
+end
+if and eq got_id 1 id_ok
+if bk_has_exact view part buf rep_off rep_len bk_open_unrouted
+ret 69
+end
+if bk_has_exact view part buf rep_off rep_len bk_open_ok
+ret 0
+end
+ret 1
+end
+ret 2
+else
+pos = bk_pb_skip_field buf wt p1 n
+if gt pos n
+ret 1
+end
+end
+end
+ret 2
+end
+
+fn bk_connect_unix sock view uchar * to int
+slen = len sock
+if or eq slen 0 gt slen 106
+ret neg int 1
+end
+sun = new uchar 128 0
+put sun 0 1
+put sun 1 0
+for i ulong slen bound 108
+put sun add i 2 get sock i
+end
+put sun add slen 2 0
+fd = socknew bk_af_unix bk_sock_stream 0
+if lt fd 0
+ret neg int 1
+end
+if ne connect int fd sun 0 add slen 3 0
+c = fclose int fd
+ret neg int 1
+end
+ret int fd
+end
+
+fn bk_daemon_hello fd int wkey view uchar * to bool
+hb = new uchar 256 0
+put hb 0 8
+put hb 1 uchar bk_daemon_ver
+put hb 2 24
+put hb 3 2
+hlen = ulong 4
+wlen = len wkey
+if gt wlen 0
+if gt wlen 120
+wlen = 120
+end
+put hb hlen 34
+hlen = add hlen 1
+put hb hlen uchar wlen
+hlen = add hlen 1
+for i ulong wlen bound 120
+put hb add hlen i get wkey i
+end
+hlen = add hlen wlen
+end
+bk_pb_reset
+bk_pb_push 0
+bk_pb_push 0
+bk_pb_push 0
+bk_pb_push 0
+bk_pb_push 10
+bk_pb_varint hlen
+for i ulong hlen bound 256
+bk_pb_push get hb i
+end
+bk_pb_u32le 0 sub get bk_pblen 0 4
+if not bk_write_all fd view part bk_pb 0 get bk_pblen 0
+ret false
+end
+for wf ulong 32 bound 32
+kept = bk_read_daemon_frame fd
+if le kept 0
+ret false
+end
+if eq get bk_in 0 10
+ret true
+end
+end
+ret false
+end
+
+fn bk_daemon_send_open fd int pane view uchar * fpath view uchar * to int
+bk_tsp_reset
+bk_tsp_slice bk_open_j1
+bk_tsp_json_slice fpath
+bk_tsp_slice bk_open_j2
+if gt len pane 0
+bk_tsp_slice bk_open_jp
+bk_tsp_slice pane
+end
+bk_tsp_slice bk_open_j3_plain
+jlen = get bk_tsplen 0
+if gt jlen 7800
+ret 74
+end
+inner_len = add 3 add bk_varint_len jlen jlen
+bk_pb_reset
+bk_pb_push 0
+bk_pb_push 0
+bk_pb_push 0
+bk_pb_push 0
+note Kestrel daemon.proto Request.Open is field 36, a length-delimited
+note message. Encode the field number together with its wire type.
+bk_pb_varint or shl ulong 36 3 2
+bk_pb_varint inner_len
+bk_pb_push 8
+bk_pb_push 1
+bk_pb_push 18
+bk_pb_varint jlen
+for i ulong jlen bound 7800
+bk_pb_push get bk_tsp i
+end
+bk_pb_u32le 0 sub get bk_pblen 0 4
+if not bk_write_all fd view part bk_pb 0 get bk_pblen 0
+ret 74
+end
+for rf ulong 32 bound 32
+kept = bk_read_daemon_frame fd
+if le kept 0
+ret 74
+end
+res = bk_daemon_check_open_reply view part bk_in 0 ulong kept
+if ne res 2
+ret res
+end
+end
+ret 74
+end
+
+fn bk_open_daemon fd int pane view uchar * wkey view uchar * fpath_len ulong to int
+if not bk_daemon_hello fd wkey
+c = fclose fd
+sx_write 2 bk_err_open
+ret 74
+end
+res = bk_daemon_send_open fd pane view part bk_pbuf 0 fpath_len
+c = fclose fd
+if eq res 0
+sx_write 1 view part bk_pbuf 0 fpath_len
+sx_write 1 bk_md_nl
+ret 0
+end
+if eq res 69
+sx_write 2 bk_err_unrouted
+ret 69
+end
+sx_write 2 bk_err_open
+if eq res 74
+ret 74
+end
+ret 1
+end
+
+fn bk_open_run dir view uchar * has_target bool target view uchar * to int
+if or eq len dir 0 or gt len dir 3500 bk_has_dotdot dir
+ret 64
+end
+sock = new uchar 256 0
+pane = new uchar 64 0
+wkey = new uchar 128 0
+use_daemon = false
+slen = sx_env bk_env_wsock sock
+if eq slen 0
+use_daemon = true
+slen = sx_env bk_env_psock sock
+if eq slen 0
+slen = sx_env bk_env_ksock sock
+end
+if eq slen 0
+slen = sx_env bk_env_dsock sock
+end
+if eq slen 0
+sx_write 2 bk_err_open
+ret 69
+end
+end
+if gt slen 106
+sx_write 2 bk_err_open
+ret 74
+end
+plen = ulong 0
+wlen = ulong 0
+if use_daemon
+plen = sx_env bk_env_pane pane
+wlen = sx_env bk_env_wkey wkey
+else
+plen = sx_env bk_env_wpane pane
+end
+if gt plen 0
+if not bk_valid_uint view part pane 0 plen
+ret 64
+end
+end
+if and has_target not sx_equal target bk_contents_alias
+if not bk_resolve_exported target
+sx_write 2 bk_err
+ret 1
+end
+else
+bk_set_title bk_contents_name
+end
+erc = bk_export_silent dir
+if ne erc 0
+if eq erc 74
+sx_write 2 bk_err_exp
+end
+ret erc
+end
+fpath_len = bk_build_exp_path view part bk_title 0 get bk_titlelen 0
+if eq fpath_len 0
+sx_write 2 bk_err_open
+ret 74
+end
+fd = bk_connect_unix view part sock 0 slen
+if lt fd 0
+sx_write 2 bk_err_open
+ret 74
+end
+if use_daemon
+ret bk_open_daemon fd view part pane 0 plen view part wkey 0 wlen fpath_len
+end
+bk_tsp_reset
+bk_tsp_slice bk_open_j1
+bk_tsp_json_slice view part bk_pbuf 0 fpath_len
+bk_tsp_slice bk_open_j2
+if gt plen 0
+bk_tsp_slice bk_open_jp
+bk_tsp_slice view part pane 0 plen
+end
+bk_tsp_slice bk_open_j3
+if not bk_write_all fd view part bk_tsp 0 get bk_tsplen 0
+c = fclose fd
+sx_write 2 bk_err_open
+ret 74
+end
+got = ulong 0
+done = false
+while and lt got 4096 not done bound 4096
+r = read fd bk_in got sub 4096 got
+if lt r 0
+if eq r neg long 4
+continue
+end
+break
+end
+if eq r 0
+break
+end
+for k ulong ulong r bound 4096
+if eq get bk_in add got k 10
+done = true
+break
+end
+end
+got = add got ulong r
+end
+c = fclose fd
+if not bk_has_exact view part bk_in 0 got bk_open_ok
+sx_write 2 bk_err_open
+ret 1
+end
+sx_write 1 view part bk_pbuf 0 fpath_len
+sx_write 1 bk_md_nl
+ret 0
+end
+
+fn bk_collect_list scope ulong filt view uchar * md_link bool to ulong
+bk_out_reset
+bk_set_q filt
+put bk_scope 0 scope
+put bk_hits 0 0
+if md_link
+put bk_mode 0 16
+else
+put bk_mode 0 10
+end
+bk_index
+ret get bk_hits 0
+end
+
+fn bk_collect_search scope ulong q view uchar * lim ulong md_link bool to ulong
+bk_out_reset
+bk_set_q q
+put bk_scope 0 scope
+put bk_limit 0 lim
+put bk_hits 0 0
+if md_link
+put bk_mode 0 15
+else
+put bk_mode 0 12
+end
+bk_index
+ret get bk_hits 0
+end
+
+fn bk_mcp_list sc ulong filt view uchar * maxb ulong to long
+if gt sc 2
+ret neg long 2
+end
+bk_cap_reset
+bk_set_q filt
+put bk_scope 0 sc
+put bk_limit 0 maxb
+put bk_hits 0 0
+put bk_mode 0 17
+bk_index
+if eq get bk_hits 0 0
+ret neg long 1
+end
+ret long get bk_caplen 0
+end
+
+fn bk_mcp_show name view uchar * off ulong maxb ulong to long
+if eq len name 0
+ret neg long 2
+end
+bk_cap_reset
+bk_set_q_alias name
+put bk_offset 0 off
+put bk_limit 0 maxb
+put bk_hits 0 0
+put bk_mode 0 18
+bk_index
+if eq get bk_hits 0 0
+ret neg long 1
+end
+ret long get bk_caplen 0
+end
+
+fn bk_mcp_search query view uchar * maxb ulong to long
+if eq len query 0
+ret neg long 2
+end
+bk_cap_reset
+bk_set_q query
+put bk_limit 0 maxb
+put bk_hits 0 0
+put bk_mode 0 19
+bk_index
+if eq get bk_hits 0 0
+ret neg long 1
+end
+ret long get bk_caplen 0
+end
+
+fn bk_emit_tsp_flow to void
+bk_send_apc bk_tsp_open_flow
+bk_tsp_reset
+bk_tsp_slice bk_tsp_f1
+bk_tsp_json_slice view part bk_title 0 get bk_titlelen 0
+bk_tsp_slice bk_tsp_f2
+bk_tsp_json_slice view part bk_out 0 get bk_outlen 0
+bk_tsp_slice bk_tsp_f3
+bk_send_tsp_frame 1
+bk_send_apc bk_tsp_close_flow
+end
+
+fn bk_emit_tui_frame seq ulong init bool to void
+bk_tsp_reset
+if init
+bk_tsp_slice bk_tui_f1
+bk_tsp_json_slice view part bk_title 0 get bk_titlelen 0
+bk_tsp_slice bk_tui_f2
+bk_tsp_json_md_links view part bk_out 0 get bk_outlen 0
+bk_tsp_slice bk_tui_f3
+else
+bk_tsp_slice bk_tui_u1
+bk_tsp_u64 seq
+bk_tsp_slice bk_tui_u2
+bk_tsp_json_slice view part bk_title 0 get bk_titlelen 0
+bk_tsp_slice bk_tui_u3
+bk_tsp_json_md_links view part bk_out 0 get bk_outlen 0
+bk_tsp_slice bk_tui_u4
+end
+bk_send_tsp_frame seq
+end
+
+fn bk_find_key buf view uchar * key view uchar * dst edit uchar * cap ulong to ulong
+blen = len buf
+klen = len key
+if gt klen blen
+ret 0
+end
+for i ulong add sub blen klen 1 bound 16384
+ok = true
+for j ulong klen bound 32
+if ne get buf add i j get key j
+ok = false
+break
+end
+end
+if ok
+pos = add i klen
+while lt pos blen bound 32
+wsb = get buf pos
+if not or eq wsb 32 or eq wsb 9 eq wsb 58
+break
+end
+pos = add pos 1
+end
+if lt pos blen
+if eq get buf pos 34
+pos = add pos 1
+olen = ulong 0
+while lt pos blen bound 1024
+c = get buf pos
+if eq c 34
+ret olen
+end
+if and eq c 92 lt add pos 1 blen
+pos = add pos 1
+c = get buf pos
+end
+if lt olen cap
+put dst olen c
+olen = add olen 1
+end
+pos = add pos 1
+end
+end
+end
+end
+end
+ret 0
+end
+
+fn bk_cur_set kind ulong arg view uchar * to void
+put bk_cur_k 0 kind
+n = len arg
+if gt n bk_hist_slot
+n = bk_hist_slot
+end
+for i ulong n bound 256
+put bk_cur_arg i get arg i
+end
+put bk_cur_len 0 n
+end
+
+fn bk_hist_push to void
+ck = get bk_cur_k 0
+if eq ck 0
+ret
+end
+hn = get bk_hist_n 0
+if ge hn bk_hist_cap
+for i ulong sub bk_hist_cap 1 bound 16
+put bk_hist_k i get bk_hist_k add i 1
+ln = get bk_hist_len add i 1
+put bk_hist_len i ln
+dst_o = mul i bk_hist_slot
+src_o = mul add i 1 bk_hist_slot
+for j ulong ln bound 256
+put bk_hist_arg add dst_o j get bk_hist_arg add src_o j
+end
+end
+hn = sub bk_hist_cap 1
+end
+put bk_hist_k hn ck
+cl = get bk_cur_len 0
+put bk_hist_len hn cl
+base = mul hn bk_hist_slot
+for j ulong cl bound 256
+put bk_hist_arg add base j get bk_cur_arg j
+end
+put bk_hist_n 0 add hn 1
+end
+
+fn bk_tui_load_state kind ulong arg view uchar * to bool
+if eq kind 1
+if not bk_collect_show arg 0 0
+bk_set_title bk_err
+bk_out_reset
+bk_out_slice bk_err
+end
+bk_cur_set 1 arg
+ret true
+end
+if eq kind 2
+bk_set_title bk_lbl_ulist
+ig = bk_collect_list 1 bk_empty true
+bk_cur_set 2 bk_empty
+ret true
+end
+if eq kind 3
+bk_set_title bk_lbl_alist
+ig = bk_collect_list 2 bk_empty true
+bk_cur_set 3 bk_empty
+ret true
+end
+if eq kind 4
+bk_set_title bk_lbl_list
+ig = bk_collect_list 0 arg true
+bk_cur_set 4 arg
+ret true
+end
+if eq kind 5
+bk_set_title bk_lbl_search
+if eq bk_collect_search 0 arg 40 true 0
+bk_out_reset
+bk_out_slice bk_no_hits
+end
+bk_cur_set 5 arg
+ret true
+end
+ret false
+end
+
+fn bk_hist_pop to bool
+hn = get bk_hist_n 0
+if eq hn 0
+ret false
+end
+idx = sub hn 1
+put bk_hist_n 0 idx
+hk = get bk_hist_k idx
+hl = get bk_hist_len idx
+base = mul idx bk_hist_slot
+tmp = new uchar 256 0
+for j ulong hl bound 256
+put tmp j get bk_hist_arg add base j
+end
+ret bk_tui_load_state hk view part tmp 0 hl
+end
+
+fn bk_load_view_args start ulong md_link bool to int
+if eq sx_ac start
+if not bk_collect_show bk_user_doc 0 0
+ret 1
+end
+bk_cur_set 1 bk_user_doc
+ret 0
+end
+if sx_equal argview sx_arg start bk_user
+if eq sx_ac add start 1
+if not bk_collect_show bk_user_doc 0 0
+ret 1
+end
+bk_cur_set 1 bk_user_doc
+ret 0
+end
+if eq sx_ac add start 2
+if sx_equal argview sx_arg add start 1 bk_list
+bk_set_title bk_lbl_ulist
+ig = bk_collect_list 1 bk_empty md_link
+bk_cur_set 2 bk_empty
+ret 0
+end
+end
+ret 64
+end
+if sx_equal argview sx_arg start bk_agent
+if eq sx_ac add start 1
+if not bk_collect_show bk_agent_doc 0 0
+ret 1
+end
+bk_cur_set 1 bk_agent_doc
+ret 0
+end
+if eq sx_ac add start 2
+if sx_equal argview sx_arg add start 1 bk_list
+bk_set_title bk_lbl_alist
+ig = bk_collect_list 2 bk_empty md_link
+bk_cur_set 3 bk_empty
+ret 0
+end
+end
+ret 64
+end
+if sx_equal argview sx_arg start bk_a_tut
+if ne sx_ac add start 1
+ret 64
+end
+if not bk_collect_show bk_tut_doc 0 0
+ret 1
+end
+bk_cur_set 1 bk_tut_doc
+ret 0
+end
+if sx_equal argview sx_arg start bk_list
+if eq sx_ac add start 1
+bk_set_title bk_lbl_list
+ig = bk_collect_list 0 bk_empty md_link
+bk_cur_set 4 bk_empty
+ret 0
+end
+if eq sx_ac add start 2
+bk_set_title bk_lbl_list
+if eq bk_collect_list 0 argview sx_arg add start 1 md_link 0
+ret 1
+end
+bk_cur_set 4 argview sx_arg add start 1
+ret 0
+end
+ret 64
+end
+if sx_equal argview sx_arg start bk_show
+if ne sx_ac add start 2
+ret 64
+end
+if not bk_collect_show argview sx_arg add start 1 0 0
+ret 1
+end
+bk_cur_set 1 argview sx_arg add start 1
+ret 0
+end
+if sx_equal argview sx_arg start bk_search
+if ne sx_ac add start 2
+ret 64
+end
+if eq sx_z argview sx_arg add start 1 0
+ret 64
+end
+bk_set_title bk_lbl_search
+if eq bk_collect_search 0 argview sx_arg add start 1 40 md_link 0
+ret 1
+end
+bk_cur_set 5 argview sx_arg add start 1
+ret 0
+end
+ret 64
+end
+
+fn bk_tui_handle_event ev view uchar * to int
+evk = new uchar 32 0
+evlen = bk_find_key ev bk_k_ev evk 32
+nid = new uchar 32 0
+idlen = bk_find_key ev bk_k_id nid 32
+val = new uchar 512 0
+vlen = bk_find_key ev bk_k_val val 512
+if and sx_equal view part evk 0 evlen bk_ev_change sx_equal view part nid 0 idlen bk_id_qbox
+if sx_equal view part val 0 vlen view part bk_last_q 0 get bk_last_qlen 0
+ret 0
+end
+clq = vlen
+if gt clq 256
+clq = 256
+end
+for qi ulong clq bound 256
+put bk_last_q qi get val qi
+end
+put bk_last_qlen 0 clq
+if eq vlen 0
+if ne get bk_cur_k 0 2
+bk_hist_push
+end
+ig = bk_tui_load_state 2 bk_empty
+ret 1
+end
+if ne get bk_cur_k 0 5
+bk_hist_push
+end
+ig = bk_tui_load_state 5 view part val 0 vlen
+ret 1
+end
+act = new uchar 64 0
+alen = bk_find_key ev bk_k_act act 64
+if eq alen 0
+ret 0
+end
+if sx_equal view part act 0 alen bk_act_quit
+ret 2
+end
+if sx_equal view part act 0 alen bk_act_back
+if bk_hist_pop
+ret 1
+end
+ret 0
+end
+if sx_equal view part act 0 alen bk_act_user
+bk_hist_push
+ig = bk_tui_load_state 1 bk_user_doc
+ret 1
+end
+if sx_equal view part act 0 alen bk_a_tut
+bk_hist_push
+ig = bk_tui_load_state 1 bk_tut_doc
+ret 1
+end
+if sx_equal view part act 0 alen bk_act_agent
+bk_hist_push
+ig = bk_tui_load_state 1 bk_agent_doc
+ret 1
+end
+if sx_equal view part act 0 alen bk_act_ul
+bk_hist_push
+ig = bk_tui_load_state 2 bk_empty
+ret 1
+end
+if sx_equal view part act 0 alen bk_act_al
+bk_hist_push
+ig = bk_tui_load_state 3 bk_empty
+ret 1
+end
+if sx_equal view part act 0 alen bk_act_link
+if eq vlen 0
+ret 0
+end
+off_v = ulong 0
+if bk_prefix view part val 0 vlen bk_om_scheme
+off_v = len bk_om_scheme
+end
+bk_hist_push
+ig = bk_tui_load_state 1 view part val off_v sub vlen off_v
+ret 1
+end
+if or sx_equal view part act 0 alen bk_act_search sx_equal view part act 0 alen bk_act_submit
+if eq vlen 0
+if ne get bk_cur_k 0 2
+bk_hist_push
+end
+ig = bk_tui_load_state 2 bk_empty
+ret 1
+end
+if ne get bk_cur_k 0 5
+bk_hist_push
+end
+ig = bk_tui_load_state 5 view part val 0 vlen
+ret 1
+end
+if sx_equal view part act 0 alen bk_act_escape
+if bk_hist_pop
+ret 1
+end
+ig = bk_tui_load_state 1 bk_user_doc
+ret 1
+end
+ret 0
+end
+
+fn bk_tui_run to int
+put bk_cur_k 0 0
+put bk_cur_len 0 0
+put bk_hist_n 0 0
+put bk_last_qlen 0 0
+rc = bk_load_view_args 3 true
+if ne rc 0
+if eq rc 1
+sx_write 2 bk_err
+end
+ret rc
+end
+bk_send_apc bk_tsp_open_tui
+bk_send_apc bk_tsp_css_tui
+put bk_seq 0 1
+bk_emit_tui_frame 1 true
+one = new uchar 1 0
+in_apc = ulong 0
+prev_esc = ulong 0
+put bk_inlen 0 0
+for step ulong 200000 bound 200000
+r = read 0 one 0 1
+if le r 0
+break
+end
+b = get one 0
+if eq in_apc 0
+if eq prev_esc 1
+put bk_inlen 0 0
+prev_esc = 0
+if eq b 95
+in_apc = 1
+continue
+end
+end
+if eq b 27
+prev_esc = 1
+continue
+end
+if or eq b 113 or eq b 81 or eq b 3 eq b 4
+break
+end
+else
+if eq prev_esc 1
+prev_esc = 0
+if eq b 92
+in_apc = 0
+ev_rc = bk_tui_handle_event view part bk_in 0 get bk_inlen 0
+put bk_inlen 0 0
+if eq ev_rc 2
+break
+end
+if eq ev_rc 1
+ns = add get bk_seq 0 1
+put bk_seq 0 ns
+bk_emit_tui_frame ns false
+end
+continue
+end
+end
+if eq b 27
+prev_esc = 1
+continue
+end
+cur = get bk_inlen 0
+if lt cur bk_cap_in
+put bk_in cur b
+put bk_inlen 0 add cur 1
+end
+end
+end
+bk_send_apc bk_tsp_close_tui
+ret 0
+end
+
+fn bk_run to int
+put bk_mode 0 0
+put bk_hits 0 0
+put bk_query 0 3
+if eq sx_ac 2
+sx_write 1 bk_hint
+ret 0
+end
+if sx_equal argview sx_arg 2 bk_export_cmd
+if ne sx_ac 4
+ret 64
+end
+ret bk_export_run argview sx_arg 3
+end
+if sx_equal argview sx_arg 2 bk_open_cmd
+if eq sx_ac 4
+ret bk_open_run argview sx_arg 3 false bk_empty
+end
+if eq sx_ac 5
+ret bk_open_run argview sx_arg 3 true argview sx_arg 4
+end
+ret 64
+end
+if sx_equal argview sx_arg 2 bk_tsp_cmd
+trc = bk_load_view_args 3 false
+if ne trc 0
+if eq trc 1
+sx_write 2 bk_err
+end
+ret trc
+end
+bk_emit_tsp_flow
+ret 0
+end
+if sx_equal argview sx_arg 2 bk_tui_cmd
+ret bk_tui_run
+end
+if sx_equal argview sx_arg 2 bk_user
+if eq sx_ac 3
+put bk_mode 0 5
+else
+if eq sx_ac 4
+if sx_equal argview sx_arg 3 bk_list
+put bk_mode 0 7
+else
+ret 64
+end
+else
+ret 64
+end
+end
+else
+if sx_equal argview sx_arg 2 bk_agent
+if eq sx_ac 3
+put bk_mode 0 6
+else
+if eq sx_ac 4
+if sx_equal argview sx_arg 3 bk_list
+put bk_mode 0 8
+else
+ret 64
+end
+else
+ret 64
+end
+end
+else
+if sx_equal argview sx_arg 2 bk_list
+if eq sx_ac 4
+put bk_mode 0 4
+else
+if ne sx_ac 3
+ret 64
+end
+end
+else
+if ne sx_ac 4
+ret 64
+end
+if sx_equal argview sx_arg 2 bk_show
+if sx_equal argview sx_arg 3 bk_a_tut
+if not bk_collect_show argview sx_arg 3 0 0
+sx_write 2 bk_err
+ret 1
+end
+sx_write 1 view part bk_out 0 get bk_outlen 0
+ret 0
+end
+put bk_mode 0 1
+else
+if not sx_equal argview sx_arg 2 bk_search
+ret 64
+end
+if eq sx_z argview sx_arg 3 0
+ret 64
+end
+put bk_mode 0 2
+end
+end
+end
+end
+bk_index
+if eq get bk_hits 0 0
+sx_write 2 bk_err
+ret 1
+end
+ret 0
+end

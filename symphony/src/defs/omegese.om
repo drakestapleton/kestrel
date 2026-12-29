@@ -1,0 +1,123 @@
+note SPDX-License-Identifier: MIT
+note Code mode only emits complete compiler-checked native programs.
+text oc_code "code"
+text oc_repair "repair"
+text oc_check "check"
+text oc_slash "/code "
+text oc_slash_check "/check "
+text oc_opt_exit "--expect-exit"
+text oc_opt_stdout "--expect-stdout"
+text oc_opt_input "--input"
+text oc_opt_line "--expect-line"
+text oc_opt_call "--call"
+text oc_call_main "\nfn main to int\nret "
+text oc_call_end "\nend\n"
+text oc_call_missing "Missing requested function or canonical entry point"
+text oc_call_failed " in function check "
+text oc_entry "main"
+global oc_calls ulong *
+global oc_calls_n ulong 1
+global oc_call_data uchar *
+global oc_call_n ulong 1
+text oc_help "Omegese · compiler-checked OM-2\n  symphony code [checks] 'task'                generate source on stdout\n  symphony repair [checks] 'task' < file.om    diagnose and repair\n  symphony check [checks] < file.om            check without a model\nChecks: --input TEXT, --expect-exit N, --expect-stdout TEXT, --expect-line TEXT, --call 'FN ARGS' --expect-exit N.\nRepeat --input followed by expectations to add cases. Default exit is 0 for output checks.\nExecution requires an explicit expectation; only isolated Linux ARM64 stdio is allowed.\n"
+text oc_env "OMC="
+text oc_omc "/.local/bin/omc"
+text oc_env_diag "OMC_DIAGNOSTICS=2"
+text oc_agent "--agent"
+text oc_explain "explain"
+text oc_proc "/proc/"
+text oc_fd "/fd/"
+text oc_tmp "/tmp"
+text oc_name "symphony-omegese"
+text oc_flags "\",\"stream\":false,\"temperature\":0,\"enable_thinking\":false,\"max_tokens\":1536,\"messages\":[{\"role\":\"user\",\"content\":\""
+text oc_not_pinned "Cannot verify the pinned Omega compiler. Check OMC or ~/.local/bin/omc."
+text oc_io "Could not run the compiler or read its result."
+text oc_unusable "Return just one complete .om program, starting with om2, containing fn main to int. No fences, prose or command directives."
+text oc_missing "omc did not emit a Linux ARM64 executable. Include fn main to int."
+text oc_isolation "The isolated check could not run or was stopped. No unsandboxed fallback."
+text oc_wrong_exit "Wrong exit status. Observed "
+text oc_wrong_stdout "Standard output did not match the requested bytes."
+text oc_need " expected "
+text oc_stop "No verified Omegese program. Nothing was saved.\n"
+text oc_limit "Request and source exceed the current 65536-byte request buffer."
+text oc_decline "Unable to generate an Omegese candidate. Check the local model."
+text oc_good "omc: compiled · behavior not tested\n"
+text oc_pass "omc: compiled · isolated check passed\n"
+text oc_retry_msg "omc: requesting repair after: "
+text oc_full "fn main to int"
+text oc_module "This file is a library or a different target. Keep it intact and use /ask for review; automatic repair requires a standalone Linux program."
+text oc_checked "Compiled with omc. Behavior not tested."
+text oc_case_msg " in case "
+text oc_mark "om2\n"
+text oc_for_hint "\nfor i int n declares i. Never initialize i before for. Loop indices are 0 through n-1. For 1 through n use x = add i 1. Use for i ulong ulong n if n is a nonnegative long."
+text oc_loop_words "loop|sum|range|iterate|through|integers|product|squares|factorial"
+text oc_while_words "while|iterative|repeatedly|until|iteration"
+text oc_byte_words "stdin|byte|bytes|buffer|ascii|characters|stream|read"
+text oc_transform_words "write|stdout|replace|convert|transform|copy|emit|output|print|reverse|move|rotate"
+text oc_nostdout "exit code|exit status|return the count|returns the count"
+text oc_literal_words "greeting|hello|literal|message"
+text oc_om2 "om2"
+text oc_note "note "
+text oc_fn "fn "
+text oc_text "text "
+text oc_const "const "
+text oc_struct "struct "
+text oc_global "global "
+text oc_target "target a64linux"
+text oc_other_target "target "
+text oc_backtick "```"
+text oc_marker ".om"
+text oc_topics "omega|omegese|omc|om2"
+text oc_verbs "write|generate|create|implement|produce|translate|port|build|make|rewrite|convert"
+text oc_things "program|implementation|function|source|script|executable|code"
+text oc_reading "explain|describe|compare|understand|diagnose|review|explanation|pseudocode"
+text oc_fragments "snippet|expression|header|fragment|signature"
+text oc_line_only "one line of code|single line of code|one-line expression|just the line|just the function|only the function|function only|without main|no main|no program"
+text oc_targets "to omegese|to omega|into omegese|into omega|to om2|into om2|in omegese|in omega|as omegese|as an omegese"
+text oc_translate "translate|port|convert|rewrite"
+text oc_foreign "python|rust|javascript|typescript|ruby|swift|golang|cpp|java|lua|shell|bash|html|sql|julia|mojo|csharp|scala|kotlin|c|go|php|zig|haskell|perl"
+text oc_outputs "print|output|stdout|decimal|display|prints|printing"
+text oc_numbers "decimal|count|integer|number|total|sum|length|product|integers"
+text oc_no_output "no output|nothing to stdout|do not print|without printing|no stdout"
+text oc_print_fn "fn print_num "
+text oc_print_call "print_num"
+text oc_print_guide "The runtime supplies fn print_num x ulong to int. End main with ret print_num total for a ulong, or ret print_num ulong total for an int. This prints a decimal line and returns 0. Do not implement print_num.\n"
+text oc_buffers "array|arrays|read|buffer|input|byte|bytes|slice|slices|stdin|characters|string|count"
+text oc_rule "You are Symphony, an Omegese (Omega OM-2) coding assistant. Default to Omegese when writing programs. Read other languages accurately and explain them normally. For Omegese use only the following real omc syntax.\n"
+text oc_guide "One statement per line. Optional indentation. No braces, parentheses, commas, colons, semicolons, infix operators, let, var, return, imports, printf or built-in print. Comments: note TEXT. Start with om2. Declare text/const/global before all functions. Functions use fn NAME ARG TYPE ARG TYPE to TYPE, end, called as NAME VALUE VALUE. No recursion. main has no parameters and returns int. Local assignment NAME = expression also introduces the name. Use ret, if CONDITION, else, end. Operators FIRST with fixed arity: add sub mul div rem eq ne lt le gt ge and or xor shl shr. mul add x 1 2 means (x+1)*2. Both sides of and/or evaluate. No implicit conversions. Type a standalone literal: x = int 5. Explicit cast: int x, ulong x, uchar x; never cast bool. Use int or long for signed, uint or ulong unsigned. for i int n counts 0 to n-1. while lt i n bound 1000000 requires manual increment. Each block ends with end. Names created in a block stay local. Outer-function locals: a = new uchar 128 0; put a i value; x = get a i. len a is ulong. Text is read-only bytes. read/write FD BUF OFFSET COUNT returns long; always bind result. Byte values are numbers. Do not invent words.\n"
+text oc_example_title "Example (syntax, not the task):\n"
+text oc_fixed_for "A for loop declares its own index. Match its type to the iteration count, for example: for i ulong ulong n"
+text oc_duplicate "Use each name once. For 'for i int n' delete any previous 'i = int 0'."
+text oc_case_type "s_for: type mismatch"
+text oc_instruction "\nTask follows. Produce only one complete executable Omegese .om file. No markdown, prose or shell. Keep requested behavior, inputs and function names. Never hardcode test answers. Include fn main to int and finish each block with end. Use note for comments.\n"
+text oc_original "\nOriginal request and data:\n"
+text oc_bad_source "\nPrevious candidate, for correction:\n"
+text oc_fix_error "\nCompiler or test feedback:\n"
+text oc_tip "\nCompiler guidance: "
+text oc_fix_tail "\nCorrect the error without dropping functionality. Output the full source only.\n"
+text oc_q_label "\nUser request:\n"
+text oc_k_fix "fix"
+text oc_empty ""
+global oc_mode ulong 1
+global oc_task uchar 65536
+global oc_task_n ulong 1
+global oc_test ulong 1
+global oc_expected ulong 1
+global oc_input uchar 65536
+global oc_input_n ulong 1
+global oc_output uchar 65536
+global oc_output_n ulong 1
+global oc_match_out ulong 1
+global oc_diag uchar 4096
+global oc_diag_n ulong 1
+global oc_pinned int 1
+global oc_repairing ulong 1
+global oc_initial uchar 65536
+global oc_initial_n ulong 1
+global oc_cli_mode ulong 1
+global oc_force ulong 1
+global oc_actual uchar 65536
+global oc_cases ulong *
+global oc_cases_n ulong 1
+global oc_samples uchar *
+global oc_samples_n ulong 1

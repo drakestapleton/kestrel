@@ -1,0 +1,55 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+note Kestrel uses the local router so a cold backend can load on demand.
+note The companion can save completed turns in its private local directory.
+const ks_port ulong 18090
+const ks_coder_wait long 600000000000
+text ks_coder_arch "qwen2"
+text ks_port_env "SYM_BACKEND_PORT="
+text ks_owner "owned_by"
+text ks_engine "omega-native"
+text ks_universal "omega-universal"
+text ks_gpu_owner "omega-gb10-gpu"
+text ks_q4_route "qwen4-35b-a3b-nvfp4"
+text ks_q4_reply "qwen4_moe_text"
+text ks_model_key "model"
+text ks_reason "finish_reason"
+text ks_role "role"
+text ks_assistant "assistant"
+text ks_stop "stop"
+text ks_standalone "kestrel"
+text ks_bridge "kestrel-acp"
+text ks_ask "ask"
+text ui_stdin_ask "ask-stdin"
+text ui_ask_shell "--shell"
+text ui_ask_status "--status"
+text ui_ask_out "--out"
+text ui_ask_last "--last"
+text ui_ask_bash "bash"
+text ks_connect_error "Local Omega is unavailable. Start your local AI service, then use /retry."
+text ks_wrong_error "The local model changed or returned an incomplete reply. Start a new chat to reconnect."
+text ks_size_error "This turn exceeds the message format. Shorten the prompt or start a new chat."
+text ks_cancelled "Stopped. No changes were made to the conversation."
+text ks_title "Symphony"
+text ks_idle_model "Omega offline"
+global ks_model uchar 256
+global ks_model_n ulong 1
+global ks_acp ulong 1
+global ks_session ulong 1
+global ks_history uchar *
+global ks_buffer uchar *
+global ks_offsets ulong *
+global ks_owner_id ulong *
+global ks_used ulong 1
+global ks_count ulong 1
+global ks_worker int 1
+global ks_payload ulong 1
+global ks_isolated ulong 1
+text ks_wait_label "Omega · connecting"
+global ks_file int 1
+global ks_reader int 1
+global ks_wait uchar 4
+global ks_query uchar 65536
+global ks_query_n ulong 1
+global ks_result uchar 65536
+global ks_result_n ulong 1

@@ -1,0 +1,479 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+note The transport parser reuses Symphony's strict JSON routines. An APC in a
+note clipboard paste is text. A frame is actionable only for the active editor.
+global ui_obj ulong 2
+text ui_esc_key "27u"
+text ui_return_key "13u"
+text ui_break_key "99;5u"
+text ui_ctrl_d_key "100;5u"
+text ui_next_line "13;2u"
+
+fn ui_match key view uchar * target view uchar * to bool
+  if ne protocols_obj_find get ui_obj 0 get ui_obj 1 key 1
+    ret false
+  end
+  sz = protocols_unescape_into_str1 get protocols_span 0 get protocols_span 1 0 1
+  if lt sz 0
+    ret false
+  end
+  ret protocols_eq_str1 target
+end
+
+fn ui_object_number key view uchar * to long
+  if ne protocols_obj_find get ui_obj 0 get ui_obj 1 key 1
+    ret -1
+  end
+  ret protocols_parse_nonneg_int get protocols_span 0 get protocols_span 1
+end
+
+fn ui_object_text to long
+  if ne protocols_obj_find get ui_obj 0 get ui_obj 1 protocols_t_text 1
+    ret -1
+  end
+  start = get protocols_span 0
+  limit = get protocols_span 1
+  if or ge start limit ne get protocols_line start 34
+    ret -1
+  end
+  buf = new uchar 65536 0
+  n = atlas_json_decode_str protocols_line start limit buf
+  if lt n 0
+    ret -1
+  end
+  if not ks_valid view part buf 0 ulong n
+    ret -1
+  end
+  for i ulong ulong n
+    put ui_event_text i get buf i
+  end
+  ret n
+end
+
+global ui_event_text uchar 65536
+fn ui_apply_edit to void
+  size = ui_object_number ui_len
+  lo = ui_object_number ui_from
+  hi = ui_object_number ui_to
+  caret = ui_object_number ui_caret
+  if or or lt size 0 lt lo 0 or lt hi lo or gt hi size lt caret 0
+    ret
+  end
+  if ne ulong size ui_utf16 get ui_count 0
+    put ui_changed 0 1
+    ret
+  end
+  x = ui_byte_offset ulong lo
+  y = ui_byte_offset ulong hi
+  n = ui_object_text
+  if or lt n 0 or lt x 0 lt y 0
+    ret
+  end
+  if ui_splice ulong x ulong y view part ui_event_text 0 ulong n
+    cursor_pos = ui_byte_offset ulong caret
+    if ge cursor_pos 0
+      put ui_offset 0 ulong cursor_pos
+    end
+  end
+end
+
+fn ui_handle_event to void
+  if eq get ui_surface 0 0
+    ret
+  end
+  total = get ui_apc_n 0
+  if le total len ui_event
+    ret
+  end
+  if not sx_equal view part ui_apc 0 len ui_event ui_event
+    ret
+  end
+  n = sub total len ui_event
+  for j ulong n
+    put protocols_line j get ui_apc add len ui_event j
+  end
+  pos = protocols_json_validate n
+  if lt pos 0
+    ret
+  end
+  put ui_obj 0 ulong pos
+  put ui_obj 1 n
+  if not ui_match ui_sf ui_sid
+    ret
+  end
+  if ne get pick_visible 0 0
+    pick_event
+    ret
+  end
+  if ui_match ui_ev ui_action
+    if work_action work_accept_act
+      work_click true
+      ret
+    end
+    if work_action work_reject_act
+      work_click false
+      ret
+    end
+    if ui_match ui_act ui_stop
+      ui_stop_request
+      ret
+    end
+    if ui_match ui_act ui_submit
+      ui_enter
+      ret
+    end
+    if ui_match ui_act ui_model_action
+      pick_show false
+    end
+    ret
+  end
+  if not ui_match atlas_k_id ui_input
+    ret
+  end
+  if ui_match ui_ev ui_send
+    size = ui_object_text
+    if gt size 0
+      ui_send_text view part ui_event_text 0 ulong size
+    end
+    ret
+  end
+  if ui_match ui_ev ui_edit
+    ui_apply_edit
+  end
+end
+
+fn ui_insert c uchar to void
+  n = get ui_count 0
+  pos = get ui_offset 0
+  if ge n len ui_typed
+    put ui_bad 0 1
+    ret
+  end
+  for i ulong sub n pos
+    k = sub n i
+    put ui_typed k get ui_typed sub k 1
+  end
+  put ui_typed pos c
+  put ui_count 0 add n 1
+  put ui_offset 0 add pos 1
+  put ui_changed 0 1
+end
+
+fn ui_normal c uchar to void
+  if ne get pick_visible 0 0
+    if or eq c 3 eq c 4
+      pick_hide false
+    end
+    if or eq c 10 eq c 13
+      pick_hide true
+    end
+    ret
+  end
+  pos = get ui_offset 0
+  if ne get ui_paste 0 0
+    if eq c 13
+      ui_insert 10
+    else
+      if or ge c 32 or eq c 10 eq c 9
+        ui_insert c
+      end
+    end
+    ret
+  end
+  if or eq c 13 eq c 10
+    ui_enter
+    ret
+  end
+  if eq c 3
+    ui_stop_request
+    ret
+  end
+  if eq c 4
+    if eq get ui_count 0 0
+      put ui_done 0 1
+    else
+      del = ui_splice pos ui_right_char ui_blank
+    end
+    ret
+  end
+  if eq c 21
+    ui_empty
+    ret
+  end
+  if or eq c 127 eq c 8
+    del = ui_splice ui_left_char pos ui_blank
+    ret
+  end
+  if eq c 1
+    put ui_offset 0 0
+    put ui_changed 0 1
+    ret
+  end
+  if eq c 5
+    put ui_offset 0 get ui_count 0
+    put ui_changed 0 1
+    ret
+  end
+  if ge c 32
+    ui_insert c
+  end
+end
+
+fn ui_control seq view uchar * to void
+  if sx_equal seq ui_endpaste
+    put ui_paste 0 0
+    ret
+  end
+  if ne get ui_paste 0 0
+    ret
+  end
+  if sx_equal seq ui_startpaste
+    put ui_paste 0 1
+    ret
+  end
+  if or sx_equal seq ui_break_key sx_equal seq ui_esc_key
+    ui_stop_request
+    ret
+  end
+  if ne get pick_visible 0 0
+    if sx_equal seq ui_return_key
+      pick_hide true
+    end
+    ret
+  end
+  if sx_equal seq ui_ctrl_d_key
+    ui_normal 4
+    ret
+  end
+  if sx_equal seq ui_return_key
+    ui_enter
+    ret
+  end
+  if sx_equal seq ui_next_line
+    ui_insert 10
+    ret
+  end
+  if sx_equal seq ui_arrow_up
+    ok = ui_splice 0 get ui_count 0 view part ks_query 0 get ks_query_n 0
+    ret
+  end
+  if sx_equal seq ui_arrow_down
+    ui_empty
+    ret
+  end
+  if sx_equal seq ui_arrow_left
+    put ui_offset 0 ui_left_char
+    put ui_changed 0 1
+  end
+  if sx_equal seq ui_arrow_right
+    put ui_offset 0 ui_right_char
+    put ui_changed 0 1
+  end
+  if sx_equal seq ui_home
+    ui_normal 1
+  end
+  if sx_equal seq ui_endkey
+    ui_normal 5
+  end
+  if sx_equal seq ui_del
+    del = ui_splice get ui_offset 0 ui_right_char ui_blank
+  end
+end
+
+fn ui_feed c uchar to void
+  state = get ui_escape 0
+  if eq state 3
+    if eq c 27
+      put ui_escape 0 4
+    else
+      n = get ui_apc_n 0
+      if lt n len ui_apc
+        put ui_apc n c
+      end
+      put ui_apc_n 0 add n 1
+    end
+    ret
+  end
+  if eq state 4
+    if eq c 92
+      put ui_escape 0 0
+      if le get ui_apc_n 0 len ui_apc
+        ui_handle_event
+      end
+    else
+      put ui_escape 0 3
+      put ui_apc_n 0 add len ui_apc 1
+    end
+    ret
+  end
+  if eq c 27
+    if eq state 1
+      ui_stop_request
+    end
+    put ui_escape 0 1
+    ret
+  end
+  if eq state 1
+    put ui_escape 0 0
+    if eq c 91
+      put ui_escape 0 2
+      put ui_seq_len 0 0
+      ret
+    end
+    if and eq c 95 eq get ui_paste 0 0
+      put ui_escape 0 3
+      put ui_apc_n 0 0
+      ret
+    end
+    if or eq c 13 eq c 10
+      ui_insert 10
+    end
+    ret
+  end
+  if eq state 2
+    n = get ui_seq_len 0
+    if lt n len ui_rawseq
+      put ui_rawseq n c
+    end
+    put ui_seq_len 0 add n 1
+    if and ge c 64 le c 126
+      put ui_escape 0 0
+      if lt n len ui_rawseq
+        ui_control view part ui_rawseq 0 add n 1
+      end
+    end
+    ret
+  end
+  ui_normal c
+end
+
+fn ui_redraw to void
+  if or eq get ui_changed 0 0 ne get ui_paste 0 0
+    ret
+  end
+  if not ks_valid view part ui_typed 0 get ui_count 0
+    ret
+  end
+  if eq get ui_surface 0 0
+    ui_tty_draw
+  else
+    ui_start_frame
+    ui_editor
+    ui_flush
+  end
+end
+
+fn ui_poll to bool
+  fds = new uchar 16 0
+  put fds 4 1
+  size = ulong 8
+  if ne get ks_worker 0 0
+    size = ulong 16
+    for i ulong 4
+      put fds add i 8 uchar and 255 shr ulong get ks_reader 0 mul i 8
+    end
+    put fds 12 1
+  end
+  timeout = long -1
+  if eq get ui_escape 0 1
+    timeout = 50000000
+  end
+  r = pollfds fds 0 size timeout
+  if eq r -4
+    ret true
+  end
+  if lt r 0
+    ret false
+  end
+  if eq r 0
+    put ui_escape 0 0
+    ui_stop_request
+    ui_redraw
+    ret true
+  end
+  if ne get fds 14 0
+    total = kst_receive_progress
+    if gt total 0
+      ui_stream_prefix ulong total
+    else
+      if eq total -4
+        ret true
+      end
+      check = ui_probing
+      rc = ks_end lt total 0
+      if lt total 0
+        rc = 74
+      end
+      if check
+        ui_available
+      else
+        ui_replied true rc
+      end
+    end
+  end
+  if ne get fds 6 0
+    count = read 0 ui_inputbuf 0 len ui_inputbuf
+    if eq count -4
+      ret true
+    end
+    if le count 0
+      ret false
+    end
+    for i ulong ulong count
+      ui_feed get ui_inputbuf i
+      if ne get ui_done 0 0
+        ret false
+      end
+    end
+    ui_redraw
+  end
+  ret true
+end
+
+fn ui_interactive force int to int
+  put tools_reviewed 0 1
+  value = new uchar 4096 0
+  if or eq force 1 and eq force 0 gt sx_env ui_env value 0
+    put ui_surface 0 1
+    put kst_enable 0 1
+  end
+  if not ui_raw
+    sx_write 2 ui_bad_tty
+    ret 64
+  end
+  dir = cwd ui_tty_label 0 len ui_tty_label
+  if gt dir 1
+    if ks_valid view part ui_tty_label 0 sub ulong dir 1
+      put ui_tty_n 0 sub ulong dir 1
+    end
+  end
+  ready = ks_spawn 0
+  ui_ansi ui_paste_on
+  ui_report ui_osc_idle
+  if ne get ui_surface 0 0
+    bk_send_apc ui_hello
+    bk_send_apc ui_open
+    ui_welcome false
+  else
+    ui_wordmark
+    ui_tty_draw
+  end
+  while ui_poll bound 9223372036854775807
+  end
+  if ne get ks_worker 0 0
+    code = ks_end true
+  end
+  ui_report ui_osc_clear
+  if ne get ui_surface 0 0
+    bk_send_apc ui_close
+  else
+    ui_line_reset
+    ui_ansi ui_plain
+    ui_ansi ui_show
+  end
+  ui_ansi ui_paste_off
+  if not ui_restore
+    ret 74
+  end
+  ret 0
+end

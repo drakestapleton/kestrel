@@ -1,0 +1,282 @@
+note SPDX-License-Identifier: MIT
+note Derive IDs from the pinned UNCOL table, skipping its heading.
+fn cv_id name view uchar * to ulong
+row = ulong 0
+start = ulong 0
+for i ulong len uf_builtin_langs
+v = get uf_builtin_langs i
+if eq v 10
+row = add row 1
+start = add i 1
+end
+if eq v 9
+if eq sub i start len name
+if sx_equal view part uf_builtin_langs start sub i start name
+ret row
+end
+end
+end
+end
+ret 0
+end
+
+fn cv_compile to int
+if ne get sx_skip 0 0
+ret sx_exec cv_exe
+end
+path = new uchar 4096 0
+n = sx_env cv_path path
+if eq n 0
+r = readlnk cv_exe 0 len cv_exe path 0 len path
+if or le r 0 ge r long len path
+ret 69
+end
+n = ulong r
+while gt n 0 bound 4096
+if eq get path sub n 1 47
+break
+end
+n = sub n 1
+end
+if gt add n len cv_omc len path
+ret 69
+end
+for i ulong len cv_omc
+put path add n i get cv_omc i
+end
+n = add n len cv_omc
+end
+rc = sx_exec view part path 0 n
+sx_write 2 cv_compiler
+ret rc
+end
+
+fn cv_read to bool
+pos = ulong 0
+while true bound 9223372036854775807
+if not uf_ens_src add pos 65537
+ret false
+end
+n = read 0 uf_src pos 65536
+if eq n 0
+put uf_slen 0 pos
+ret true
+end
+if lt n 0
+ret false
+end
+pos = add pos ulong n
+end
+ret false
+end
+
+fn cv_spec path view uchar * to bool
+if or eq len path 0 gt len path 4095
+ret false
+end
+fd = int fopen path 0 len path 34816 0
+if lt fd 0
+ret false
+end
+n = ulong 0
+while true bound 9223372036854775807
+if not uf_ens_spec add n 4096
+break
+end
+k = read fd uf_spec_buf n 4096
+if eq k 0
+put uf_spec_len 0 n
+c = fclose fd
+ret eq uf_load_lang_spec UF_OK
+end
+if lt k 0
+break
+end
+n = add n ulong k
+end
+c = fclose fd
+ret false
+end
+
+fn cv_run to int
+if lt sx_ac 3
+ret 64
+end
+pos = ulong 3
+lang = cv_id argview sx_arg 2
+if sx_equal argview sx_arg 2 cv_custom
+if lt sx_ac 4
+ret 64
+end
+if not cv_spec argview sx_arg 3
+sx_write 2 cv_no
+ret 65
+end
+lang = UF_LANG_CUSTOM
+pos = 4
+else
+if sx_equal argview sx_arg 2 cv_list
+if ne sx_ac 3
+ret 64
+end
+ret uf_write_langs 1
+end
+if or eq lang 0 gt lang UF_LANG_COUNT
+sx_write 2 cv_no
+ret 64
+end
+end
+if gt sx_ac pos
+if or ne sx_ac add pos 1 not sx_equal argview sx_arg pos cv_build
+ret 64
+end
+end
+if not cv_read
+ret 74
+end
+put uf_cfg 0 UF_CUDA_SCALAR
+put uf_cfg 1 UF_LEAN_AUTO
+rc = uf_lower lang
+if ne rc UF_OK
+uf_write_err 2
+ret int rc
+end
+if ne get uf_st 2 UF_OUT_OM2
+sx_write 2 cv_non
+ret 65
+end
+if eq sx_ac pos
+cv_emit 1
+ret 0
+end
+fd = int memfd sx_label 0 len sx_label 1
+if lt fd 0
+ret 74
+end
+cv_emit fd
+if lt fseek fd 0 0 0
+ret 74
+end
+if lt dupfd fd 0 0 0
+ret 74
+end
+ret cv_compile
+end
+
+fn cv_start path view uchar * input int outfd int errfd int extra ulong to int
+if or eq len path 0 gt len path 4095
+ret -1
+end
+if ne get path 0 47
+ret -1
+end
+packet = new uchar 65536 0
+p = voice_pkt_append packet 2 path
+if lt p 0
+ret -1
+end
+ac = add extra 1
+if gt ac 1024
+ret -1
+end
+for i ulong sub ac 1
+p = voice_pkt_append packet ulong p argview sx_arg add i 4
+if lt p 0
+ret -1
+end
+end
+voice_pkt_put_u16 packet 0 ac
+if lt fseek input 0 0 0
+ret -1
+end
+pid = int fork
+if eq pid 0
+if lt dupfd input 0 0 0
+exit 126
+end
+if lt dupfd outfd 1 0 0
+exit 126
+end
+if lt dupfd errfd 2 0 0
+exit 126
+end
+er = execprog packet 0 ulong p
+exit 127
+end
+if lt pid 0
+ret -1
+end
+state = new uchar 4 0
+if ne waitpid pid state 0 4 0 long pid
+ret -1
+end
+if ne get state 0 0
+ret -1
+end
+status = int get state 1
+note Reserve launch failure codes for descriptor setup and exec errors.
+if or eq status 126 eq status 127
+ret -1
+end
+if lt fseek outfd 0 0 0
+ret -1
+end
+if lt fseek errfd 0 0 0
+ret -1
+end
+ret status
+end
+
+fn cv_check to int
+if lt sx_ac 4
+ret 64
+end
+ret cv_pair 0 2 sub sx_ac 4
+end
+
+fn cv_pair source int first ulong extra ulong to int
+note Separate seekable copies keep one program from changing the other's stdin.
+fds = new int 6 0
+for i ulong 6
+fd = int memfd sx_label 0 len sx_label 1
+if lt fd 3
+ret 74
+end
+put fds i fd
+end
+while true bound 9223372036854775807
+n = read source sx_io 0 len sx_io
+if lt n 0
+ret 74
+end
+if eq n 0
+break
+end
+sx_write get fds 0 view part sx_io 0 ulong n
+sx_write get fds 5 view part sx_io 0 ulong n
+end
+a = cv_start argview sx_arg first get fds 0 get fds 1 get fds 2 extra
+b = cv_start argview sx_arg add first 1 get fds 5 get fds 3 get fds 4 extra
+if or lt a 0 lt b 0
+sx_write 2 cv_bad
+ret 69
+end
+if and eq a b and sx_same_bytes get fds 1 get fds 3 sx_same_bytes get fds 2 get fds 4
+sx_write 1 cv_same
+ret 0
+end
+sx_write 2 cv_diff
+ret 1
+end
+
+fn cv_emit fd int to void
+n = get uf_olen 0
+p = ulong 0
+while lt p n bound 9223372036854775807
+r = write fd uf_out p sub n p
+if le r 0
+exit 74
+end
+p = add p ulong r
+end
+end

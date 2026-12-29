@@ -1,0 +1,19 @@
+om2
+note SPDX-License-Identifier: MIT
+fn count_byte buf view uchar * n ulong wanted uchar to int
+total = int 0
+for i ulong n
+if eq get buf i wanted
+total = add total 1
+end
+end
+ret total
+end
+fn main to int
+buf = new uchar 4096 0
+n = read 0 buf 0 len buf
+if lt n 0
+ret 1
+end
+ret count_byte view buf ulong n 65
+end

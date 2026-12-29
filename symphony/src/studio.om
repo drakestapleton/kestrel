@@ -1,0 +1,829 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+
+fn ks_buffer_put p ulong src view uchar * to ulong
+  for j ulong len src
+    put ks_buffer add p j get src j
+  end
+  ret add p len src
+end
+
+fn ks_history_put p ulong src view uchar * to ulong
+  for j ulong len src
+    put ks_history add p j get src j
+  end
+  ret add p len src
+end
+
+fn ks_query_put p ulong src view uchar * to ulong
+  for j ulong len src
+    put ks_query add p j get src j
+  end
+  ret add p len src
+end
+
+fn ks_result_put p ulong src view uchar * to ulong
+  for j ulong len src
+    put ks_result add p j get src j
+  end
+  ret add p len src
+end
+
+fn ks_model_put p ulong src view uchar * to ulong
+  for j ulong len src
+    put ks_model add p j get src j
+  end
+  ret add p len src
+end
+
+fn ks_u32 b view uchar * i ulong to ulong
+  n = ulong 0
+  for j ulong 4
+    n = or n shl ulong get b add i j mul j 8
+  end
+  ret n
+end
+
+fn ks_capacity n ulong to ulong
+  room = ulong 16
+  while lt room n bound 64
+    if gt room 9223372036854775807
+      ret n
+    end
+    room = mul room 2
+  end
+  ret room
+end
+
+fn ks_width c uchar to ulong
+  if lt c 128
+    ret 1
+  end
+  if lt c 194
+    ret 0
+  end
+  if lt c 224
+    ret 2
+  end
+  if lt c 240
+    ret 3
+  end
+  if lt c 245
+    ret 4
+  end
+  ret 0
+end
+
+fn ks_valid s view uchar * to bool
+  pos = ulong 0
+  while lt pos len s bound 9223372036854775807
+    b = get s pos
+    n = ks_width b
+    if or eq n 0 gt add pos n len s
+      ret false
+    end
+    if and lt b 32 not or eq b 9 or eq b 10 eq b 13
+      ret false
+    end
+    if eq b 127
+      ret false
+    end
+    if gt n 1
+      x = get s add pos 1
+      if or and eq b 224 lt x 160 and eq b 237 ge x 160
+        ret false
+      end
+      if or and eq b 240 lt x 144 and eq b 244 ge x 144
+        ret false
+      end
+      if and eq b 194 lt x 160
+        ret false
+      end
+      for i ulong sub n 1
+        if ne and get s add add pos 1 i 192 128
+          ret false
+        end
+      end
+    end
+    pos = add pos n
+  end
+  ret true
+end
+
+
+note Named fields must occur exactly once, including escaped spellings.
+fn ks_member b view uchar * t view uint * obj ulong key view uchar * to ulong
+  if ne js_type t obj jsobj
+    ret jsnone
+  end
+  k = js_first t obj
+  found = jsnone
+  for i ulong js_nkids t obj
+    if js_streq b js_off t k key
+      if ne found jsnone
+        ret jsnone
+      end
+      found = add k 1
+    end
+    k = js_mnext t k
+  end
+  ret found
+end
+
+fn ks_matches b view uchar * t view uint * v ulong want view uchar * to bool
+  if ne js_type t v jsstr
+    ret false
+  end
+  ret js_streq b js_off t v want
+end
+
+fn ks_model_ok s view uchar * to bool
+  if eq len s 0
+    ret false
+  end
+  for i ulong len s
+    b = get s i
+    if or lt b 33 gt b 126
+      ret false
+    end
+  end
+  ret true
+end
+
+note Requests use the catalog ID. The Qwen 4 engine returns its architecture
+note in both completion and SSE frames. Keep all other identities exact.
+fn ks_reply_model b view uchar * t view uint * to bool
+  model = ks_member b t 0 ks_model_key
+  if sx_equal view part ks_model 0 get ks_model_n 0 ks_q4_route
+    ret ks_matches b t model ks_q4_reply
+  end
+  ret ks_matches b t model view part ks_model 0 get ks_model_n 0
+end
+
+note Select by ID and owner, independent of catalog position. Never switch
+note a conversation to an unrelated resident GPU model.
+fn ks_catalog_entry b view uchar * t view uint * data ulong to ulong
+  item = js_first t data
+  found = jsnone
+  for i ulong js_nkids t data
+    if ks_matches b t ks_member b t item atlas_k_id ks_q4_route
+      if ne found jsnone
+        ret jsnone
+      end
+      if not ks_matches b t ks_member b t item ks_owner ks_gpu_owner
+        ret jsnone
+      end
+      found = item
+    end
+    item = js_enext t item
+  end
+  if and eq found jsnone eq js_nkids t data 1
+    item = js_first t data
+    if or ks_matches b t ks_member b t item ks_owner ks_engine ks_matches b t ks_member b t item ks_owner ks_universal
+      ret item
+    end
+  end
+  ret found
+end
+
+fn ks_fields b view uchar * t view uint * probe bool to int
+  tmp = new uchar 256 0
+  if probe
+    data = ks_member b t 0 atlas_k_data
+    if ne js_type t data jsarr
+      ret 65
+    end
+    obj = ks_catalog_entry b t data
+    if eq obj jsnone
+      ret 65
+    end
+    name = ks_member b t obj atlas_k_id
+    if ne js_type t name jsstr
+      ret 65
+    end
+    n = js_sget b js_off t name tmp
+    if le n 0
+      ret 65
+    end
+    if not ks_model_ok view part tmp 0 ulong n
+      ret 65
+    end
+    put ks_model_n 0 ks_model_put 0 view part tmp 0 ulong n
+    ret 0
+  end
+  if eq get ks_model_n 0 0
+    ret 65
+  end
+  if not ks_reply_model b t
+    ret 65
+  end
+  choices = ks_member b t 0 atlas_k_choices
+  if or ne js_type t choices jsarr ne js_nkids t choices 1
+    ret 65
+  end
+  item = js_first t choices
+  if not ks_matches b t ks_member b t item ks_reason ks_stop
+    ret 65
+  end
+  ks_msg = ks_member b t item atlas_k_message
+  if not ks_matches b t ks_member b t ks_msg ks_role ks_assistant
+    ret 65
+  end
+  content = ks_member b t ks_msg atlas_k_content
+  if ne js_type t content jsstr
+    ret 65
+  end
+  output = new uchar 65536 0
+  size = js_sget b js_off t content output
+  if le size 0
+    ret 65
+  end
+  if not ks_valid view part output 0 ulong size
+    ret 65
+  end
+  visible = false
+  for j ulong ulong size
+    if gt get output j 32
+      visible = true
+      break
+    end
+  end
+  if not visible
+    ret 65
+  end
+  put ks_result_n 0 ks_result_put 0 view part output 0 ulong size
+  ret 0
+end
+
+fn ks_checked b view uchar * probe bool t edit uint * to int
+  if ne js_init t len b jsdcap 0
+    ret 65
+  end
+  if lt js_parse b t len b 0
+    if eq js_err t jsetok
+      ret 71
+    end
+    ret 65
+  end
+  ret ks_fields b t probe
+end
+
+note An HTTP reply fits the fork's 262144-byte reader. A JSON token consumes
+note at least one byte. Four uint cells per token plus the 16-cell header
+note fit the large tape after the HTTP status line has been removed.
+fn ks_large b view uchar * probe bool to int
+  t = new uint 1048576 0
+  ret ks_checked b probe t
+end
+
+fn ks_payload_json b view uchar * probe bool to int
+  t = new uint 1024 0
+  rc = ks_checked b probe t
+  if eq rc 71
+    ret ks_large b probe
+  end
+  ret rc
+end
+
+fn ks_response ks_image edit uchar * n ulong probe bool to int
+  meta = new ulong 2 0
+  if ne atlas_http_parse_ok ks_image n meta 0
+    ret 69
+  end
+  ret ks_payload_json view part ks_image get meta 0 get meta 1 probe
+end
+
+fn ks_backend_port to ulong
+  value = new uchar 16 0
+  count = sx_lookup ks_port_env value
+  if lt count 0
+    ret ks_port
+  end
+  ret ks_parse_port view part value 0 ulong count
+end
+
+fn ks_parse_port value view uchar * to ulong
+  if or eq len value 0 gt len value 5
+    ret 0
+  end
+  port = ulong 0
+  for i ulong len value
+    b = get value i
+    if or lt b 48 gt b 57
+      ret 0
+    end
+    port = add mul port 10 ulong sub b 48
+  end
+  if or eq port 0 gt port 65535
+    ret 0
+  end
+  ret port
+end
+
+fn ks_discover to bool
+  put ks_model_n 0 0
+  port = ks_backend_port
+  if eq port 0
+    ret false
+  end
+  ks_image = new uchar 262144 0
+  r = atlas_models_send port ks_image
+  if le r 0
+    ret false
+  end
+  ret eq ks_response ks_image ulong r true 0
+end
+
+note Preserve the legacy router's named-model selector at the default port.
+note An alternate endpoint must prove its model before receiving a saved
+note turn or a file preview. Keep atlas_payload's original turn boundaries.
+fn ks_direct prompt view uchar * port ulong to int
+  if eq port 0
+    ret 69
+  end
+  if not ks_discover
+    ret 69
+  end
+  idx = get atlas_selected_arg 0
+  if ne idx 0
+    if not sx_equal argview idx atlas_default
+      if not sx_equal argview idx view part ks_model 0 get ks_model_n 0
+        ret 65
+      end
+    end
+  end
+  request = new uchar 131072 0
+  response = new uchar 262144 0
+  n = atlas_build_for request prompt port view part ks_model 0 get ks_model_n 0
+  if le n 0
+    ret 64
+  end
+  r = atlas_http_exchange port view part request 0 ulong n response
+  if le r 0
+    ret 69
+  end
+  ret ks_response response ulong r false
+end
+
+fn ks_legacy_ask prompt view uchar * to int
+  port = ks_backend_port
+  if eq port ks_port
+    ret atlas_ask prompt
+  end
+  rc = ks_direct prompt port
+  if ne rc 0
+    ret rc
+  end
+  sx_write 1 view part ks_result 0 get ks_result_n 0
+  ret 0
+end
+
+fn ks_models to int
+  port = ks_backend_port
+  if eq port 0
+    ret 69
+  end
+  rc = atlas_models_port port
+  if ne rc 0
+    sx_write 2 ks_connect_error
+    sx_write 2 sx_line
+  end
+  ret rc
+end
+
+note Build history out of immutable, separately escaped user/assistant pairs.
+note IDs are assigned by this process. A second ACP session cannot see the first.
+fn ks_encode q view uchar * to long
+  n = atlas_json_esc_len q
+  if le n 0
+    ret -1
+  end
+  need = ulong n
+  count = ulong 0
+  if eq get ks_isolated 0 0
+    count = get ks_count 0
+    need = add get ks_used 0 ulong n
+    if lt need ulong n
+      ret -1
+    end
+  end
+  if gt need len ks_buffer
+    ks_alloc = enlarge ks_buffer ks_capacity need
+    if lt ks_alloc 0
+      ret -1
+    end
+  end
+  p = ulong 0
+  for j ulong count
+    if eq get ks_owner_id j get ks_session 0
+      lo = get ks_offsets j
+      hi = get ks_offsets add j 1
+      for k ulong sub hi lo
+        put ks_buffer add p k get ks_history add lo k
+      end
+      p = add p sub hi lo
+    end
+  end
+  scratch = new uchar 393216 0
+  sz = atlas_json_escape scratch 0 q
+  if ne sz n
+    ret -1
+  end
+  ret long ks_buffer_put p view part scratch 0 ulong sz
+end
+
+fn ks_space need ulong idx ulong to bool
+  if gt need len ks_history
+    ks_alloc = enlarge ks_history ks_capacity need
+    if lt ks_alloc 0
+      ret false
+    end
+  end
+  if ge idx len ks_owner_id
+    room = ks_capacity add idx 1
+    ks_alloc = enlarge ks_offsets add room 1
+    if lt ks_alloc 0
+      ret false
+    end
+    ks_alloc = enlarge ks_owner_id room
+    if lt ks_alloc 0
+      ret false
+    end
+  end
+  ret true
+end
+
+fn ks_remember q view uchar * ans view uchar * to bool
+  qn = atlas_json_esc_len q
+  an = atlas_json_esc_len ans
+  if or le qn 0 le an 0
+    ret false
+  end
+  start = get ks_used 0
+  need = add start add add ulong qn ulong an add len atlas_reply len atlas_next
+  idx = get ks_count 0
+  if or lt need start eq idx 0xffffffffffffffff
+    ret false
+  end
+  if not ks_space need idx
+    ret false
+  end
+  scratch = new uchar 393216 0
+  if ne atlas_json_escape scratch 0 q qn
+    ret false
+  end
+  a = ks_history_put start view part scratch 0 ulong qn
+  b = ks_history_put a atlas_reply
+  if ne atlas_json_escape scratch 0 ans an
+    ret false
+  end
+  c = ks_history_put b view part scratch 0 ulong an
+  endpos = ks_history_put c atlas_next
+  if ne endpos need
+    ret false
+  end
+  put ks_owner_id idx get ks_session 0
+  put ks_offsets idx start
+  put ks_offsets add idx 1 need
+  put ks_count 0 add idx 1
+  put ks_used 0 need
+  ret true
+end
+
+fn ks_reset to void
+  put ks_used 0 0
+  put ks_count 0 0
+  put ks_query_n 0 0
+  put ks_result_n 0 0
+  put ks_model_n 0 0
+end
+
+note Separate sending from receiving so independent local workers can all
+note start before Symphony waits for a reply. Only chat can stream.
+fn ks_send fd int n ulong port ulong to bool
+  header = new uchar 1024 0
+  if eq port 0
+    ret false
+  end
+  h = long 0
+  if kst_live
+    h = atlas_header_for header n port view part ks_model 0 get ks_model_n 0 kst_request
+  else
+    if eq get oc_mode 0 1
+      h = atlas_header_for header n port view part ks_model 0 get ks_model_n 0 oc_flags
+    else
+      h = atlas_headers header n port view part ks_model 0 get ks_model_n 0
+    end
+  end
+  if lt h 0
+    ret false
+  end
+  if not atlas_send_all fd header ulong h
+    ret false
+  end
+  block = new uchar 16384 0
+  sent = ulong 0
+  while lt sent n bound 9223372036854775807
+    taking = sub n sent
+    if gt taking len block
+      taking = len block
+    end
+    for j ulong taking
+      put block j get ks_buffer add sent j
+    end
+    if not atlas_send_all fd block taking
+      ret false
+    end
+    sent = add sent taking
+  end
+  ret atlas_send_all fd atlas_req_suf len atlas_req_suf
+end
+
+note This single-request 14B service finishes prefill and decode before it
+note sends JSON. A compiler repair can exceed two minutes under GPU load.
+note Leave discovery, streaming, chat and every other backend unchanged.
+fn ks_response_wait port ulong to long
+  if and eq port 18093 eq get oc_mode 0 1
+    if sx_equal view part ks_model 0 get ks_model_n 0 ks_coder_arch
+      ret ks_coder_wait
+    end
+  end
+  ret atlas_model_wait
+end
+
+fn ks_transfer fd int n ulong port ulong resp edit uchar * to long
+  if not ks_send fd n port
+    ret -1
+  end
+  if kst_live
+    response = kst_receive fd resp
+    if ne response 0
+      ret neg long response
+    end
+    ret 1
+  end
+  ret atlas_recv_for fd resp ks_response_wait port
+end
+
+note A private memfd carries a zero-padded model label and the reply.
+note A zero-length payload only checks availability. Never block the editor
+note on a GET, including after cancellation when the server may still be busy.
+fn ks_network n ulong to int
+  label = new uchar 256 0
+  previous = get ks_model_n 0
+  if or eq previous 0 ne get cp_enabled 0 0
+    for i ulong previous
+      put label i get ks_model i
+    end
+    if not ks_discover
+      ret 69
+    end
+    if gt previous 0
+      if not sx_equal view part label 0 previous view part ks_model 0 get ks_model_n 0
+        ret 65
+      end
+    end
+  end
+  for i ulong get ks_model_n 0
+    put label i get ks_model i
+  end
+  if not atlas_write_all get ks_file 0 label 0 len label
+    ret 74
+  end
+  if eq n 0
+    ret 0
+  end
+  if eq get oc_mode 0 1
+    ret oc_network
+  end
+  n = br_attach n
+  if eq get oc_mode 0 2
+    n = oc_teach n
+  end
+  ks_image = new uchar 262144 0
+  port = ks_backend_port
+  if eq port 0
+    ret 69
+  end
+  socket_fd = int atlas_connect_loopback port
+  if lt socket_fd 0
+    ret 69
+  end
+  r = ks_transfer socket_fd n port ks_image
+  closed = fclose socket_fd
+  if lt r -1
+    ret int neg r
+  end
+  if le r 0
+    ret 69
+  end
+  if kst_live
+    ret 0
+  end
+  code = ks_response ks_image ulong r false
+  if ne code 0
+    ret code
+  end
+  if not atlas_write_all get ks_file 0 ks_result 0 get ks_result_n 0
+    ret 74
+  end
+  ret 0
+end
+
+note A child owns each blocking HTTP operation. The parent keeps the editor
+note responsive and accepts a reply only after reaping that exact child.
+fn ks_begin q view uchar * to int
+  if ne get ks_worker 0 0
+    ret 75
+  end
+  if or eq len q 0 gt len q len ks_query
+    ret 64
+  end
+  put ks_isolated 0 0
+  oc_prepare q oc_pick q
+  put ks_query_n 0 ks_query_put 0 q
+  put ks_result_n 0 0
+  n = ks_encode q
+  if le n 0
+    ret 64
+  end
+  ret ks_spawn ulong n
+end
+
+note A file operation is deliberately stateless. Source does not enter
+note chat history, Up, /retry or the next file's prompt.
+fn ks_file_turn q view uchar * mode ulong to int
+  if ne get ks_worker 0 0
+    ret 75
+  end
+  if or eq len q 0 gt len q len ks_query
+    ret 64
+  end
+  put ks_isolated 0 1
+  oc_prepare q mode
+  put ks_result_n 0 0
+  n = ks_encode q
+  if le n 0
+    ret 64
+  end
+  ret ks_spawn ulong n
+end
+
+fn ks_spawn plen ulong to int
+  if ne get ks_worker 0 0
+    ret 75
+  end
+  fd = int memfd ks_title 0 len ks_title 1
+  if lt fd 0
+    ret 74
+  end
+  put ks_file 0 fd
+  pipe = new uchar 8 0
+  if ne pipefds pipe 0 8 524288 0
+    r1 = fclose fd
+    ret 74
+  end
+  rd = int ks_u32 pipe 0
+  wr = int ks_u32 pipe 4
+  put kst_seen 0 0
+  put br_session_fd 0 -1
+  put br_context_read 0 0
+  put br_code_source_n 0 0
+  if gt plen 0
+    if and eq get oc_repairing 0 0 br_for_chat
+      put br_session_fd 0 int memfd br_title 0 len br_title 1
+    end
+  end
+  pid = int fork
+  if eq pid 0
+    close_read = fclose rd
+    put kst_writer 0 wr
+    note The kernel signals EOF on the pipe when this child exits.
+    exit ks_network plen
+  end
+  close_write = fclose wr
+  if lt pid 0
+    r1 = fclose fd
+    r2 = fclose rd
+    br_close_citation false
+    ret 71
+  end
+  put ks_worker 0 pid
+  put ks_reader 0 rd
+  put ks_payload 0 plen
+  ret 0
+end
+
+fn ks_end cancel bool to int
+  rc = ks_collect cancel
+  br_close_citation eq rc 0
+  ret rc
+end
+
+fn ks_collect cancel bool to int
+  pid = get ks_worker 0
+  if le pid 0
+    ret 74
+  end
+  if cancel
+    sig = killpid pid 15
+  end
+  waited = waitpid pid ks_wait 0 4 0
+  while eq waited -4 bound 9223372036854775807
+    waited = waitpid pid ks_wait 0 4 0
+  end
+  put ks_worker 0 0
+  c = fclose get ks_reader 0
+  fd = get ks_file 0
+  label = new uchar 256 0
+  size = sub fseek fd 0 2 long len label
+  ok = and ge size 0 le size long len ks_result
+  if ok
+    ok = eq pread fd label 0 len label 0 long len label
+  end
+  if and ok gt size 0
+    ok = eq pread fd ks_result 0 ulong size long len label size
+  end
+  c = fclose fd
+  if cancel
+    ret 130
+  end
+  if or ne waited long pid ne get ks_wait 0 0
+    ret 74
+  end
+  rc = int get ks_wait 1
+  if and eq rc 68 and ok gt size 0
+    put ks_result_n 0 ulong size
+    ret rc
+  end
+  if ne rc 0
+    ret rc
+  end
+  if not ok
+    ret 74
+  end
+  n = ulong 0
+  for i ulong len label
+    if eq get label i 0
+      break
+    end
+    n = add n 1
+  end
+  if not ks_model_ok view part label 0 n
+    ret 65
+  end
+  put ks_model_n 0 ks_model_put 0 view part label 0 n
+  if eq get ks_payload 0 0
+    ret 0
+  end
+  if eq size 0
+    ret 65
+  end
+  put ks_result_n 0 ulong size
+  if ne get ks_isolated 0 0
+    ret 0
+  end
+  before = get ks_used 0
+  count = get ks_count 0
+  if not ks_remember view part ks_query 0 get ks_query_n 0 view part ks_result 0 ulong size
+    ret 71
+  end
+  if ne get cp_enabled 0 0
+    if not cp_save view part label 0 n
+      put ks_count 0 count
+      put ks_used 0 before
+      ret 73
+    end
+  end
+  ret 0
+end
+
+fn ks_issue code int to void
+  if eq code 68
+    ret
+  end
+  put ks_result_n 0 ks_result_put 0 ks_connect_error
+  if eq code 65
+    put ks_result_n 0 ks_result_put 0 ks_wrong_error
+  end
+  if eq code 64
+    put ks_result_n 0 ks_result_put 0 ks_size_error
+  end
+  if eq code 130
+    put ks_result_n 0 ks_result_put 0 ks_cancelled
+  end
+  if eq code 73
+    put ks_result_n 0 ks_result_put 0 cp_failure
+  end
+end
+
+fn ks_blocking q view uchar * to int
+  rc = ks_begin q
+  if eq rc 0
+    rc = ks_end false
+  end
+  if ne rc 0
+    ks_issue rc
+  end
+  ret rc
+end

@@ -1,0 +1,183 @@
+note SPDX-License-Identifier: MIT
+note Saved notes are used only with a notes service the person configured.
+fn br_configured to bool
+  ret ne cx_get_port 0
+end
+
+note An ACP request cannot select an arbitrary project by naming another
+note directory. Require the process's real working directory for that session.
+fn br_acp_session id ulong ps ulong pe ulong to void
+  if ge id len br_acp_allowed
+    a = enlarge br_acp_allowed ks_capacity add id 1
+    if lt a 0
+      ret
+    end
+  end
+  put br_acp_allowed id 0
+  if ne protocols_obj_find ps pe br_acp_cwd 1
+    ret
+  end
+  n = protocols_unescape_into_str1 get protocols_span 0 get protocols_span 1 0 0
+  path = new uchar 4096 0
+  r = cwd path 0 len path
+  if or le r 1 le n 0
+    ret
+  end
+  if sx_equal view part path 0 sub ulong r 1 view part protocols_str1 0 ulong n
+    put br_acp_allowed id 1
+  end
+end
+
+fn br_for_chat to bool
+  if ne get ks_isolated 0 0
+    ret false
+  end
+  if ne get ks_acp 0 0
+    session = get ks_session 0
+    if ge session len br_acp_allowed
+      ret false
+    end
+    if eq get br_acp_allowed session 0
+      ret false
+    end
+  end
+  if not br_init
+    ret false
+  end
+  if ne get br_disabled 0 0
+    ret false
+  end
+  ret br_configured
+end
+
+note Never mutate the original question, retry buffer or stored user turn.
+note Insert a quoted, unprivileged context only into this worker's last turn.
+fn br_insert n ulong data view uchar * to ulong
+  tmp = new uchar 32768 0
+  raw = atlas_json_esc_len view part ks_query 0 get ks_query_n 0
+  if ne get ks_isolated 0 0
+    raw = long n
+  end
+  if or le raw 0 gt raw long n
+    ret n
+  end
+  k = atlas_json_escape tmp 0 data
+  if le k 0
+    ret n
+  end
+  extra = ulong k
+  a = enlarge ks_buffer add n extra
+  if lt a 0
+    ret n
+  end
+  for i ulong ulong raw
+    pos = sub sub n 1 i
+    put ks_buffer add pos extra get ks_buffer pos
+  end
+  start = sub n ulong raw
+  for i ulong extra
+    put ks_buffer add start i get tmp i
+  end
+  ret add n extra
+end
+
+note A single snapshot serves every candidate and repair in the network child.
+note The user request, model history and file contents never become notes.
+fn br_lookup_context fd int to void
+  cmd = new uchar 65560 0
+  put br_context_read 0 1
+  put br_context_start 0 0
+  put br_context_size 0 0
+  voice_copy_bytes cmd br_auto_prefix
+  qn = get ks_query_n 0
+  for i ulong qn
+    put cmd add len br_auto_prefix i get ks_query i
+  end
+  put br_bytes 0 0
+  rc = br_call view part cmd 0 add len br_auto_prefix qn true
+  size = get br_bytes 0
+  if or ne rc 0 gt size len br_context_data
+    w = write fd br_unreachable 0 len br_unreachable
+    ret
+  end
+  if eq size 0
+    ret
+  end
+  for i ulong size
+    put br_context_data i get br_out i
+  end
+  split = ulong 0
+  while lt split size bound 16384
+    if eq get br_context_data split 10
+      break
+    end
+    split = add split 1
+  end
+  if or gt split 512 ge split size
+    ret
+  end
+  if not bk_prefix view part br_context_data 0 split br_source
+    ret
+  end
+  if not ks_valid view part br_context_data 0 size
+    ret
+  end
+  put br_context_start 0 add split 1
+  put br_context_size 0 size
+end
+
+fn br_attach n ulong to ulong
+  fd = get br_session_fd 0
+  if lt fd 3
+    ret n
+  end
+  if eq get br_context_read 0 0
+    br_lookup_context fd
+  end
+  first = get br_context_start 0
+  size = get br_context_size 0
+  if or eq first 0 ge first size
+    ret n
+  end
+  total = br_insert n view part br_context_data first sub size first
+  if gt total n
+    w = pwrite fd br_context_data 0 sub first 1 0
+  else
+    w = pwrite fd br_unreachable 0 len br_unreachable 0
+  end
+  ret total
+end
+
+fn br_close_citation show bool to void
+  fd = get br_session_fd 0
+  put br_session_fd 0 -1
+  if lt fd 3
+    ret
+  end
+  buf = new uchar 512 0
+  n = pread fd buf 0 len buf 0
+  c = fclose fd
+  if or not show le n 0
+    ret
+  end
+  if eq get oc_mode 0 1
+    for i ulong ulong n
+      put br_code_source i get buf i
+    end
+    put br_code_source_n 0 ulong n
+    ret
+  end
+  pos = get ks_result_n 0
+  if le add add pos len br_break ulong n len ks_result
+    pos = ks_result_put pos br_break
+    put ks_result_n 0 ks_result_put pos view part buf 0 ulong n
+  end
+end
+
+note Keep a clean .om stream for redirection, even with project memory on.
+fn br_report_code to void
+  if gt get br_code_source_n 0 0
+    sx_write 2 view part br_code_source 0 get br_code_source_n 0
+    sx_write 2 sx_line
+  end
+end

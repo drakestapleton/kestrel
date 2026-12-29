@@ -1,0 +1,157 @@
+note SPDX-License-Identifier: MIT
+const bk_cap_path ulong 4096
+const bk_cap_out ulong 262144
+const bk_cap_mcp ulong 32768
+const bk_cap_in ulong 16384
+const bk_cap_q ulong 1024
+const bk_cap_title ulong 256
+const bk_tsp_chunk ulong 48000
+const bk_o_excl int 557249
+const bk_m_dir int 448
+const bk_m_rw int 384
+const bk_m_ro int 292
+const bk_af_unix int 1
+const bk_sock_stream int 524289
+const bk_daemon_ver ulong 98
+const bk_pb_cap ulong 8192
+const bk_hist_cap ulong 16
+const bk_hist_slot ulong 256
+text bk_guide "guide"
+text bk_turing "turing"
+text bk_list "list"
+text bk_show "show"
+text bk_search "search"
+text bk_user "user"
+text bk_agent "agent"
+text bk_export_cmd "export"
+text bk_open_cmd "open"
+text bk_tsp_cmd "tsp"
+text bk_tui_cmd "tui"
+text bk_user_doc "docs/handbook/README.md"
+text bk_agent_doc "docs/ASSISTANT.md"
+text bk_tut_doc "docs/omega/TUTORIAL.md"
+text bk_p_sym "Symphony.md"
+text bk_p_hb "docs/handbook/"
+text bk_p_ol "docs/omega/"
+text bk_a_ug1 "user-guide"
+text bk_a_ug2 "user guide"
+text bk_a_hb "handbook"
+text bk_a_ag1 "agent-guide"
+text bk_a_ag2 "agent guide"
+text bk_a_sym "symphony"
+text bk_a_tut "tutorial"
+text bk_env_wsock "TERN_WINDOW_SOCKET="
+text bk_env_wpane "TERN_WINDOW_PANE="
+text bk_env_psock "TERN_PANE_SOCKET="
+text bk_env_ksock "KESTREL_DAEMON_SOCKET="
+text bk_env_dsock "TERN_DAEMON_SOCKET="
+text bk_env_pane "TERN_PANE="
+text bk_env_wkey "TERN_WINDOW_KEY="
+text bk_contents_alias "contents"
+text bk_open_j1 "{\"files\":[{\"path\":\""
+text bk_open_j2 "\"}],\"place\":\"default\""
+text bk_open_jp ",\"pane\":"
+text bk_open_j3 ",\"wait\":false}\n"
+text bk_open_j3_plain ",\"wait\":false}"
+text bk_open_ok "\"reply\":\"opened\""
+text bk_open_unrouted "\"unrouted\":true"
+text bk_hint "sym guide user [list] | agent [list] | list [filter] | search TERM | show PATH\nsym guide export DIR | open DIR [TARGET] | tsp [user|agent|tutorial|list|show PATH|search TERM] | tui [user|agent|tutorial|show PATH|search TERM]\nsym turing self-test | score | bits | split | stream\n"
+text bk_err "No matching entry in the embedded reference.\n"
+text bk_err_exp "Unable to export read-only guides safely to target directory.\n"
+text bk_err_open "Unable to open guide via Kestrel window or daemon socket.\n"
+text bk_err_unrouted "No Kestrel window accepts relayed opens on the daemon socket.\n"
+text bk_sep "  "
+text bk_contents_name "contents.md"
+text bk_contents_hdr1 "# Omega & Symphony Guides\n\nRead-only offline guide tree exported by Symphony (`sym guide export`). Open in Kestrel with `sym guide open` or `kestrel open`.\n\n## Start Here\n\n- [Omega Handbook](docs/handbook/README.md)\n"
+text bk_contents_hdr2 "- [Assistant Guide](docs/ASSISTANT.md)\n- [Omega Tutorial](docs/omega/TUTORIAL.md)\n- [Omega Reference](docs/omega/REFERENCE.md)\n- [Symphony User Guide](Symphony.md)\n\n## User Guides & Handbook Chapters\n\n"
+text bk_contents_ag "\n## Assistant Guides\n\n"
+text bk_foot1 "\n\n---\n\n[Contents]("
+text bk_foot_up "../"
+text bk_foot2 "contents.md)\n"
+text bk_md_li1 "- ["
+text bk_md_li2 "]("
+text bk_md_li3 ")\n"
+text bk_md_li_end ")"
+text bk_md_li_om "](omega:"
+text bk_md_colon ": "
+text bk_md_nl "\n"
+text bk_md_ext ".md"
+text bk_empty ""
+text bk_tsp_pfx "tsp;"
+text bk_tsp_open_flow "o;{\"id\":\"sym-guide\",\"mode\":\"flow\",\"font\":\"sans\",\"closable\":true,\"listen\":false,\"title\":\"Omega & Symphony Guides\"}"
+text bk_tsp_close_flow "x;{\"id\":\"sym-guide\",\"keep\":true}"
+text bk_tsp_open_tui "o;{\"id\":\"sym-tui\",\"mode\":\"screen\",\"font\":\"sans\",\"closable\":true,\"title\":\"Omega & Symphony Guides\"}"
+text bk_tsp_css_tui "s;{\"sf\":\"sym-tui\",\"name\":\"main\",\"css\":\".guide-q{width:100%;box-sizing:border-box;padding:6px 10px;border-radius:6px;border:1px solid rgba(127,127,127,0.35);background:rgba(127,127,127,0.08);color:inherit;font:inherit;outline:none}.guide-q:focus{border-color:var(--sf-p-accent,#3b82f6)}\"}"
+text bk_tsp_close_tui "x;{\"id\":\"sym-tui\",\"keep\":false}"
+text bk_tsp_f1 "{\"sf\":\"sym-guide\",\"s\":1,\"ops\":[[\"add\",\"main\",\"sym-guide\",null,{\"id\":\"main\",\"k\":\"col\",\"c\":[{\"id\":\"hdr\",\"k\":\"card\",\"p\":{\"head\":\"Omega & Symphony Guides\"},\"c\":[{\"id\":\"meta\",\"k\":\"text\",\"p\":{\"text\":\""
+text bk_tsp_f2 "\"}},{\"id\":\"body\",\"k\":\"md\",\"p\":{\"text\":\""
+text bk_tsp_f3 "\"}}]}]}]]}"
+text bk_tui_f1 "{\"sf\":\"sym-tui\",\"s\":1,\"ops\":[[\"add\",\"main\",\"sym-tui\",null,{\"id\":\"main\",\"k\":\"col\",\"c\":[{\"id\":\"nav\",\"k\":\"row\",\"p\":{\"gap\":\"sm\"},\"c\":[{\"id\":\"b_back\",\"k\":\"button\",\"p\":{\"text\":\"Back\",\"actions\":{\"click\":\"back\"}}},{\"id\":\"b_user\",\"k\":\"button\",\"p\":{\"text\":\"User Guide\",\"actions\":{\"click\":\"user\"}}},{\"id\":\"b_tut\",\"k\":\"button\",\"p\":{\"text\":\"Tutorial\",\"actions\":{\"click\":\"tutorial\"}}},{\"id\":\"b_agent\",\"k\":\"button\",\"p\":{\"text\":\"Agent Guide\",\"actions\":{\"click\":\"agent\"}}},{\"id\":\"b_ul\",\"k\":\"button\",\"p\":{\"text\":\"User List\",\"actions\":{\"click\":\"user_list\"}}},{\"id\":\"b_al\",\"k\":\"button\",\"p\":{\"text\":\"Agent List\",\"actions\":{\"click\":\"agent_list\"}}},{\"id\":\"b_quit\",\"k\":\"button\",\"p\":{\"text\":\"Quit\",\"actions\":{\"click\":\"quit\"}}}]},{\"id\":\"qbox\",\"k\":\"el\",\"p\":{\"tag\":\"input\",\"type\":\"search\",\"class\":\"guide-q\",\"placeholder\":\"Search Omega & Symphony guides...\"}},{\"id\":\"scroller\",\"k\":\"scroll\",\"p\":{\"bar\":\"always\",\"max\":{\"h\":0.84}},\"c\":[{\"id\":\"card\",\"k\":\"card\",\"p\":{\"head\":\"Omega & Symphony Guides\"},\"c\":[{\"id\":\"meta\",\"k\":\"text\",\"p\":{\"text\":\""
+text bk_tui_f2 "\"}},{\"id\":\"body\",\"k\":\"md\",\"p\":{\"links\":[\"omega\"],\"text\":\""
+text bk_tui_f3 "\"}}]}]}]}]]}"
+text bk_tui_u1 "{\"sf\":\"sym-tui\",\"s\":"
+text bk_tui_u2 ",\"ops\":[[\"set\",\"meta\",{\"text\":\""
+text bk_tui_u3 "\"}],[\"set\",\"body\",{\"text\":\""
+text bk_tui_u4 "\"}]]}"
+text bk_tsp_ch1 "f;c=sg"
+text bk_tsp_ch_m ";m=1;"
+text bk_tsp_f_raw "f;"
+text bk_k_ev "\"ev\""
+text bk_k_id "\"id\""
+text bk_k_act "\"act\""
+text bk_k_val "\"value\""
+text bk_ev_change "change"
+text bk_id_qbox "qbox"
+text bk_act_quit "quit"
+text bk_act_back "back"
+text bk_act_user "user"
+text bk_act_agent "agent"
+text bk_act_ul "user_list"
+text bk_act_al "agent_list"
+text bk_act_link "link"
+text bk_act_search "search"
+text bk_act_submit "submit"
+text bk_act_escape "escape"
+text bk_om_scheme "omega:"
+text bk_om_hb_pfx "omega:docs/handbook/"
+text bk_lbl_list "Guide Index"
+text bk_lbl_ulist "User Guides"
+text bk_lbl_alist "Agent Guides"
+text bk_lbl_search "Search Results"
+text bk_no_hits "No matching guide entries.\n"
+text bk_hex "0123456789abcdef"
+global bk_mode ulong 1
+global bk_hits ulong 1
+global bk_query ulong 1
+global bk_scope ulong 1
+global bk_limit ulong 1
+global bk_offset ulong 1
+global bk_errcode ulong 1
+global bk_qbuf uchar 1024
+global bk_qlen ulong 1
+global bk_dir uchar 4096
+global bk_dirlen ulong 1
+global bk_pbuf uchar 4096
+global bk_st uchar 144
+global bk_cap uchar 32768
+global bk_caplen ulong 1
+global bk_out uchar 262144
+global bk_outlen ulong 1
+global bk_tsp uchar 262144
+global bk_tsplen ulong 1
+global bk_in uchar 16384
+global bk_inlen ulong 1
+global bk_seq ulong 1
+global bk_title uchar 256
+global bk_titlelen ulong 1
+global bk_pb uchar 8192
+global bk_pblen ulong 1
+global bk_cur_k ulong 1
+global bk_cur_arg uchar 256
+global bk_cur_len ulong 1
+global bk_hist_n ulong 1
+global bk_hist_k ulong 16
+global bk_hist_len ulong 16
+global bk_hist_arg uchar 4096
+global bk_last_q uchar 256
+global bk_last_qlen ulong 1

@@ -1,0 +1,65 @@
+note SPDX-License-Identifier: MIT
+note One private directory per launcher. The directory descriptor pins its
+note identity while the single-threaded companion is running.
+text cp_folder ".symphony-sessions"
+text cp_root "/"
+text cp_rpc_prefix "rpc-"
+text cp_pointer "carly.current"
+text cp_pending ".pending-"
+text cp_empty ""
+text cp_commands "sessions"
+text cp_env "SYM_SESSION_DIR="
+text cp_export "export"
+text cp_forget "forget"
+text cp_current "current"
+text cp_usage "Usage: symphony sessions export|forget ID [--session-dir ABSOLUTE_PATH]\nUse current for the active Carly session.\n"
+text cp_cwd_key "cwd"
+text cp_user_key "user"
+text cp_hdr "{\"version\":1,\"sessionId\":\""
+text cp_workspace_field "\",\"cwd\":\""
+text cp_device_field "\",\"device\":\""
+text cp_inode_field "\",\"inode\":\""
+text cp_model_field "{\"model\":\""
+text cp_id_field "{\"sessionId\":\""
+text cp_user_field "\",\"user\":\""
+text cp_assistant_field "\",\"assistant\":\""
+text cp_sha_field "{\"sha256\":\""
+text cp_eol "\"}\n"
+text cp_failure "Cannot save or reopen this conversation. Check its private directory, workspace and other open clients."
+text cp_load "session/load"
+text cp_cancel "session/cancel"
+text cp_cancelled "{\"stopReason\":\"cancelled\"}"
+text cp_busy "A session prompt is running."
+text cp_init "{\"protocolVersion\":1,\"agentCapabilities\":{\"loadSession\":true,\"promptCapabilities\":{\"image\":false,\"audio\":false,\"embeddedContext\":false}},\"agentInfo\":{\"name\":\"symphony\",\"version\":\"0.1.0-dev\"}}"
+text cp_user_update "\",\"update\":{\"sessionUpdate\":\"user_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\""
+global cp_enabled ulong 1
+global cp_requested ulong 1
+global cp_resume ulong 1
+global cp_project int 1
+global cp_dir int 1
+global cp_parent uchar 4096
+global cp_parent_n ulong 1
+global cp_private_parent ulong 1
+global cp_workspace uchar 4096
+global cp_workspace_n ulong 1
+global cp_stat uchar 128
+global cp_active uchar 37
+global cp_active_n ulong 1
+global cp_known_ids uchar *
+global cp_known_n ulong 1
+global cp_base uchar 32
+global cp_image uchar *
+global cp_size ulong 1
+global cp_first ulong 1
+global cp_model uchar 256
+global cp_model_n ulong 1
+global cp_rows ulong 1
+global cp_prompt_id uchar 256
+global cp_prompt_n ulong 1
+global cp_record uchar 196608
+global cp_qn ulong 1
+global cp_an ulong 1
+const cp_limit ulong 67108864
+const cp_max_rows ulong 65536
+const cp_slot ulong 69
+global sr_welcome ulong 1

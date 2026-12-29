@@ -1,0 +1,4 @@
+note SPDX-License-Identifier: MIT
+fn main to int
+ret sx_entry 0
+end
