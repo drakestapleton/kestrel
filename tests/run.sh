@@ -56,6 +56,7 @@ run symphony-service "$T/service"
 run symphony-browser "$T/browser"
 script rpc
 script sessions
+script join
 script offline
 script tools
 script hive

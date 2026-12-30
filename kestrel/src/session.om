@@ -11,6 +11,10 @@ text view_ok "ready"
 text view_decline "busy"
 text view_take "attach"
 text view_end "detached"
+text view_seize "seize"
+text join_option "join"
+text null_device "/dev/null"
+text join_fail "Kestrel: could not start the workspace.\n"
 text host_fail "Kestrel: name unavailable. No workspace was replaced.\n"
 text viewer_fail "Kestrel: no matching local host or the session is already attached.\n"
 text host_notice "Kestrel: local workspace ready. Attach by name from a second terminal. Ctrl-B D detaches the viewer.\n"
@@ -23,6 +27,7 @@ global peer_socket int 1
 global peer_terminal int 1
 global linked_since long 1
 global detach_needed ulong 1
+global take_over ulong 1
 global endpoint uchar 110
 global endpoint_len ulong 1
 
@@ -133,6 +138,9 @@ fn receive_view to void
     disconnect_view
     ret
   end
+  if and eq r long len view_seize same_at req 0 view_seize
+    ret
+  end
   handle = word_at transfer 0 4
   if not between handle 3 2147483647
     disconnect_view
@@ -159,9 +167,17 @@ fn admit_view to void
     ret
   end
   if ge get peer_socket 0 0
-    ok = send_mark fd view_decline
-    r = fclose fd
-    ret
+    note Only join asks to take over. Plain attach is still declined.
+    seize = false
+    if gt waitio fd 1 200000000 0
+      seize = read_mark fd view_seize
+    end
+    if not seize
+      ok = send_mark fd view_decline
+      r = fclose fd
+      ret
+    end
+    disconnect_view
   end
   if not send_mark fd view_ok
     r = fclose fd
@@ -206,13 +222,18 @@ fn view_wait fd int to int
   if not same_owner fd
     ret 69
   end
+  if ne get take_over 0 0
+    if not send_mark fd view_seize
+      ret 69
+    end
+  end
   if le waitio fd 1 5000000000 0
     ret 69
   end
   if not read_mark fd view_ok
     ret 69
   end
-  tty = int fopen view_open 0 len view_open 258 0
+  tty = int fopen view_open 0 len view_open 2306 0
   if lt tty 0
     ret 74
   end
@@ -256,4 +277,55 @@ fn attach_window to int
     diagnostic viewer_fail
   end
   ret code
+end
+
+note The detached host must not hold the caller's terminal or ssh pipes.
+fn drop_stdio to bool
+  fd = int fopen null_device 0 len null_device 2 0
+  if lt fd 0
+    ret false
+  end
+  for j ulong 3
+    if ne fd int j
+      if ne dupfd fd int j 0 long j
+        ret false
+      end
+    end
+  end
+  if gt fd 2
+    r = fclose fd
+  end
+  ret true
+end
+
+note One command for a laptop: the workspace outlives the connection. Binding
+note before the fork means the viewer can connect at once, with no waiting.
+fn join_window to int
+  if not and term_save 0 resize_host
+    diagnostic want_terminal
+    ret 64
+  end
+  put local_role 0 1
+  if host_open
+    pid = fork
+    if eq pid 0
+      sid = setsid
+      if not drop_stdio
+        exit 71
+      end
+      code = interactive_loop
+      host_close
+      release_all
+      exit code
+    end
+    r = fclose get listen_socket 0
+    put listen_socket 0 -1
+    if lt pid 0
+      diagnostic join_fail
+      ret 71
+    end
+  end
+  put local_role 0 2
+  put take_over 0 1
+  ret attach_window
 end

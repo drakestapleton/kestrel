@@ -7,6 +7,8 @@ text term_env "TERM=xterm-256color"
 text color_env "COLORTERM=truecolor"
 text shell_env "SHELL=/bin/sh"
 text shell_path "/bin/sh"
+text bash_env "SHELL=/bin/bash"
+text bash_path "/bin/bash"
 text shell_interactive "-i"
 text missing_companion "Kestrel: could not open Symphony. Keep symphony beside kestrel. Ctrl-B r retries, Ctrl-B e opens a shell.\n"
 const program_shell ulong 0
@@ -124,9 +126,24 @@ fn save_command a view uchar * n ulong to void
   put arg_bytes 0 n
 end
 
+note Bash gives arrow keys, history and Tab. Plain sh is the fallback.
+fn has_bash to bool
+  fd = int fopen bash_path 0 len bash_path 0 0
+  if lt fd 0
+    ret false
+  end
+  r = fclose fd
+  ret true
+end
+
 fn shell_command to void
   buf = new uchar 32 0
-  a = packet_text buf 2 shell_path
+  a = ulong 0
+  if has_bash
+    a = packet_text buf 2 bash_path
+  else
+    a = packet_text buf 2 shell_path
+  end
   a = packet_text buf a shell_interactive
   save_command buf a
 end

@@ -74,7 +74,7 @@ You need a Linux ARM64 computer with `make`, `curl` and the usual command line t
 **2. Download the Omega compiler** into that folder. It is one file of about 14 MB.
 
 ```sh
-curl -fL -o omc https://raw.githubusercontent.com/drakestapleton/omega-mv/f8b11f31429c7b9e0b6746314becdbccfdeeaeb2/seed/out/omc
+curl -fL -o omc https://raw.githubusercontent.com/drakestapleton/omega-mv/a121e51614fa873035df4a8628f6620b71c6fe62/seed/out/omc
 chmod +x omc
 sha256sum -c compiler.sha256
 ```
@@ -99,8 +99,8 @@ The tests also need `bwrap` (the bubblewrap package), `tmux`, `strace`, `jq` and
 
 | Setting | Value |
 | --- | --- |
-| Compiler source | `https://omegese.com/git/omega-mv.git` at commit `f8b11f31429c7b9e0b6746314becdbccfdeeaeb2`, file `seed/out/omc`. The download above comes from its [copy on GitHub](https://github.com/drakestapleton/omega-mv). |
-| Compiler SHA-256 | `54888ed2b5eaa2eedfc1ec85e0f753e175b8fddfdeb029adda6004f87261db9a` |
+| Compiler source | `https://omegese.com/git/omega-mv.git` at commit `a121e51614fa873035df4a8628f6620b71c6fe62`, file `seed/out/omc`. The download above comes from its [copy on GitHub](https://github.com/drakestapleton/omega-mv). |
+| Compiler SHA-256 | `952ca536b931865fafb84cb7b38933331daeb1fdb5bf8cafb974f9715a1f621d` |
 
 Two builds with the same compiler give identical files. The project includes the few Omega library files it needs, listed in [omega/README.md](omega/README.md).
 
@@ -127,7 +127,15 @@ Symphony asks for the list in rule 1 before every question, on every port, and s
 
 ## More about Kestrel
 
-**Keep a workspace running.** Run `kestrel serve work` in one terminal and `kestrel attach work` in another. Only programs of your own user account can attach. Press Ctrl-B then `D` to disconnect and attach again later. The programs keep running as long as the first terminal stays open. One viewer can attach at a time.
+**Work from a laptop.** Kestrel and your jobs stay on the Linux computer, and the laptop only shows the screen. From the laptop, run this one command, using the full path to `kestrel` on the other computer:
+
+```sh
+ssh -t mycomputer '/path/to/kestrel/build/kestrel join work --shell'
+```
+
+The first time, it starts a workspace named `work` in the background. Every later time, it brings you back to the same one. Closing the lid or losing the connection leaves it running, and a new `join` takes over from the old window. Press Ctrl-B then `D` to leave on purpose, or Ctrl-B then `q` and `y` to end it. It does not survive a restart of the Linux computer. Leave out `--shell` to start with Symphony.
+
+**Keep a workspace in a terminal of its own.** Run `kestrel serve work` in one terminal and `kestrel attach work` in another. Only programs of your own user account can attach. Press Ctrl-B then `D` to disconnect and attach again later. The programs keep running as long as the first terminal stays open. One viewer can attach at a time.
 
 **Reopen a layout.** `kestrel --layout /private/folder/work.jsonl` remembers tabs, splits and folders. Opening it again starts fresh programs in the same places. The file never contains commands or screen contents. Keep it in a folder only you can write to.
 
@@ -137,7 +145,7 @@ Symphony asks for the list in rule 1 before every question, on every port, and s
 
 **Scrollback.** `--history LINES` sets how many lines each pane remembers. The default is 2000.
 
-**What a pane can see.** Kestrel passes only basic settings to the programs it starts: your home folder, user name, language, time zone, temporary folder, program path, `SYM_BACKEND_PORT` and `OMC`. Other variables are left out, including any passwords or keys stored in them. The shell is always `/bin/sh`.
+**What a pane can see.** Kestrel passes only basic settings to the programs it starts: your home folder, user name, language, time zone, temporary folder, program path, `SYM_BACKEND_PORT` and `OMC`. Other variables are left out, including any passwords or keys stored in them. The shell is `/bin/bash` when the computer has it, and `/bin/sh` otherwise.
 
 Run `kestrel --help` for every option.
 

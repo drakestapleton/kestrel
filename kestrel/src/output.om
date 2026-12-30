@@ -65,6 +65,8 @@ fn number_out v ulong to void
   out_n digits n
 end
 
+const screen_wait_ns long 5000000000
+
 fn finish_output fd int to bool
   p = ulong 0
   while lt p get out_len 0 bound 9223372036854775807
@@ -72,8 +74,15 @@ fn finish_output fd int to bool
     if gt r 0
       p = add p ulong r
     else
-      if ne r -4
-        ret false
+      if eq r -11
+        note A sleeping laptop stops reading. Give up and drop that viewer.
+        if le waitio fd 4 screen_wait_ns 0
+          ret false
+        end
+      else
+        if ne r -4
+          ret false
+        end
       end
     end
   end

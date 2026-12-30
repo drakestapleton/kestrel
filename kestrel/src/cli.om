@@ -1,6 +1,6 @@
 note SPDX-License-Identifier: MIT
 note Copyright (c) 2026 Drake Stapleton
-text usage "Kestrel · native Omega terminal workspace\n\n  kestrel [--shell] [--snapshot FILE] [--layout FILE] [--history LINES]\n\n  kestrel [--snapshot FILE] -e /absolute/program ARG ...\n  kestrel serve NAME [--shell] [--snapshot FILE] [--layout FILE]\n  kestrel attach NAME\n  kestrel run NAME 'command' ...\n  kestrel report NAME STATE [COMPLETED TOTAL]\n  kestrel acp-progress NAME SESSION < updates.ndjson\n  kestrel licenses\n\nNew workspaces and tabs open Symphony. --shell selects a shell instead.\n--layout reopens fresh shells and Symphony in saved directories. Use a private file.\nCtrl-B then t for a tab, a for Symphony, c for a shell, v or s to split, ? for help, q then y to quit.\n"
+text usage "Kestrel · native Omega terminal workspace\n\n  kestrel [--shell] [--snapshot FILE] [--layout FILE] [--history LINES]\n\n  kestrel [--snapshot FILE] -e /absolute/program ARG ...\n  kestrel serve NAME [--shell] [--snapshot FILE] [--layout FILE]\n  kestrel attach NAME\n  kestrel join NAME [--shell]   keeps running if you disconnect\n  kestrel run NAME 'command' ...\n  kestrel report NAME STATE [COMPLETED TOTAL]\n  kestrel acp-progress NAME SESSION < updates.ndjson\n  kestrel licenses\n\nNew workspaces and tabs open Symphony. --shell selects a shell instead.\n--layout reopens fresh shells and Symphony in saved directories. Use a private file.\nCtrl-B then t for a tab, a for Symphony, c for a shell, v or s to split, ? for help, q then y to quit.\n"
 text want_terminal "Kestrel needs a terminal on stdin and stdout.\n"
 text option_history "--history"
 text option_help "--help"
@@ -69,11 +69,14 @@ fn cli_options to int
     if lt n 0
       ret 64
     end
-    if and eq pos 1 or equal_n arg ulong n host_option equal_n arg ulong n viewer_option
+    if and eq pos 1 or equal_n arg ulong n join_option or equal_n arg ulong n host_option equal_n arg ulong n viewer_option
       if lt args 3
         ret 64
       end
       put local_role 0 1
+      if equal_n arg ulong n join_option
+        put local_role 0 3
+      end
       if equal_n arg ulong n viewer_option
         if ne args 3
           ret 64
@@ -384,6 +387,13 @@ fn kestrel_entry to int
   end
   if eq get local_role 0 2
     ret attach_window
+  end
+  if eq get local_role 0 3
+    if or ne get layout_n 0 0 ne get snapshot_n 0 0
+      diagnostic invalid_args
+      ret 64
+    end
+    ret join_window
   end
   if not layout_open
     diagnostic layout_issue
