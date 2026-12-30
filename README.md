@@ -172,4 +172,4 @@ Kestrel is free to use, change and share under the [MIT license](LICENSE).
 
 Independent project. Not affiliated with or endorsed by Stencil Labs or the Oh My Pi authors.
 
-Its design follows two open source projects: [Tern](https://github.com/stencil-hq/tern) for the workspace, and [Oh My Pi](https://github.com/can1357/oh-my-pi) for the assistant. [NOTICE](NOTICE) says what came from where, and [CONTRIBUTORS.md](CONTRIBUTORS.md) lists the people behind it. `kestrel licenses` and `symphony licenses` print the full license texts.
+Its design follows two open source projects: [Tern](https://github.com/stencil-hq/tern) for the workspace, and [Oh My Pi](https://github.com/can1357/oh-my-pi) for the assistant. [NOTICE](NOTICE) says what came from where. `kestrel licenses` and `symphony licenses` print the full license texts.
