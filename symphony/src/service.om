@@ -474,18 +474,90 @@ z = fclose fd
 ret rlen
 end
 
+note Query kernel SOCK_DIAG for the listening socket on PORT (127.0.0.1 or 0.0.0.0).
+note Writes [uid, inode, cookie_lo, cookie_hi] into LID.
+note Returns 1 if found, 0 if netlink works but no listener matched, -1 if netlink unavailable.
+fn ai_listener_id port ulong lid edit ulong * to int
+q = new uchar 72 0
+a = new uchar 4096 0
+fd = int socknew 16 524291 4
+if lt fd 0
+ret -1
+end
+z = fclose fd
+put q 0 72
+put q 4 20
+put q 6 1
+put q 8 1
+put q 16 2
+put q 17 6
+for i ulong 4
+put q add 20 i 255
+put q add 64 i 255
+put q add 68 i 255
+end
+put q 24 uchar and shr port 8 255
+put q 25 uchar and port 255
+put q 28 127
+put q 31 1
+found = ai_ask_kernel q a
+if not found
+put q 28 0
+put q 31 0
+found = ai_ask_kernel q a
+end
+if not found
+ret 0
+end
+ino = ai_u32 a 84
+if eq ino 0
+ret 0
+end
+put lid 0 ai_u32 a 80
+put lid 1 ino
+put lid 2 ai_u32 a 60
+put lid 3 ai_u32 a 64
+ret 1
+end
+
 fn ai_http_exchange port ulong req view uchar * resp edit uchar * to long
 keep = get ai_keep 0
 ai_drop_held
+lid1 = new ulong 4 0
+lid2 = new ulong 4 0
+l1 = int -1
+if ne keep 0
+l1 = ai_listener_id port lid1
+end
 fd = ai_connect_loopback port
 if lt fd long 0
 ret neg long 1
 end
 if ne keep 0
+if eq l1 0
+note A listener appeared after our first snapshot; reconnect cleanly so both sockets share one listener.
+z00 = fclose int fd
+l1 = ai_listener_id port lid1
+if ne l1 1
+ret neg long 1
+end
+fd = ai_connect_loopback port
+if lt fd long 0
+ret neg long 1
+end
+end
 other = ai_connect_loopback port
 if lt other long 0
 z2 = fclose int fd
 ret neg long 1
+end
+if eq l1 1
+l2 = ai_listener_id port lid2
+if or ne l2 1 or ne get lid1 0 get lid2 0 or ne get lid1 1 get lid2 1 or ne get lid1 2 get lid2 2 ne get lid1 3 get lid2 3
+z3 = fclose int other
+z4 = fclose int fd
+ret neg long 1
+end
 end
 put ai_held 0 add int other 1
 end

@@ -10,7 +10,7 @@ text bk_unfinished ".sym-unfinished"
 text bk_err_busy "Not exported. Another export is writing to this folder right now. Try again when it is done.\n"
 global bk_short ulong 1
 global bk_busy ulong 1
-const bk_o_new int 193
+const bk_o_new int 194
 const bk_o_look int 2048
 text bk_err_clash1 "Not exported. This is already there and is not the same as the guide:\n  "
 text bk_err_clash2 "\nYour files were not changed. Choose an empty or new folder, or move that file away first.\n"
@@ -25,6 +25,7 @@ note What this export made: five numbers and one name each.
 global bk_made_id ulong *
 global bk_made_at ulong *
 global bk_made_name uchar *
+global bk_made_sha uchar *
 global bk_made ulong 1
 global bk_made_used ulong 1
 global bk_undone ulong 1
@@ -40,8 +41,8 @@ fn bk_num off ulong to ulong
   ret lo
 end
 
-note Device, inode, size and time of change identify a file. A folder's size and
-note time change with its contents, so only the first two count for it.
+note Device, inode, size, time of change, and SHA-256 identify a file. A folder's
+note size and time change with its contents, so only the first two count for it.
 fn bk_remember fd int name view uchar * folder bool to bool
   if ne fstat fd bk_st 0 128 0
     ret false
@@ -51,8 +52,18 @@ fn bk_remember fd int name view uchar * folder bool to bool
   a = enlarge bk_made_id mul add k 1 5
   b = enlarge bk_made_at mul add k 1 2
   c = enlarge bk_made_name add add used len name 1
-  if or lt a 0 or lt b 0 lt c 0
+  d = enlarge bk_made_sha mul add k 1 32
+  if or lt a 0 or lt b 0 or lt c 0 lt d 0
     ret false
+  end
+  if not folder
+    if not tools_sha_of_fd fd
+      ret false
+    end
+    sbase = mul k 32
+    for i ulong 32
+      put bk_made_sha add sbase i get tools_sha_out i
+    end
   end
   base = mul k 5
   put bk_made_id base bk_num 0
@@ -73,7 +84,7 @@ fn bk_remember fd int name view uchar * folder bool to bool
   ret true
 end
 
-note Remove one name if it is still exactly what this export made.
+note Remove one name if it is still exactly what this export made (metadata + SHA-256).
 fn bk_take_back dir int leaf view uchar * k ulong to void
   r = at_lstat dir leaf
   if eq r -2
@@ -86,7 +97,34 @@ fn bk_take_back dir int leaf view uchar * k ulong to void
   same = and eq r 0 and eq bk_num 0 get bk_made_id base eq bk_num 8 get bk_made_id add base 1
   folder = eq get bk_made_id add base 2 0xffffffffffffffff
   if and same not folder
-    same = and eq bk_num 48 get bk_made_id add base 2 and eq bk_num 88 get bk_made_id add base 3 eq bk_num 96 get bk_made_id add base 4
+    same = and eq and at_u32 bk_st 16 61440 32768 and eq and at_u32 bk_st 16 511 ulong bk_m_ro eq at_u32 bk_st 20 1
+    if same
+      same = and eq bk_num 48 get bk_made_id add base 2 and eq bk_num 88 get bk_made_id add base 3 eq bk_num 96 get bk_made_id add base 4
+    end
+    if same
+      fd = int at_open dir leaf bk_o_look 0
+      if lt fd 0
+        same = false
+      else
+        if ne fstat fd bk_st 0 128 0
+          same = false
+        else
+          same = and eq bk_num 0 get bk_made_id base and eq bk_num 8 get bk_made_id add base 1 and eq bk_num 48 get bk_made_id add base 2 and eq bk_num 88 get bk_made_id add base 3 eq bk_num 96 get bk_made_id add base 4
+        end
+        if same
+          same = tools_sha_of_fd fd
+        end
+        if same
+          sbase = mul k 32
+          for i ulong 32
+            if ne get tools_sha_out i get bk_made_sha add sbase i
+              same = false
+            end
+          end
+        end
+        at_close fd
+      end
+    end
   end
   gone = false
   if same
@@ -322,23 +360,31 @@ fn bk_write_ro_footer dir int leaf view uchar * name view uchar * data view ucha
     end
     ok = and ok bk_write_all fd bk_foot2
   end
+  if ok
+    ok = eq fsync fd 0
+  end
   cm = fchmod fd bk_m_ro
   ok = and ok ge cm 0
+  note Capture metadata and SHA-256 BEFORE settling into the public leaf name.
+  remembered = false
+  if ok
+    remembered = bk_remember fd name false
+    ok = remembered
+  end
   r = long -5
   if ok
     r = at_settle dir view part temp 0 tn leaf
   end
   if ne r 0
+    if remembered
+      put bk_made 0 sub get bk_made 0 1
+    end
     u = at_unlink dir view part temp 0 tn
     at_close fd
     if eq r -17
       ret bk_in_the_way plen 73
     end
     ret false
-  end
-  ok = bk_remember fd name false
-  if not ok
-    u = at_unlink dir leaf
   end
   if ok
     ok = bk_arrived fd plen

@@ -3,7 +3,7 @@
 # Copyright (c) 2026 Drake Stapleton
 # An export of the guides that fails half-way takes back what it made and nothing
 # else, and it never writes outside the chosen folder.
-# tests/box.sh runs this with two small file systems on /small and /tiny.
+# test/inside/box.sh runs this with two small file systems on /small and /tiny.
 set -u
 bad=0
 fail() { echo "FAIL: $*"; bad=$((bad + 1)); }
@@ -55,5 +55,69 @@ while test $i -lt "${ROUNDS:-600}"; do
 done
 : > /job/stop; wait $racer
 echo "$i exports during $(cat /job/count) swaps, $good completed"
+
+# Killed export (SIGKILL at write/renameat2/linkat) never leaves a partial guide
+# at its final name, and the next export cleans up .sym-unfinished and succeeds.
+mkdir -p /job/killbase
+strace -o /job/ktrace -e trace=write,renameat2,linkat sym guide export /job/killbase > /dev/null 2>&1 || fail 'kill baseline export'
+sed -n 's/^\([a-z_0-9]*\)(.*/\1/p' /job/ktrace | sort > /job/knames
+: > /job/kcalls; last=; n=0
+while read -r name; do test "$name" = "$last" || n=0; n=$((n + 1)); last=$name; echo "$name $n" >> /job/kcalls; done < /job/knames
+ksteps=0
+while read -r name n; do
+  # Sample every call for renameat2/linkat and first 25 writes (covers multiple guides).
+  if test "$name" = write && test "$n" -gt 25; then continue; fi
+  ksteps=$((ksteps + 1))
+  rm -rf /job/killed
+  strace -o /job/ktrace -e inject=$name:signal=SIGKILL:when=$n sym guide export /job/killed > /dev/null 2>&1 || true
+  if test -d /job/killed; then
+    for f in $(cd /job/killed && find . -type f ! -name '*.sym-unfinished'); do
+      cmp -s "/job/killed/$f" "/job/clean/$f" || fail "killed export ($name#$n) left partial guide $f"
+    done
+  fi
+  sym guide export /job/killed > /dev/null 2> /job/err || fail "export after kill ($name#$n) failed: $(cat /job/err)"
+  test -z "$(find /job/killed -name '*.sym-unfinished')" || fail "leftover .sym-unfinished after recovery ($name#$n)"
+done < /job/kcalls
+echo "killed export: $ksteps SIGKILL points checked"
+
+# Guide edited (even with same byte size and preserved mtime!) while a failing
+# export is partway through MUST NOT be removed during rollback, and a user file
+# placed in a newly created folder MUST survive rollback.
+rm -rf /small/editrace /job/etrace /job/eout /job/eerr
+(strace -o /job/etrace -e inject=renameat2:signal=SIGSTOP:when=1 sym guide export /small/editrace > /job/eout 2> /job/eerr) & et=$!
+n=0; epid=
+until grep -q '^--- stopped by SIGSTOP' /job/etrace 2>/dev/null; do
+  n=$((n + 1)); test $n -lt 2000 || { fail 'export did not stop at renameat2#1'; break; }; sleep 0.01
+done
+for p in /proc/[0-9]*; do
+  read -r line < "$p/stat" 2>/dev/null || continue
+  case $line in *'(sym) t '* | *'(sym) T '*) epid=${p#/proc/}; break ;; esac
+done
+if test -n "$epid"; then
+  # Wait until first guide is settled by stepping past renameat2#1? No: SIGSTOP stops
+  # after renameat2#1 returns! Verify first file exists, edit it in-place with SAME size and SAME mtime!
+  first=$(find /small/editrace -type f ! -name '*.sym-unfinished' | head -n 1)
+  if test -n "$first"; then
+    cat "$first" > /job/first-orig
+    chmod u+w "$first"
+    # Replace first byte (exact same size!) and restore 0444 mode!
+    { printf 'X'; tail -c +2 /job/first-orig; } > "$first"
+    chmod 444 "$first"
+    mkdir -p /small/editrace/docs
+    echo 'user-kept' > /small/editrace/docs/user-kept.txt
+  else
+    fail 'no settled guide found at renameat2#1'
+  fi
+  kill -CONT "$epid"
+fi
+rc=0; wait "$et" || rc=$?
+test $rc != 0 || fail 'edit-race export on /small unexpectedly succeeded'
+if test -n "${first:-}"; then
+  test -f "$first" || fail "failing export removed user-edited guide $first"
+  head -c 1 "$first" | grep -qx 'X' || fail 'user edit to guide was lost'
+fi
+test "$(cat /small/editrace/docs/user-kept.txt 2>/dev/null)" = 'user-kept' || fail 'user file in new folder was removed'
+grep -q 'still there' /job/eerr || fail "missing leftover warning: $(cat /job/eerr)"
+
 echo "$total guides, $bad failures"
 test $bad = 0

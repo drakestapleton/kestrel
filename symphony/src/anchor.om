@@ -291,3 +291,37 @@ fn at_still dir int path view uchar * whole bool to bool
   at_close again
   ret same
 end
+
+note Wait for an advisory lock up to BUDGET nanoseconds using nonblocking flock.
+note Returns 0 on success, -11 (EAGAIN) on timeout, or another negative errno.
+fn at_lock_wait fd int op int budget long to long
+  nb = or op 4
+  deadline = add monons budget
+  while true bound 1000000
+    r = flock fd nb
+    if eq r 0
+      ret 0
+    end
+    if eq r -4
+      continue
+    end
+    if ne r -11
+      ret r
+    end
+    if ge monons deadline
+      ret -11
+    end
+    z = sleepns 10000000
+  end
+  ret -11
+end
+
+note Best-effort directory sync for durability after atomic rename/unlink.
+fn at_fsync_dir dir int to void
+  fd = int at_open dir at_here 16384 0
+  if lt fd 0
+    ret
+  end
+  z = fsync fd
+  at_close fd
+end

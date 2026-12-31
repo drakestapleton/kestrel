@@ -49,7 +49,9 @@ inside swap --setenv PARTS symphony
 inside every-step
 inside takeover --setenv PARTS 'sym symphony cooperate'
 inside export-fails --size 65536 --tmpfs /small --size 65536 --tmpfs /tiny
+inside save-safe --size 65536 --tmpfs /small
 inside no-proc --tmpfs /proc
+run account env BUILD="$BUILD" PROGRAMS='sym symphony' NOTES=no sh "$ROOT/tests/account.sh"
 
 # Kestrel. The first test also checks which settings reach a pane.
 run kestrel-pty env SYM_BACKEND_PORT=18099 UNRELATED_TOKEN=must-not-arrive "$T/pty"
@@ -71,7 +73,8 @@ script join
 script offline
 script export
 script tools
-script hive
+# Its own network namespace isolates machine-wide abstract boxlock sockets.
+run hive bwrap --dev-bind / / --unshare-net --die-with-parent sh "$ROOT/tests/hive.sh"
 
 echo "$passed passed, $failed failed"
 test "$failed" = 0

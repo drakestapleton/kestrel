@@ -256,6 +256,44 @@ fn tools_write_err_arg to void
 tools_report tools_err_arg
 end
 
+fn tools_write_err_lock to void
+tools_report tools_err_lock
+end
+
+fn tools_write_err_flock to void
+tools_report tools_err_flock
+end
+
+fn tools_write_err_sym_or_lock to void
+if ne get tools_lock_busy 0 0
+tools_write_err_lock
+else
+tools_write_err_sym
+end
+end
+
+fn tools_u64_from buf view uchar * off ulong to ulong
+v = ulong 0
+i = ulong 0
+while lt i 8 bound 8
+v = or v shl ulong get buf add off i mul i 8
+i = add i 1
+end
+ret v
+end
+
+fn tools_put_u64_pend off ulong val ulong to void
+i = ulong 0
+while lt i 8 bound 8
+put tools_pend add off i uchar and shr val mul i 8 255
+i = add i 1
+end
+end
+
+fn tools_get_u64_pend off ulong to ulong
+ret tools_u64_from tools_pend off
+end
+
 fn tools_write_all_io fd int cnt ulong to long
 off = ulong 0
 while lt off cnt bound 1000000
@@ -786,6 +824,63 @@ end
 ret ok
 end
 
+fn tools_sha_of_view buf view uchar * cnt ulong to void
+tools_sha_reset
+off = ulong 0
+while le add off 64 cnt bound 100000000
+j = ulong 0
+while lt j 64 bound 64
+put tools_sha_blk j get buf add off j
+j = add j 1
+end
+tools_sha_compress
+off = add off 64
+end
+left = sub cnt off
+j = ulong 0
+while lt j left bound 64
+put tools_sha_blk j get buf add off j
+j = add j 1
+end
+tools_sha_finish left cnt
+end
+
+fn tools_sha_of_fd fd int to bool
+buf = new uchar 4096 0
+if ne fseek fd 0 0 0
+ret false
+end
+tools_sha_reset
+bpos = ulong 0
+total = ulong 0
+while true bound 10000000
+r = read fd buf 0 len buf
+if eq r tools_eintr
+continue
+end
+if lt r 0
+ret false
+end
+if eq r 0
+break
+end
+got = ulong r
+total = add total got
+i = ulong 0
+while lt i got bound 4096
+put tools_sha_blk bpos get buf i
+bpos = add bpos 1
+if eq bpos 64
+tools_sha_compress
+bpos = 0
+end
+i = add i 1
+end
+end
+tools_sha_finish bpos total
+ret true
+end
+
 note --- Path validation and symlink-free traversal ---
 
 fn tools_seg_is_dotdot start ulong slen ulong to bool
@@ -979,6 +1074,7 @@ ret same
 end
 
 fn tools_lock_sym to bool
+put tools_lock_busy 0 0
 fl = or or tools_o_rdwr tools_o_creat tools_o_nofol
 fd = at_open tools_sym_fd tools_sym_lock fl tools_mode_priv
 if lt fd 0
@@ -998,17 +1094,13 @@ if not tools_stat_is_priv_file
 tools_close_fd fdi
 ret false
 end
-ok = false
-while not ok bound 1000
-r = flock fdi tools_lock_ex
-if eq r 0
-ok = true
-else
-if ne r tools_eintr
+r = at_lock_wait fdi tools_lock_ex tools_lock_wait
+if ne r 0
+if eq r tools_eagain
+put tools_lock_busy 0 1
+end
 tools_close_fd fdi
 ret false
-end
-end
 end
 put tools_lock_fd 0 fd
 if not tools_sym_still
@@ -1151,7 +1243,7 @@ end
 ret long top
 end
 
-fn tools_write_head seq ulong to bool
+fn tools_stage_head seq ulong to bool
 r = tools_lstat tools_sym_fd tools_sym_htmp
 if eq r 0
 if not tools_stat_is_priv_file
@@ -1189,6 +1281,13 @@ ret false
 end
 if ne cr 0
 tools_unlink_htmp
+ret false
+end
+ret true
+end
+
+fn tools_write_head seq ulong to bool
+if not tools_stage_head seq
 ret false
 end
 r = tools_rename_head_pair
@@ -1696,7 +1795,7 @@ end
 ret true
 end
 
-fn tools_meta2_rewrite cur ulong sz ulong to void
+fn tools_meta2_stage cur ulong sz ulong to bool
 body2 = sub sz 32
 tools_put_u64_meta2 48 tools_get_u64_st 0
 tools_put_u64_meta2 56 tools_get_u64_st 8
@@ -1711,18 +1810,18 @@ end
 r = tools_lstat2 tools_sym_fd tools_sym_mtmp
 if eq r 0
 if not tools_st2_is_priv_file
-ret
+ret false
 end
 tools_unlink_mtmp
 else
 if ne r tools_enoent
-ret
+ret false
 end
 end
 fl = or or or tools_o_wronly tools_o_creat tools_o_excl tools_o_nofol
 fd = at_open tools_sym_fd tools_sym_mtmp fl tools_mode_priv
 if lt fd 0
-ret
+ret false
 end
 fdi = int fd
 r = tools_write_all_meta2 fdi sz
@@ -1732,10 +1831,17 @@ end
 cr = fclose fdi
 if ne r 0
 tools_unlink_mtmp
-ret
+ret false
 end
 if ne cr 0
 tools_unlink_mtmp
+ret false
+end
+ret true
+end
+
+fn tools_meta2_rewrite cur ulong sz ulong to void
+if not tools_meta2_stage cur sz
 ret
 end
 ml = tools_build_sym_name 0 cur
@@ -1743,6 +1849,37 @@ r = tools_rename_meta_pair ml
 if lt r 0
 tools_unlink_mtmp
 end
+end
+
+note Stage m.tmp for the most recent earlier meta entry matching tools_path.
+note Returns >0 (the matched seq) if staged, 0 if no earlier entry matches,
+note or -1 if an earlier entry exists but staging m.tmp failed.
+fn tools_stage_prev_meta start_seq ulong orig_len ulong to long
+cur = start_seq
+plen = get tools_lens 0
+while gt cur 0 bound 9223372036854775807
+if eq cur 0
+ret 0
+end
+sz = tools_read_meta2 cur
+if eq sz 0
+ret -1
+end
+if not tools_meta2_valid cur sz
+ret -1
+end
+if tools_meta2_same_path plen
+if tools_meta2_matches_orig orig_len
+if tools_meta2_stage cur sz
+ret long cur
+end
+ret -1
+end
+ret 0
+end
+cur = tools_get_u64_meta2 16
+end
+ret 0
 end
 
 fn tools_refresh_prev_stat start_seq ulong orig_len ulong to void
@@ -1768,6 +1905,496 @@ ret
 end
 cur = tools_get_u64_meta2 16
 end
+end
+
+note --- Pending journal record and crash/kill recovery ---
+
+fn tools_write_all_pend fd int cnt ulong to long
+off = ulong 0
+while lt off cnt bound 65536
+w = write fd tools_pend off sub cnt off
+if lt w 0
+if eq w tools_eintr
+continue
+end
+ret w
+end
+if eq w 0
+ret neg long 5
+end
+off = add off ulong w
+end
+ret 0
+end
+
+fn tools_read_exact_pend fdi int sz ulong to bool
+got = ulong 0
+while lt got sz bound 4608
+n = read fdi tools_pend got sub sz got
+if lt n 0
+if eq n tools_eintr
+continue
+end
+ret false
+end
+if eq n 0
+break
+end
+got = add got ulong n
+end
+ret eq got sz
+end
+
+fn tools_build_tname kind ulong seq ulong attempt ulong to ulong
+p = ulong 0
+if eq kind 0
+for i ulong len tools_tmp_save
+put tools_tname p get tools_tmp_save i
+p = add p 1
+end
+else
+if eq kind 1
+for i ulong len tools_tmp_undo
+put tools_tname p get tools_tmp_undo i
+p = add p 1
+end
+else
+for i ulong len tools_tmp_aside
+put tools_tname p get tools_tmp_aside i
+p = add p 1
+end
+end
+end
+dn = tools_fmt_u64 seq
+for i ulong dn
+put tools_tname p get tools_num i
+p = add p 1
+end
+if gt attempt 0
+put tools_tname p 46
+p = add p 1
+an = tools_fmt_u64 attempt
+for i ulong an
+put tools_tname p get tools_num i
+p = add p 1
+end
+end
+put tools_tname_n 0 p
+ret p
+end
+
+fn tools_pick_tname dir int kind ulong seq ulong to ulong
+attempt = ulong 0
+while lt attempt 16 bound 16
+n = tools_build_tname kind seq attempt
+if eq at_lstat dir view part tools_tname 0 n tools_enoent
+ret n
+end
+attempt = add attempt 1
+end
+ret 0
+end
+
+fn tools_unlink_if_id dir int name view uchar * dev ulong ino ulong to bool
+r = at_lstat dir name
+if eq r tools_enoent
+ret true
+end
+if ne r 0
+ret false
+end
+if or ne dev 0 ne ino 0
+if or ne tools_u64_from view part at_st 0 128 0 dev ne tools_u64_from view part at_st 0 128 8 ino
+ret false
+end
+else
+md = at_u32 view part at_st 0 128 16
+euid = geteuid
+if or lt euid 0 ne and md tools_ifmt tools_ifreg
+ret false
+end
+if ne at_u32 view part at_st 0 128 24 ulong euid
+ret false
+end
+end
+ret eq at_unlink dir name 0
+end
+
+fn tools_unlink_ptmp to void
+u = at_unlink tools_sym_fd tools_sym_ptmp
+if lt u 0
+ret
+end
+end
+
+fn tools_clear_pending to void
+u1 = at_unlink tools_sym_fd tools_sym_pend
+u2 = at_unlink tools_sym_fd tools_sym_ptmp
+u3 = at_unlink tools_sym_fd tools_sym_htmp
+if and lt u1 0 and lt u2 0 lt u3 0
+ret
+end
+end
+
+fn tools_write_pending op ulong seq ulong prev ulong existed ulong to bool
+tlen = get tools_tname_n 0
+plen = get tools_lens 0
+if or eq tlen 0 or gt tlen 255 or eq plen 0 gt plen 4094
+ret false
+end
+body_len = add add 88 tlen plen
+total = add body_len 32
+if gt total len tools_pend
+ret false
+end
+for i ulong 8
+put tools_pend i get tools_mag_pend i
+end
+tools_put_u64_pend 8 op
+tools_put_u64_pend 16 seq
+tools_put_u64_pend 24 prev
+tools_put_u64_pend 32 existed
+tools_put_u64_pend 40 get tools_pids 0
+tools_put_u64_pend 48 get tools_pids 1
+tools_put_u64_pend 56 get tools_pids 2
+tools_put_u64_pend 64 get tools_pids 3
+tools_put_u64_pend 72 tlen
+tools_put_u64_pend 80 plen
+for i ulong tlen
+put tools_pend add 88 i get tools_tname i
+end
+for i ulong plen
+put tools_pend add add 88 tlen i get tools_path i
+end
+tools_sha_of_view view part tools_pend 0 body_len body_len
+for i ulong 32
+put tools_pend add body_len i get tools_sha_out i
+end
+r = tools_lstat tools_sym_fd tools_sym_ptmp
+if eq r 0
+if not tools_stat_is_priv_file
+ret false
+end
+tools_unlink_ptmp
+else
+if ne r tools_enoent
+ret false
+end
+end
+fl = or or or tools_o_wronly tools_o_creat tools_o_excl tools_o_nofol
+fd = at_open tools_sym_fd tools_sym_ptmp fl tools_mode_priv
+if lt fd 0
+ret false
+end
+fdi = int fd
+wr = tools_write_all_pend fdi total
+if eq wr 0
+wr = fsync fdi
+end
+cr = fclose fdi
+if or ne wr 0 ne cr 0
+tools_unlink_ptmp
+ret false
+end
+rr = at_rename tools_sym_fd tools_sym_ptmp tools_sym_pend 0
+if ne rr 0
+tools_unlink_ptmp
+ret false
+end
+at_fsync_dir tools_sym_fd
+ret true
+end
+
+fn tools_rel_path_safe path view uchar * to bool
+n = len path
+if or eq n 0 gt n 4094
+ret false
+end
+if eq get path 0 47
+ret false
+end
+s = ulong 0
+while lt s n bound 4096
+e = s
+while lt e n bound 4096
+if eq get path e 47
+break
+end
+if eq get path e 0
+ret false
+end
+e = add e 1
+end
+slen = sub e s
+if eq slen 2
+if and eq get path s 46 eq get path add s 1 46
+ret false
+end
+end
+if eq slen 4
+if and and eq get path s 46 eq get path add s 1 115 and eq get path add s 2 121 eq get path add s 3 109
+ret false
+end
+end
+s = add e 1
+end
+ret true
+end
+
+fn tools_meta2_same_view path view uchar * to bool
+plen = len path
+if ne tools_get_u64_meta2 144 plen
+ret false
+end
+for i ulong plen
+if ne get tools_meta2 add 152 i get path i
+ret false
+end
+end
+ret true
+end
+
+fn tools_meta2_matches_sha orig_len ulong sha view uchar * to bool
+if ne tools_get_u64_meta2 40 orig_len
+ret false
+end
+for i ulong 32
+if ne get tools_meta2 add 112 i get sha i
+ret false
+end
+end
+ret true
+end
+
+fn tools_recover_refresh_prev prev ulong seq ulong rpath view uchar * leaf_st view uchar * to void
+if eq prev 0
+ret
+end
+saved_st = new uchar 128 0
+saved_sha = new uchar 32 0
+for i ulong 128
+put saved_st i get tools_st i
+end
+sz = tools_read_meta2 seq
+if or eq sz 0 not tools_meta2_valid seq sz
+for i ulong 128
+put tools_st i get saved_st i
+end
+ret
+end
+orig_len = tools_get_u64_meta2 32
+for i ulong 32
+put saved_sha i get tools_meta2 add 80 i
+end
+for i ulong 128
+put tools_st i get leaf_st i
+end
+cur = prev
+while gt cur 0 bound 9223372036854775807
+sz2 = tools_read_meta2 cur
+if or eq sz2 0 not tools_meta2_valid cur sz2
+break
+end
+if tools_meta2_same_view rpath
+if tools_meta2_matches_sha orig_len view part saved_sha 0 32
+tools_meta2_rewrite cur sz2
+end
+break
+end
+cur = tools_get_u64_meta2 16
+end
+for i ulong 128
+put tools_st i get saved_st i
+end
+end
+
+note Read and validate .sym/pending into tools_pend.
+note Returns 1 if valid pending record present, 0 if none (ENOENT), -1 on corruption/error.
+fn tools_recover_load to int
+saved_st = new uchar 128 0
+r = tools_lstat tools_sym_fd tools_sym_pend
+if eq r tools_enoent
+ret 0
+end
+if ne r 0
+ret -1
+end
+if not tools_stat_is_priv_file
+ret -1
+end
+for i ulong 128
+put saved_st i get tools_st i
+end
+fd = at_open tools_sym_fd tools_sym_pend tools_o_rdonly 0
+if lt fd 0
+for i ulong 128
+put tools_st i get saved_st i
+end
+ret -1
+end
+fdi = int fd
+sr = fstat fdi tools_st 0 128
+ok = and eq sr 0 tools_stat_is_priv_file
+sz = tools_get_u64_st 48
+if and ok or lt sz 122 gt sz len tools_pend
+ok = false
+end
+if ok
+ok = tools_read_exact_pend fdi sz
+end
+cr = fclose fdi
+for i ulong 128
+put tools_st i get saved_st i
+end
+if or not ok lt cr 0
+ret -1
+end
+for i ulong 8
+if ne get tools_pend i get tools_mag_pend i
+ret -1
+end
+end
+tlen = tools_get_u64_pend 72
+plen = tools_get_u64_pend 80
+if or eq tlen 0 or gt tlen 255 or eq plen 0 gt plen 4094
+ret -1
+end
+body_len = add add 88 tlen plen
+if ne add body_len 32 sz
+ret -1
+end
+tools_sha_of_view view part tools_pend 0 body_len body_len
+for i ulong 32
+if ne get tools_sha_out i get tools_pend add body_len i
+ret -1
+end
+end
+ret 1
+end
+
+fn tools_recover_op1 rdir int cur_head ulong lr long leaf_st view uchar * to bool
+seq = tools_get_u64_pend 16
+tmp_dev = tools_get_u64_pend 40
+tmp_ino = tools_get_u64_pend 48
+tlen = tools_get_u64_pend 72
+if and eq lr 0 and or ne tmp_dev 0 ne tmp_ino 0 and eq tools_u64_from leaf_st 0 tmp_dev eq tools_u64_from leaf_st 8 tmp_ino
+if ne cur_head seq
+if not tools_write_head seq
+ret false
+end
+end
+z1 = tools_unlink_if_id rdir view part tools_pend 88 tlen tmp_dev tmp_ino
+tools_clear_pending
+ret true
+end
+z2 = tools_unlink_if_id rdir view part tools_pend 88 tlen tmp_dev tmp_ino
+if ne cur_head seq
+tools_unlink_subp2 tools_build_sym_name 0 seq
+tools_unlink_subp2 tools_build_sym_name 1 seq
+end
+tools_clear_pending
+ret true
+end
+
+fn tools_recover_op2 rdir int cur_head ulong lr long leaf_st view uchar * to bool
+seq = tools_get_u64_pend 16
+prev = tools_get_u64_pend 24
+tmp_dev = tools_get_u64_pend 40
+tmp_ino = tools_get_u64_pend 48
+tlen = tools_get_u64_pend 72
+plen = tools_get_u64_pend 80
+if and eq lr 0 and or ne tmp_dev 0 ne tmp_ino 0 and eq tools_u64_from leaf_st 0 tmp_dev eq tools_u64_from leaf_st 8 tmp_ino
+if eq cur_head seq
+tools_recover_refresh_prev prev seq view part tools_pend add 88 tlen plen leaf_st
+if not tools_write_head prev
+ret false
+end
+end
+z3 = tools_unlink_if_id rdir view part tools_pend 88 tlen tmp_dev tmp_ino
+tools_unlink_subp2 tools_build_sym_name 1 seq
+tools_unlink_subp2 tools_build_sym_name 0 seq
+tools_clear_pending
+ret true
+end
+z4 = tools_unlink_if_id rdir view part tools_pend 88 tlen tmp_dev tmp_ino
+tools_clear_pending
+ret true
+end
+
+fn tools_recover_op3 rdir int cur_head ulong lr long leaf_st view uchar * to bool
+seq = tools_get_u64_pend 16
+prev = tools_get_u64_pend 24
+old_dev = tools_get_u64_pend 56
+old_ino = tools_get_u64_pend 64
+tlen = tools_get_u64_pend 72
+if and eq lr 0 and eq tools_u64_from leaf_st 0 old_dev eq tools_u64_from leaf_st 8 old_ino
+if ne cur_head seq
+z5 = tools_unlink_if_id rdir view part tools_pend 88 tlen old_dev old_ino
+end
+tools_clear_pending
+ret true
+end
+if eq cur_head seq
+if not tools_write_head prev
+ret false
+end
+end
+z6 = tools_unlink_if_id rdir view part tools_pend 88 tlen old_dev old_ino
+tools_unlink_subp2 tools_build_sym_name 0 seq
+tools_clear_pending
+ret true
+end
+
+note Reconcile any interrupted save or undo recorded in .sym/pending.
+note Preserves tools_dir_fd, tools_leaf, tools_path, tools_orig, tools_new, tools_snap.
+fn tools_recover to bool
+saved_st = new uchar 128 0
+leaf_st = new uchar 128 0
+loaded = tools_recover_load
+if eq loaded 0
+ret true
+end
+if lt loaded 0
+ret false
+end
+tlen = tools_get_u64_pend 72
+plen = tools_get_u64_pend 80
+if not tools_rel_path_safe view part tools_pend add 88 tlen plen
+ret false
+end
+cur_head = tools_read_head
+if lt cur_head 0
+ret false
+end
+rdir = at_walk -1 view part tools_pend add 88 tlen plen false
+if lt rdir 0
+ret false
+end
+for i ulong 128
+put saved_st i get tools_st i
+end
+lr = at_lstat rdir view part tools_pend add add 88 tlen get at_leaf 0 get at_leaf 1
+for i ulong 128
+put leaf_st i get at_st i
+end
+op = tools_get_u64_pend 8
+rec_ok = false
+if eq op 1
+rec_ok = tools_recover_op1 rdir ulong cur_head lr leaf_st
+else
+if eq op 2
+rec_ok = tools_recover_op2 rdir ulong cur_head lr leaf_st
+else
+if eq op 3
+rec_ok = tools_recover_op3 rdir ulong cur_head lr leaf_st
+end
+end
+end
+at_close rdir
+for i ulong 128
+put tools_st i get saved_st i
+end
+ret rec_ok
 end
 
 note --- Core transactional write helpers ---
@@ -1843,20 +2470,26 @@ end
 tools_report tools_err_moved
 end
 
-note Fill an open file with checked bytes. Write first and shorten last, so
-note that putting the old bytes back needs no new room on a full disk.
-fn tools_fill fdi int src_kind ulong cnt ulong to long
-r = fseek fdi 0 0
-if ne r 0
-ret r
+note Write checked bytes into a brand-new temp file, set mode, fsync, fstat.
+note Returns open descriptor on success (with tools_st populated), or -1 on error.
+fn tools_write_temp dir int tname view uchar * src_kind ulong cnt ulong mode int to int
+one = new uchar 128 0
+fl = or or tools_o_wronly tools_o_creat tools_o_excl
+fd = at_open dir tname fl tools_mode_file
+if lt fd 0
+ret -1
 end
+fdi = int fd
+r = long 0
 if eq src_kind 2
+if gt cnt 0
 r = tools_write_all_orig fdi cnt
+end
 else
 r = tools_write_buf_fd fdi src_kind cnt
 end
-if eq r 0
-r = ftrunc fdi long cnt
+if and eq r 0 ge mode 0
+r = fchmod fdi mode
 end
 if eq r 0
 r = fsync fdi
@@ -1864,7 +2497,17 @@ end
 if eq r 0
 r = fstat fdi tools_st 0 128
 end
-ret r
+if ne r 0
+have = eq fstat fdi one 0 128 0
+tools_close_fd fdi
+if have
+z = tools_unlink_if_id dir tname tools_u64_from one 0 tools_u64_from one 8
+else
+z2 = tools_unlink_if_id dir tname 0 0
+end
+ret -1
+end
+ret fdi
 end
 
 note A file that is back to its earlier bytes has a new time of change. Tell
@@ -1886,58 +2529,34 @@ end
 put tools_saved 0 0
 end
 
-note Take a save back. Never remove a file that was not made here, and never
-note remove the backup before the old bytes are safely in the file again.
-fn tools_take_back seq ulong top ulong existed ulong moved bool to void
-fdi = sub get tools_saved 0 1
-one = new uchar 128 0
-ok = false
+note Roll back an already-renamed target atomically via a fresh temp file.
+note Uses tools_pids[0..1] for the renamed file's (dev, ino).
+note old_src=2 restores from tools_orig (sha=tools_sha_orig); old_src=1 restores from tools_new (sha=tools_meta[112..143]).
+fn tools_rollback_atomic existed ulong old_mode int old_src ulong old_len ulong seq ulong top ulong to bool
 if eq existed 0
-if and eq fstat fdi one 0 128 0 eq at_lstat tools_dir_fd view part tools_leaf 0 get tools_leaf_n 0 0
-if at_id one view part at_st 0 128
-ok = eq at_unlink tools_dir_fd view part tools_leaf 0 get tools_leaf_n 0 0
+ret tools_unlink_if_id tools_dir_fd view part tools_leaf 0 get tools_leaf_n 0 get tools_pids 0 get tools_pids 1
 end
+rb_n = tools_pick_tname tools_dir_fd 1 seq
+if eq rb_n 0
+ret false
 end
-tools_close_saved
-if ok
-tools_say_moved moved
+rb_fd = tools_write_temp tools_dir_fd view part tools_tname 0 rb_n old_src old_len old_mode
+if lt rb_fd 0
+ret false
+end
+rr = at_rename tools_dir_fd view part tools_tname 0 rb_n view part tools_leaf 0 get tools_leaf_n 0 0
+tools_close_fd rb_fd
+if ne rr 0
+z = tools_unlink_if_id tools_dir_fd view part tools_tname 0 rb_n 0 0
+ret false
+end
+at_fsync_dir tools_dir_fd
+if eq old_src 2
+tools_know_again top old_len tools_sha_orig
 else
-tools_say_kept tools_err_stays tools_dir_fd view part tools_leaf 0 get tools_leaf_n 0
+tools_know_again top old_len view part tools_meta 112 32
 end
-ret
-end
-ok = eq tools_fill fdi 2 get tools_lens 3 0
-if ok
-tools_know_again top get tools_lens 3 tools_sha_orig
-end
-tools_close_saved
-n = tools_build_sym_name 1 seq
-if ok
-tools_unlink_subp2 n
-tools_say_moved moved
-else
-tools_say_kept tools_err_kept tools_sym_fd view part tools_subp2 0 n
-end
-end
-
-fn tools_commit_new src_kind ulong post_len ulong to int
-if not tools_still_there
-tools_write_err_conc
-ret 1
-end
-fl = or or tools_o_wronly tools_o_creat tools_o_excl
-fd = at_open tools_dir_fd view part tools_leaf 0 get tools_leaf_n 0 fl tools_mode_file
-if lt fd 0
-tools_write_err_conc
-ret 1
-end
-fdi = int fd
-put tools_saved 0 add fdi 1
-if ne tools_fill fdi src_kind post_len 0
-tools_take_back 0 0 0 false
-ret 1
-end
-ret 0
+ret true
 end
 
 note A preview can stay open while another editor writes. For reviewed
@@ -1977,39 +2596,134 @@ end
 ret and eq tools_get_u32_st 20 1 tools_st_matches_snap
 end
 
-fn tools_commit_existing src_kind ulong post_len ulong seq ulong top ulong to int
+note Open, lock, verify, and back up an existing file before atomic replacement.
+note Populates tools_pids[2..3] = (old_dev, old_ino) and tools_snap[6] = mode.
+note Returns open old_fd >= 0 on success, or -1 on error (error already reported).
+fn tools_commit_prep_old seq ulong orig_len ulong to int
 fd = tools_open_checked_reg tools_o_rdwr
 if lt fd 0
+tools_write_err_conc
+ret -1
+end
+old_fd = int fd
+lr = at_lock_wait old_fd tools_lock_ex tools_lock_wait
+if ne lr 0
+tools_close_fd old_fd
+if eq lr tools_eagain
+tools_write_err_flock
+else
+tools_write_err_conc
+end
+ret -1
+end
+sr = fstat old_fd tools_st 0 128
+if or ne sr 0 not and and tools_st_matches_snap tools_review_matches old_fd tools_still_there
+tools_close_fd old_fd
+tools_write_err_conc
+ret -1
+end
+put tools_pids 2 tools_get_u64_st 0
+put tools_pids 3 tools_get_u64_st 8
+put tools_snap 6 and tools_get_u32_st 16 511
+if not tools_write_backup seq orig_len
+tools_close_fd old_fd
+tools_write_err_io
+ret -1
+end
+ret old_fd
+end
+
+note Finalize rename + post-check + head rename for tools_commit_write.
+fn tools_commit_finish seq ulong top ulong existed ulong old_mode int mlen ulong to int
+tlen = get tools_tname_n 0
+tmp_fd = sub get tools_saved 0 1
+still = and tools_still_there tools_sym_still
+if still
+if eq existed 0
+still = eq tools_leaf_lstat tools_enoent
+else
+still = and eq tools_leaf_lstat 0 and eq tools_get_u64_st 0 get tools_pids 2 eq tools_get_u64_st 8 get tools_pids 3
+end
+end
+if not still
+tools_close_saved
+z2 = tools_unlink_if_id tools_dir_fd view part tools_tname 0 tlen get tools_pids 0 get tools_pids 1
+tools_unlink_subp2 tools_build_sym_name 0 seq
+tools_clear_pending
+if ne existed 0
 tools_unlink_subp2 tools_build_sym_name 1 seq
+end
 tools_write_err_conc
 ret 1
 end
-fdi = int fd
-r = flock fdi tools_lock_ex
-if eq r 0
-r = fstat fdi tools_st 0 128
+rn = long -1
+if ne existed 0
+rn = at_rename tools_dir_fd view part tools_tname 0 tlen view part tools_leaf 0 get tools_leaf_n 0 0
+else
+rn = at_settle tools_dir_fd view part tools_tname 0 tlen view part tools_leaf 0 get tools_leaf_n 0
 end
-if ne r 0
-tools_close_fd fdi
+if ne rn 0
+tools_close_saved
+z3 = tools_unlink_if_id tools_dir_fd view part tools_tname 0 tlen get tools_pids 0 get tools_pids 1
+tools_unlink_subp2 tools_build_sym_name 0 seq
+tools_clear_pending
+if ne existed 0
 tools_unlink_subp2 tools_build_sym_name 1 seq
+end
+if eq rn tools_eexist
 tools_write_err_conc
+else
+tools_write_err_io
+end
 ret 1
 end
-if not and and tools_st_matches_snap tools_review_matches fdi tools_still_there
-tools_close_fd fdi
+if not tools_in_place tmp_fd view part tools_leaf 0 get tools_leaf_n 0
+tools_close_saved
+rb = tools_rollback_atomic existed old_mode 2 get tools_lens 3 seq top
+if rb
+tools_unlink_subp2 tools_build_sym_name 0 seq
+if ne existed 0
 tools_unlink_subp2 tools_build_sym_name 1 seq
-tools_write_err_conc
+end
+tools_clear_pending
+tools_say_moved true
+else
+if eq existed 0
+tools_say_kept tools_err_stays tools_dir_fd view part tools_leaf 0 get tools_leaf_n 0
+else
+bn = tools_build_sym_name 1 seq
+tools_say_kept tools_err_kept tools_sym_fd view part tools_subp2 0 bn
+end
+end
 ret 1
 end
-put tools_saved 0 add fdi 1
-if ne tools_fill fdi src_kind post_len 0
-tools_take_back seq top 1 false
+at_fsync_dir tools_dir_fd
+if ne tools_rename_head_pair 0
+tools_close_saved
+rb2 = tools_rollback_atomic existed old_mode 2 get tools_lens 3 seq top
+if rb2
+tools_unlink_subp2 tools_build_sym_name 0 seq
+if ne existed 0
+tools_unlink_subp2 tools_build_sym_name 1 seq
+end
+tools_clear_pending
+end
+tools_write_err_io
 ret 1
 end
+at_fsync_dir tools_sym_fd
+tools_clear_pending
+put tools_last_commit 0 seq
+for j ulong len tools_last_stamp
+put tools_last_stamp j get tools_meta add sub mlen len tools_last_stamp j
+end
+tools_close_saved
 ret 0
 end
 
 note All writes pass through here, after any pause for approval.
+note Atomic protocol: write temp file in held dir -> fchmod -> fsync -> fstat ->
+note stage meta + head.tmp + pending -> rename/settle over target -> rename head.
 fn tools_commit_write src_kind ulong post_len ulong to int
 if not tools_validate_path get tools_lens 0 0 1
 tools_write_err_path
@@ -2020,6 +2734,11 @@ tools_write_err_sym
 ret 1
 end
 if not tools_lock_sym
+tools_write_err_sym_or_lock
+ret 1
+end
+if not tools_recover
+tools_unlock_sym
 tools_write_err_sym
 ret 1
 end
@@ -2036,55 +2755,97 @@ tools_write_err_sym
 ret 1
 end
 existed = get tools_snap 0
-orig_len = get tools_lens 3
+old_fd = int -1
+old_mode = int -1
+put tools_pids 0 0
+put tools_pids 1 0
+put tools_pids 2 0
+put tools_pids 3 0
 if ne existed 0
-if not tools_write_backup seq orig_len
+old_fd = tools_commit_prep_old seq get tools_lens 3
+if lt old_fd 0
+tools_unlock_sym
+ret 1
+end
+old_mode = int get tools_snap 6
+else
+if or not tools_still_there ne tools_leaf_lstat tools_enoent
+tools_unlock_sym
+tools_write_err_conc
+ret 1
+end
+end
+tlen = tools_pick_tname tools_dir_fd 0 seq
+if eq tlen 0
+if ge old_fd 0
+tools_close_fd old_fd
+tools_unlink_subp2 tools_build_sym_name 1 seq
+end
 tools_unlock_sym
 tools_write_err_io
 ret 1
 end
-rc = tools_commit_existing src_kind post_len seq ulong top
-if ne rc 0
-tools_unlock_sym
-ret rc
+note Record intent before creating the temp file so recovery cleans up even on kill.
+if not tools_write_pending 1 seq ulong top existed
+if ge old_fd 0
+tools_close_fd old_fd
+tools_unlink_subp2 tools_build_sym_name 1 seq
 end
-else
-rc = tools_commit_new src_kind post_len
-if ne rc 0
 tools_unlock_sym
-ret rc
-end
-end
-if not tools_in_place sub get tools_saved 0 1 view part tools_leaf 0 get tools_leaf_n 0
-tools_take_back seq ulong top existed true
-tools_unlock_sym
+tools_write_err_io
 ret 1
 end
+tmp_fd = tools_write_temp tools_dir_fd view part tools_tname 0 tlen src_kind post_len old_mode
+if lt tmp_fd 0
+tools_clear_pending
+if ge old_fd 0
+tools_close_fd old_fd
+tools_unlink_subp2 tools_build_sym_name 1 seq
+end
+tools_unlock_sym
+tools_write_err_io
+ret 1
+end
+put tools_pids 0 tools_get_u64_st 0
+put tools_pids 1 tools_get_u64_st 8
 if eq src_kind 0
 tools_sha_of_a1 post_len
 else
 tools_sha_of_new post_len
 end
 tools_sha_save_post
-mlen = tools_pack_meta seq ulong top existed orig_len post_len
-if not tools_write_meta seq mlen
-tools_take_back seq ulong top existed false
-tools_unlock_sym
-ret 1
+mlen = tools_pack_meta seq ulong top existed get tools_lens 3 post_len
+meta_ok = tools_write_meta seq mlen
+head_ok = false
+if meta_ok
+head_ok = tools_stage_head seq
 end
-if not tools_write_head seq
+pend_ok = false
+if head_ok
+pend_ok = tools_write_pending 1 seq ulong top existed
+end
+if not pend_ok
+tools_close_fd tmp_fd
+z1 = tools_unlink_if_id tools_dir_fd view part tools_tname 0 tlen get tools_pids 0 get tools_pids 1
+if meta_ok
 tools_unlink_subp2 tools_build_sym_name 0 seq
-tools_take_back seq ulong top existed false
+end
+tools_clear_pending
+if ge old_fd 0
+tools_close_fd old_fd
+tools_unlink_subp2 tools_build_sym_name 1 seq
+end
 tools_unlock_sym
+tools_write_err_io
 ret 1
 end
-put tools_last_commit 0 seq
-for j ulong len tools_last_stamp
-put tools_last_stamp j get tools_meta add sub mlen len tools_last_stamp j
+put tools_saved 0 add tmp_fd 1
+rc = tools_commit_finish seq ulong top existed old_mode mlen
+if ge old_fd 0
+tools_close_fd old_fd
 end
-tools_close_saved
 tools_unlock_sym
-ret 0
+ret rc
 end
 
 note --- Subcommand: sym read FILE ---
@@ -2389,8 +3150,12 @@ ret tools_sha_eq_meta 80
 end
 
 fn tools_undo_verify_target fdi int to bool
-r = flock fdi tools_lock_ex
+put tools_lock_busy 0 0
+r = at_lock_wait fdi tools_lock_ex tools_lock_wait
 if ne r 0
+if eq r tools_eagain
+put tools_lock_busy 0 1
+end
 ret false
 end
 r = fstat fdi tools_st 0 128
@@ -2414,8 +3179,82 @@ tools_sha_of_orig post_sz
 ret tools_sha_eq_meta 112
 end
 
+fn tools_undo_finish_existing seq ulong prev_match ulong old_mode int now_len ulong to int
+tlen = get tools_tname_n 0
+tmp_fd = sub get tools_saved 0 1
+still = and and tools_still_there tools_sym_still and eq tools_leaf_lstat 0 and eq tools_get_u64_st 0 get tools_pids 2 eq tools_get_u64_st 8 get tools_pids 3
+if not still
+tools_close_saved
+z2 = tools_unlink_if_id tools_dir_fd view part tools_tname 0 tlen get tools_pids 0 get tools_pids 1
+if gt prev_match 0
+tools_unlink_mtmp
+end
+tools_clear_pending
+tools_write_err_chg
+ret 1
+end
+rn = at_rename tools_dir_fd view part tools_tname 0 tlen view part tools_leaf 0 get tools_leaf_n 0 0
+if ne rn 0
+tools_close_saved
+z3 = tools_unlink_if_id tools_dir_fd view part tools_tname 0 tlen get tools_pids 0 get tools_pids 1
+if gt prev_match 0
+tools_unlink_mtmp
+end
+tools_clear_pending
+tools_write_err_io
+ret 1
+end
+if not tools_in_place tmp_fd view part tools_leaf 0 get tools_leaf_n 0
+tools_close_saved
+if gt prev_match 0
+tools_unlink_mtmp
+end
+rb = tools_rollback_atomic 1 old_mode 1 now_len seq seq
+if rb
+tools_clear_pending
+tools_say_moved true
+else
+n = tools_build_sym_name 1 seq
+tools_say_kept tools_err_kept tools_sym_fd view part tools_subp2 0 n
+end
+ret 1
+end
+at_fsync_dir tools_dir_fd
+meta_rn_ok = true
+if gt prev_match 0
+ml = tools_build_sym_name 0 prev_match
+rm = tools_rename_meta_pair ml
+if lt rm 0
+tools_unlink_mtmp
+meta_rn_ok = false
+end
+end
+head_rn_ok = false
+if meta_rn_ok
+head_rn_ok = eq tools_rename_head_pair 0
+end
+if not head_rn_ok
+tools_close_saved
+rb2 = tools_rollback_atomic 1 old_mode 1 now_len seq seq
+if rb2
+tools_clear_pending
+end
+tools_write_err_io
+ret 1
+end
+at_fsync_dir tools_sym_fd
+tools_clear_pending
+tools_close_saved
+tools_unlink_subp2 tools_build_sym_name 1 seq
+tools_unlink_subp2 tools_build_sym_name 0 seq
+ret 0
+end
+
 fn tools_undo_restore_existing fdi int seq ulong prev_seq ulong to int
 orig_len = get tools_mf 3
+put tools_pids 2 tools_get_u64_st 0
+put tools_pids 3 tools_get_u64_st 8
+old_mode = int and tools_get_u32_st 16 511
 note Keep the present bytes at hand until the undo is known to be in place.
 now_len = get tools_lens 3
 if gt now_len len tools_new
@@ -2439,34 +3278,57 @@ tools_close_fd fdi
 tools_write_err_chg
 ret 1
 end
-put tools_saved 0 add fdi 1
-done = eq tools_fill fdi 2 orig_len 0
-moved = false
-if done
-moved = not tools_in_place fdi view part tools_leaf 0 get tools_leaf_n 0
-if not moved
-if gt prev_seq 0
-tools_refresh_prev_stat prev_seq orig_len
-end
-done = tools_write_head prev_seq
-end
-end
-if or moved not done
-if eq tools_fill fdi 1 now_len 0
-tools_know_again seq now_len view part tools_meta 112 32
-tools_close_saved
-tools_say_moved moved
-else
-tools_close_saved
-n = tools_build_sym_name 1 seq
-tools_say_kept tools_err_kept tools_sym_fd view part tools_subp2 0 n
-end
+tlen = tools_pick_tname tools_dir_fd 1 seq
+if eq tlen 0
+tools_close_fd fdi
+tools_write_err_io
 ret 1
 end
-tools_close_saved
-tools_unlink_subp2 tools_build_sym_name 1 seq
-tools_unlink_subp2 tools_build_sym_name 0 seq
-ret 0
+put tools_pids 0 0
+put tools_pids 1 0
+if not tools_write_pending 2 seq prev_seq 1
+tools_close_fd fdi
+tools_write_err_io
+ret 1
+end
+tmp_fd = tools_write_temp tools_dir_fd view part tools_tname 0 tlen 2 orig_len old_mode
+if lt tmp_fd 0
+tools_clear_pending
+tools_close_fd fdi
+tools_write_err_io
+ret 1
+end
+put tools_pids 0 tools_get_u64_st 0
+put tools_pids 1 tools_get_u64_st 8
+prev_res = long 0
+if gt prev_seq 0
+prev_res = tools_stage_prev_meta prev_seq orig_len
+end
+prev_match = ulong 0
+head_ok = false
+if ge prev_res 0
+prev_match = ulong prev_res
+head_ok = tools_stage_head prev_seq
+end
+pend_ok = false
+if head_ok
+pend_ok = tools_write_pending 2 seq prev_seq 1
+end
+if not pend_ok
+tools_close_fd tmp_fd
+z1 = tools_unlink_if_id tools_dir_fd view part tools_tname 0 tlen get tools_pids 0 get tools_pids 1
+if gt prev_match 0
+tools_unlink_mtmp
+end
+tools_clear_pending
+tools_close_fd fdi
+tools_write_err_io
+ret 1
+end
+put tools_saved 0 add tmp_fd 1
+rc = tools_undo_finish_existing seq prev_match old_mode now_len
+tools_close_fd fdi
+ret rc
 end
 
 fn tools_undo_remove_created fdi int seq ulong prev_seq ulong to int
@@ -2481,45 +3343,64 @@ tools_close_fd fdi
 tools_write_err_chg
 ret 1
 end
+old_dev = tools_get_u64_st 0
+old_ino = tools_get_u64_st 8
+tlen = tools_pick_tname tools_dir_fd 2 seq
+if eq tlen 0
+tools_close_fd fdi
+tools_write_err_io
+ret 1
+end
+head_ok = tools_stage_head prev_seq
+pend_ok = false
+if head_ok
+put tools_pids 0 0
+put tools_pids 1 0
+put tools_pids 2 old_dev
+put tools_pids 3 old_ino
+pend_ok = tools_write_pending 3 seq prev_seq 0
+end
+if not pend_ok
+tools_clear_pending
+tools_close_fd fdi
+tools_write_err_io
+ret 1
+end
 note Put it aside under another name first. That can still be taken back.
-aside = eq at_rename tools_dir_fd view part tools_leaf 0 get tools_leaf_n 0 tools_aside 1 0
-if aside
-moved = not tools_in_place fdi tools_aside
+aside = eq at_settle tools_dir_fd view part tools_leaf 0 get tools_leaf_n 0 view part tools_tname 0 tlen 0
+if not aside
+tools_clear_pending
+tools_close_fd fdi
+tools_write_err_io
+ret 1
+end
+moved = not tools_in_place fdi view part tools_tname 0 tlen
 done = false
 if not moved
-done = tools_write_head prev_seq
-if done
-if ne at_unlink tools_dir_fd tools_aside 0
-done = false
-back = tools_write_head seq
-end
+if eq tools_rename_head_pair 0
+done = true
 end
 end
 tools_close_fd fdi
 if not done
-if eq at_rename tools_dir_fd tools_aside view part tools_leaf 0 get tools_leaf_n 0 1 0
+if eq at_settle tools_dir_fd view part tools_tname 0 tlen view part tools_leaf 0 get tools_leaf_n 0 0
+tools_clear_pending
 tools_say_moved moved
 else
-tools_say_kept tools_err_kept tools_dir_fd tools_aside
+tools_say_kept tools_err_kept tools_dir_fd view part tools_tname 0 tlen
 end
 ret 1
 end
+z = tools_unlink_if_id tools_dir_fd view part tools_tname 0 tlen old_dev old_ino
+at_fsync_dir tools_dir_fd
+at_fsync_dir tools_sym_fd
+if z
+tools_clear_pending
 tools_unlink_subp2 tools_build_sym_name 0 seq
 ret 0
 end
-note Some file systems cannot rename without replacing.
-r = at_unlink tools_dir_fd view part tools_leaf 0 get tools_leaf_n 0
-tools_close_fd fdi
-if ne r 0
 tools_write_err_io
 ret 1
-end
-if not tools_write_head prev_seq
-tools_write_err_io
-ret 1
-end
-tools_unlink_subp2 tools_build_sym_name 0 seq
-ret 0
 end
 
 fn tools_do_undo to int
@@ -2542,6 +3423,11 @@ tools_write_err_noun
 ret 1
 end
 if not tools_lock_sym
+tools_write_err_sym_or_lock
+ret 1
+end
+if not tools_recover
+tools_unlock_sym
 tools_write_err_sym
 ret 1
 end
@@ -2586,11 +3472,7 @@ tools_write_err_path
 ret 1
 end
 existed = get tools_mf 2
-oflag = tools_o_rdonly
-if ne existed 0
-oflag = tools_o_rdwr
-end
-fd = tools_open_checked_reg oflag
+fd = tools_open_checked_reg tools_o_rdonly
 if lt fd 0
 tools_unlock_sym
 tools_write_err_chg
@@ -2600,7 +3482,11 @@ fdi = int fd
 if not tools_undo_verify_target fdi
 tools_close_fd fdi
 tools_unlock_sym
+if ne get tools_lock_busy 0 0
+tools_write_err_flock
+else
 tools_write_err_chg
+end
 ret 1
 end
 prev_seq = get tools_mf 1

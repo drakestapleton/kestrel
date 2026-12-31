@@ -3,7 +3,7 @@
 # Copyright (c) 2026 Drake Stapleton
 # The AI service is replaced by another program in the middle of a request, at every
 # possible moment. No question and no file text may reach the second program.
-# tests/box.sh runs this without a network. PARTS names what to test:
+# test/inside/box.sh runs this without a network. PARTS names what to test:
 # sym, symphony, trio and cooperate.
 set -u
 bad=0; runs=0; replaced=0
@@ -117,5 +117,34 @@ case " ${PARTS:-sym} " in *' symphony '*)
   done ;;
 esac
 test $replaced -gt 0 || fail 'no service was ever replaced'
+
+# Replacement between the program's two connections: taken-over mode "b1" replaces
+# the listening socket immediately after accepting connection #1 (while keeping
+# connection #1 open to answer GET /v1/models as omega-native!). When connect#2
+# runs after SIGCONT, it connects to the replacement listener. Zero bytes of the
+# question or POST may reach the replacement listener.
+for prog in sym symphony; do
+  case " ${PARTS:-sym} " in *" $prog "*) ;; *) continue ;; esac
+  rm -f /job/log.18090 /job/ctrace /job/ctext
+  serve 18090 b1 "$router" demo
+  case $prog in
+    sym) (strace -f -o /job/ctrace -e inject=connect:signal=SIGSTOP:when=1 sym "$Q" < /dev/null > /job/ctext 2>&1) & ct=$! ;;
+    symphony) (strace -f -o /job/ctrace -e inject=connect:signal=SIGSTOP:when=1 symphony ask "$Q" < /dev/null > /job/ctext 2>&1) & ct=$! ;;
+  esac
+  until_true "between-connects stop ($prog)" sh -c 'grep -q "stopped by SIGSTOP" /job/ctrace 2>/dev/null'
+  until_true "between-connects takeover ($prog)" grep -q '^=== TAKEN OVER' /job/log.18090
+  cpid=
+  for p in /proc/[0-9]*; do
+    read -r line < "$p/stat" 2>/dev/null || continue
+    case $line in *"($prog) t "* | *"($prog) T "*) cpid=${p#/proc/}; break ;; esac
+  done
+  test -n "$cpid" || fail "between-connects ($prog): could not find stopped pid"
+  if test -n "$cpid"; then kill -CONT "$cpid"; fi
+  rc=0; wait "$ct" || rc=$?
+  stop
+  test $rc != 0 || fail "between-connects ($prog): unexpectedly succeeded"
+  judge "between-connects ($prog)"
+done
+
 echo "$runs runs, $replaced with a replaced service, $bad failures"
 test $bad = 0

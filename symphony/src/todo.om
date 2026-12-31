@@ -40,6 +40,7 @@ text todo_e_text "todo: invalid todo text\n"
 text todo_e_id "todo: invalid todo id\n"
 text todo_e_sym "todo: unsafe or inaccessible .sym directory\n"
 text todo_e_lock "todo: unable to lock todo store\n"
+text todo_e_timeout "todo: timed out waiting for the todo lock (.sym/todo.lock). Another program may be frozen holding it.\n"
 text todo_e_io "todo: i/o error\n"
 text todo_e_fmt "todo: store format error\n"
 text todo_e_cap "todo: store capacity exceeded\n"
@@ -410,18 +411,23 @@ ret true
 end
 
 fn todo_flock_retry fdi int op int to bool
-ok = false
-while not ok bound 1000
-r = flock fdi op
+put todo_meta 10 0
+r = at_lock_wait fdi op 3000000000
 if eq r 0
-ok = true
-else
-if ne r todo_eintr
+ret true
+end
+if eq r neg long 11
+put todo_meta 10 1
+end
 ret false
 end
+
+fn todo_err_lock to void
+if ne get todo_meta 10 0
+todo_err todo_e_timeout
+else
+todo_err todo_e_lock
 end
-end
-ret ok
 end
 
 fn todo_lock_ex to bool
@@ -1001,7 +1007,7 @@ ret 1
 end
 if not todo_lock_ex
 todo_cleanup
-todo_err todo_e_lock
+todo_err_lock
 ret 1
 end
 rr = todo_read_store
@@ -1091,7 +1097,7 @@ ret 1
 end
 if not todo_lock_sh_opt
 todo_cleanup
-todo_err todo_e_lock
+todo_err_lock
 ret 1
 end
 rr = todo_read_store
@@ -1160,7 +1166,7 @@ ret 1
 end
 if not todo_lock_ex
 todo_cleanup
-todo_err todo_e_lock
+todo_err_lock
 ret 1
 end
 rr = todo_read_store

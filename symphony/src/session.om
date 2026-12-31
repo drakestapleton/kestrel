@@ -160,7 +160,7 @@ end
 sx_write 1 sx_nodata
 ret 0
 end
-if lt flock fd 1 0
+if lt at_lock_wait fd 1 3000000000 0
 c = fclose fd
 ret -1
 end

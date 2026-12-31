@@ -21,7 +21,15 @@ until_true() { # LABEL COMMAND...
   what=$1; shift; n=0
   until "$@"; do n=$((n + 1)); test $n -lt 6000 || { fail "gave up waiting: $what"; return 1; }; sleep 0.01; done
 }
-waiting_for_lock() { grep -q -- '->' /proc/locks; }
+waiting_for_lock() {
+  grep -q -- '->' /proc/locks && return 0
+  for p in /proc/[0-9]*; do
+    pid=${p#/proc/}
+    test "$pid" != "${holder:-0}" || continue
+    readlink "$p"/fd/* 2>/dev/null | grep -qF "/$lock" && return 0
+  done
+  return 1
+}
 
 # A simulated service that always proposes "planted".
 mkdir $w; cd $w; : > /job/requests

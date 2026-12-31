@@ -121,7 +121,7 @@ fn to_now when view uchar * kind uchar idx ulong to bool
   ret and eq get when 0 kind eq get to_count idx to_number when 1
 end
 
-fn to_serve fd int log int to void
+fn to_serve fd int log int known bool to void
   b = new uchar 262144 0
   n = ulong 0
   want = ulong 0xffffffff
@@ -146,7 +146,6 @@ fn to_serve fd int log int to void
   if eq n 0
     ret
   end
-  known = eq get to_gone 0 0
   w = write log b 0 n
   if eq to_find b n to_get 0
     if to_now argview 3 99 0
@@ -175,6 +174,13 @@ fn to_log path view uchar * to int
   ret int fopen path 0 len path 525377 384
 end
 
+fn to_is_b when view uchar * to bool
+  if eq len when 0
+    ret false
+  end
+  ret eq get when 0 98
+end
+
 fn main to int
   if ne argcnt 7
     ret 64
@@ -190,7 +196,13 @@ fn main to int
   while true bound 9223372036854775807
     c = int accept get to_listen 0 0
     if ge c 0
-      to_serve c log
+      known = eq get to_gone 0 0
+      if and known to_is_b argview 3
+        note Replace the listener immediately after accepting connection 1, while
+        note keeping connection 1 open so it still answers GET /v1/models as known.
+        to_replace log
+      end
+      to_serve c log known
       z = fclose c
     end
   end

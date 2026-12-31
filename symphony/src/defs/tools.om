@@ -16,11 +16,16 @@ const tools_lock_ex int 2
 const tools_lock_un int 8
 const tools_eintr long -4
 const tools_enoent long -2
+const tools_eagain long -11
+const tools_eexist long -17
+const tools_lock_wait long 3000000000
 text tools_dot "."
 text tools_sym_dir ".sym"
 text tools_sym_lock "lock"
 text tools_sym_head "head"
 text tools_sym_htmp "head.tmp"
+text tools_sym_pend "pending"
+text tools_sym_ptmp "pending.tmp"
 text tools_sym_mpfx "m_"
 text tools_sym_msfx ".bin"
 text tools_sym_mtmp "m.tmp"
@@ -28,11 +33,17 @@ text tools_sym_bpfx "b_"
 text tools_sym_bsfx ".dat"
 text tools_mag_head "SYMH0001"
 text tools_mag_meta "SYMM0001"
+text tools_mag_pend "SYMP0001"
+text tools_tmp_save ".sym-save."
+text tools_tmp_undo ".sym-undo."
+text tools_tmp_aside ".sym-aside."
 text tools_colon ":"
 text tools_nl "\n"
 text tools_err_usage "tools: usage: sym read|write|edit|undo|grep|ls ...\n"
 text tools_err_path "tools: invalid or unsafe path\n"
 text tools_err_sym "tools: unsafe or inaccessible .sym directory\n"
+text tools_err_lock "tools: timed out waiting for the project undo lock (.sym/lock). Another program may be frozen holding it.\n"
+text tools_err_flock "tools: timed out waiting for a file lock. Another program may be frozen holding it.\n"
 text tools_err_io "tools: i/o error\n"
 text tools_err_edit0 "tools: edit target not found\n"
 text tools_err_edit2 "tools: edit target ambiguous\n"
@@ -52,6 +63,8 @@ global tools_dir int 1
 global tools_sym int 1
 global tools_leaf uchar 255
 global tools_leaf_n ulong 1
+global tools_tname uchar 255
+global tools_tname_n ulong 1
 global tools_subp2 uchar 64
 global tools_a1 uchar 131072
 global tools_a2 uchar 131072
@@ -61,6 +74,7 @@ global tools_st2 uchar 128
 global tools_hdr uchar 16
 global tools_meta uchar 4352
 global tools_meta2 uchar 4352
+global tools_pend uchar 4608
 global tools_num uchar 32
 global tools_orig uchar *
 global tools_new uchar *
@@ -70,6 +84,8 @@ global tools_ls_len ulong *
 global tools_lens ulong 8
 global tools_ls_used ulong 1
 global tools_lock_fd long 1
+global tools_lock_busy ulong 1
+global tools_pids ulong 4
 global tools_sha_ready ulong 1
 global tools_sha_k uint 64
 global tools_sha_h uint 8
