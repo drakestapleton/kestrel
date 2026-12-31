@@ -10,6 +10,13 @@ fail() { echo "FAIL: $*"; bad=$((bad + 1)); }
 mkdir -p /job/project/real /job/outside /job/state; chmod 700 /job/state
 export SYM_HOME=/job/state/history
 out=/job/outside
+# Start the simulated service and wait until it is listening.
+serve() { # PORT LOG OWNER
+  mock-ai "$1" "$2" "$3" planted & service=$!
+  n=0; until grep -q ":$(printf %04X "$1") 00000000:0000 0A " /proc/net/tcp; do
+    n=$((n + 1)); test $n -lt 300 || { echo 'the simulated service did not start'; exit 1; }; sleep 0.1
+  done
+}
 reset_outside() { rm -rf $out; mkdir $out; echo 'outside secret' > $out/secret.txt; }
 unchanged() { # LABEL
   test "$(cat $out/secret.txt 2>/dev/null)" = 'outside secret' && test "$(ls -A $out)" = secret.txt && return
@@ -21,7 +28,7 @@ echo inside > a.txt; echo inside > real/b.txt; ln -s $out link; ln -s $out/secre
 
 # A simulated service that always proposes "planted".
 : > /job/requests
-mock-ai 18090 /job/requests omega-native planted & service=$!
+serve 18090 /job/requests omega-native
 
 # Paths that must be refused by every command.
 paths="$out/secret.txt //job/outside/secret.txt /job/project/a.txt //job/project/a.txt /job/project/../outside/secret.txt
@@ -83,6 +90,9 @@ rm -rf .sym
 
 # The chat window.
 T='tmux -f /dev/null -S /job/tmp/socket'
+# A second session keeps tmux running. Without it, closing the only chat stops
+# tmux, and the next chat can meet a server that is still shutting down.
+$T new-session -d -s hold 'sleep 100000'
 screen() { $T capture-pane -p -J -t chat; }
 wait_for() { # TEXT
   n=0; while test $n -lt 60; do screen > /job/screen; grep -qF -- "$1" /job/screen && return 0; n=$((n + 1)); sleep 0.1; done; return 1

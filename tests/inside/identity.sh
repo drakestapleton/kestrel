@@ -11,6 +11,13 @@ export SYM_HOME=/job/state
 mkdir -m 700 /job/state; mkdir /job/project; cd /job/project
 echo 'SECRET-FILE-CONTENT' > a.txt
 log=/job/requests
+# Start the simulated service and wait until it is listening.
+serve() { # PORT LOG OWNER
+  mock-ai "$1" "$2" "$3" planted & service=$!
+  n=0; until grep -q ":$(printf %04X "$1") 00000000:0000 0A " /proc/net/tcp; do
+    n=$((n + 1)); test $n -lt 300 || { echo 'the simulated service did not start'; exit 1; }; sleep 0.1
+  done
+}
 ask_everything() { # LABEL
   for c in goal model fix resume hive rpc acp ask stdin chat code; do
     : > $log
@@ -42,8 +49,7 @@ ask_everything() { # LABEL
 for port in 18090 18977; do
   if test $port = 18090; then unset SYM_BACKEND_PORT; else export SYM_BACKEND_PORT=$port; fi
   for owner in stranger omega-native; do
-    mock-ai $port $log $owner planted & service=$!
-    n=0; until symphony ask ready > /dev/null 2>&1 || grep -q GET $log || test $n = 30; do n=$((n + 1)); sleep 0.1; done
+    serve $port $log $owner
     ask_everything "$owner-$port"
     : > $log
     rc=0; sym model another-model SECRET-QUESTION > /job/text 2>&1 || rc=$?
@@ -57,22 +63,24 @@ unset SYM_BACKEND_PORT
 # A chat checks again before every message, because the first service can stop
 # and another program can take its port.
 T='tmux -f /dev/null -S /job/tmp/socket'
+# A second session keeps tmux running. Without it, closing the only chat stops
+# tmux, and the next chat can meet a server that is still shutting down.
+$T new-session -d -s hold 'sleep 100000'
 wait_for() { n=0; while test $n -lt 60; do $T capture-pane -p -J -t chat > /job/screen; grep -qF -- "$1" /job/screen && return 0; n=$((n + 1)); sleep 0.1; done; cat /job/screen; return 1; }
 for c in 'SECRET-QUESTION' '/ask a.txt SECRET-QUESTION' '/fix a.txt SECRET-QUESTION' '/create new.txt SECRET-QUESTION'; do
   : > $log
-  mock-ai 18090 $log omega-native planted & service=$!
+  serve 18090 $log omega-native
   $T new-session -d -s chat -x 120 -y 40 'symphony --terminal'
   wait_for demo || fail 'the chat did not find the service'
   $T send-keys -t chat -l hello; $T send-keys -t chat Enter
   wait_for planted || fail 'the first message got no reply'
   kill $service; wait $service 2> /dev/null
   : > $log
-  mock-ai 18090 $log stranger planted & service=$!
-  sleep 0.2
+  serve 18090 $log stranger
   $T send-keys -t chat -l -- "$c"; $T send-keys -t chat Enter
   wait_for 'Local Omega is unavailable' || fail "no clear message after the service changed: $c"
   ! grep -q SECRET $log || fail "chat sent private text after the service changed: $c"
-  $T kill-server; kill $service; wait $service 2> /dev/null; sleep 0.1
+  $T kill-session -t chat; kill $service; wait $service 2> /dev/null; sleep 0.1
 done
 
 # With no service at all, both programs say so.

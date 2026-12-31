@@ -52,7 +52,8 @@ box restore
 # Symphony.
 run symphony-chat env SYMPHONY_FMT="$BUILD/om-fmt" "$T/studio"
 run symphony-edits env SYM_HOME="$BUILD/jobs/symphony-edits/home/history" "$T/studio" --workspace-test
-run symphony-service "$T/service"
+# Its own network, so another program on this computer cannot take its ports.
+run symphony-service bwrap --dev-bind / / --unshare-net --die-with-parent "$T/service"
 run symphony-browser "$T/browser"
 script rpc
 script sessions
