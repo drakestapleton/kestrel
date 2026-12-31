@@ -262,5 +262,15 @@ test "$(cat a.txt)" = LOCKED2 || fail 'held target lock: a.txt changed'
 sym undo > /dev/null 2> /job/err || fail "undo after lock release failed: $(cat /job/err)"
 test "$(cat a.txt)" = LOCKED || fail 'undo after lock release did not restore LOCKED'
 echo "4. Lock-timeout checks done (bad=$bad)"
+
+# ----------------------------------------------------- 5. Files over a million bytes
+rm -rf $w; mkdir -p $w; cd $w
+head -c 2500000 /dev/zero | tr '\0' x > /job/large.txt
+printf 'HEAD' | cat - /job/large.txt > large.txt; cat large.txt > /job/large-before.txt
+sym edit large.txt HEAD EDIT > /dev/null 2> /job/err || fail "large edit failed: $(cat /job/err)"
+printf 'EDIT' | cat - /job/large.txt | cmp -s - large.txt || fail 'large edit wrote the wrong bytes'
+sym undo > /dev/null 2> /job/err || fail "large undo failed: $(cat /job/err)"
+cmp -s large.txt /job/large-before.txt || fail 'large undo did not restore the file'
+echo "5. Large-file checks done (bad=$bad)"
 echo "save-safe summary: $err_steps EIO points, $kill_steps SIGKILL points, $bad failures"
 test $bad = 0

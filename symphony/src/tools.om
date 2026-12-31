@@ -3265,8 +3265,10 @@ tools_write_err_io
 ret 1
 end
 end
-for i ulong now_len
+i = ulong 0
+while lt i now_len bound 9223372036854775807
 put tools_new i get tools_orig i
+i = add i 1
 end
 if not tools_read_backup seq orig_len
 tools_close_fd fdi
