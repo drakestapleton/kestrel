@@ -44,6 +44,7 @@ script optional
 script options
 inside paths
 inside identity
+inside acp-wire
 inside swap --setenv PARTS symphony
 inside every-step
 inside takeover --setenv PARTS 'sym symphony cooperate'

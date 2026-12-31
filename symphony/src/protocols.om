@@ -690,8 +690,17 @@ ret false
 end
 ret protocols_str1_push uchar or 128 and cp 63
 end
+if ge cp 65536
+if not protocols_str1_push uchar or 240 shr cp 18
+ret false
+end
+if not protocols_str1_push uchar or 128 and shr cp 12 63
+ret false
+end
+else
 if not protocols_str1_push uchar or 224 shr cp 12
 ret false
+end
 end
 if not protocols_str1_push uchar or 128 and shr cp 6 63
 ret false
@@ -705,6 +714,83 @@ h1 = ulong protocols_hex_val get protocols_line add pos 2
 h2 = ulong protocols_hex_val get protocols_line add pos 3
 h3 = ulong protocols_hex_val get protocols_line add pos 4
 ret or or shl h0 12 shl h1 8 or shl h2 4 h3
+end
+
+note With pos at the u of one escape, the value of a directly following escape
+note when it is the second half of a pair, else 0.
+fn protocols_low_half pos ulong lim ulong to ulong
+if gt add pos 11 lim
+ret 0
+end
+if or ne get protocols_line add pos 5 92 ne get protocols_line add pos 6 117
+ret 0
+end
+for h ulong 4
+if lt protocols_hex_val get protocols_line add add pos 7 h 0
+ret 0
+end
+end
+v = protocols_decode_u4 add pos 6
+if or lt v 56320 gt v 57343
+ret 0
+end
+ret v
+end
+
+note True when a valid JSON line is also valid UTF-8 with paired surrogates.
+fn protocols_text_ok lim ulong to bool
+pos = ulong 0
+while lt pos lim bound 65536
+b = get protocols_line pos
+if eq b 92
+if ne get protocols_line add pos 1 117
+pos = add pos 2
+continue
+end
+v = protocols_decode_u4 add pos 1
+if or lt v 55296 gt v 57343
+pos = add pos 6
+continue
+end
+if or gt v 56319 eq protocols_low_half add pos 1 lim 0
+ret false
+end
+pos = add pos 12
+continue
+end
+if lt b 128
+pos = add pos 1
+continue
+end
+if or lt b 194 gt b 244
+ret false
+end
+n = ulong 2
+if ge b 224
+n = ulong 3
+end
+if ge b 240
+n = ulong 4
+end
+if gt add pos n lim
+ret false
+end
+for k ulong sub n 1 bound 3
+c = get protocols_line add add pos 1 k
+if or lt c 128 gt c 191
+ret false
+end
+end
+c = get protocols_line add pos 1
+if or and eq b 224 lt c 160 and eq b 237 gt c 159
+ret false
+end
+if or and eq b 240 lt c 144 and eq b 244 gt c 143
+ret false
+end
+pos = add pos n
+end
+ret true
 end
 
 fn protocols_esc_byte e uchar to uchar
@@ -753,6 +839,16 @@ if eq e 117
 cp = protocols_decode_u4 pos
 if and ne nonul 0 eq cp 0
 ret neg long 2
+end
+note Two escapes can name one character. Half a pair alone becomes U+FFFD.
+if and ge cp 55296 le cp 57343
+low = protocols_low_half pos lim
+if and lt cp 56320 gt low 0
+cp = add 65536 add mul sub cp 55296 1024 sub low 56320
+pos = add pos 6
+else
+cp = 65533
+end
 end
 if not protocols_str1_push_cp cp
 ret neg long 3
@@ -1759,12 +1855,48 @@ put ks_session 0 acc
 ret true
 end
 
+note A linked file becomes [name](uri), so the model sees what was attached.
+fn protocols_acp_block_link bs ulong be ulong count ulong to long
+if gt count 0
+if not protocols_str1_push 10
+ret neg long 3
+end
+end
+if ne protocols_obj_find bs be protocols_t_name 1
+ret neg long 1
+end
+if not protocols_str1_push 91
+ret neg long 3
+end
+r = protocols_unescape_into_str1 get protocols_span 0 get protocols_span 1 1 0
+if lt r 0
+ret r
+end
+if ne protocols_obj_find bs be protocols_t_uri 1
+ret neg long 1
+end
+if or not protocols_str1_push 93 not protocols_str1_push 40
+ret neg long 3
+end
+r = protocols_unescape_into_str1 get protocols_span 0 get protocols_span 1 1 0
+if lt r 0
+ret r
+end
+if not protocols_str1_push 41
+ret neg long 3
+end
+ret long 1
+end
+
 fn protocols_acp_block_text bs ulong be ulong count ulong to long
 if ne get protocols_line bs 123
 ret neg long 1
 end
 if ne protocols_obj_find bs be protocols_t_type 1
-ret long 0
+ret neg long 1
+end
+if protocols_key_matches get protocols_span 0 get protocols_span 1 protocols_t_reslink
+ret protocols_acp_block_link bs be count
 end
 if not protocols_key_matches get protocols_span 0 get protocols_span 1 protocols_t_text
 ret long 0
@@ -1804,9 +1936,7 @@ if eq get protocols_line pos 93
 ret neg long 1
 end
 count = ulong 0
-iters = ulong 0
-while lt iters 256 bound 256
-iters = add iters 1
+while true bound 65536
 ee = protocols_json_skip pos ve
 if lt ee 0
 ret neg long 1
@@ -1892,7 +2022,46 @@ put protocols_state 3 add get protocols_state 3 1
 protocols_acp_answer
 end
 
+fn protocols_acp_params_ok ps ulong pe ulong hasp ulong to bool
+if protocols_eq_meth protocols_t_m_init
+if eq hasp 0
+ret false
+end
+if ne protocols_obj_find ps pe protocols_t_pver 1
+ret false
+end
+ret ge protocols_parse_nonneg_int get protocols_span 0 get protocols_span 1 0
+end
+if and protocols_eq_meth protocols_t_m_snew ne hasp 0
+f = protocols_obj_find ps pe protocols_t_mcps
+if lt f 0
+ret false
+end
+if eq f 1
+if ne get protocols_line get protocols_span 0 91
+ret false
+end
+end
+note The program works in the folder it was started in, so cwd may be absent.
+f = protocols_obj_find ps pe protocols_t_cwd
+if eq f 1
+if le protocols_unescape_into_str1 get protocols_span 0 get protocols_span 1 0 1 0
+ret false
+end
+ret eq get protocols_str1 0 47
+end
+ret eq f 0
+end
+ret true
+end
+
 fn protocols_handle_acp ps ulong pe ulong hasp ulong to void
+if not protocols_acp_params_ok ps pe hasp
+if eq get protocols_hasid 0 1
+protocols_emit_jr_err neg long 32602 protocols_t_err_params
+end
+ret
+end
 if protocols_eq_meth protocols_t_m_init
 put protocols_state 1 1
 if eq get protocols_hasid 0 1
@@ -2149,6 +2318,13 @@ if not protocols_key_matches get protocols_span 0 get protocols_span 1 protocols
 protocols_emit_jr_err neg long 32600 protocols_t_err_req
 ret
 end
+fm = protocols_obj_find os oe protocols_t_method
+if eq fm 0
+note An answer to a request of ours. Answering an answer could loop forever.
+if or eq protocols_obj_find os oe protocols_t_result 1 eq protocols_obj_find os oe protocols_t_error 1
+ret
+end
+end
 if ne protocols_obj_find os oe protocols_t_method 1
 protocols_emit_jr_err neg long 32600 protocols_t_err_req
 ret
@@ -2185,7 +2361,20 @@ fn protocols_dispatch_line linelen ulong to void
 put protocols_hasid 0 0
 put protocols_idlen 0 0
 put protocols_methlen 0 0
+note RFC 8259 lets a reader skip a leading byte order mark.
+if ge linelen 3
+if and eq get protocols_line 0 239 and eq get protocols_line 1 187 eq get protocols_line 2 191
+for i ulong 3
+put protocols_line i 32
+end
+end
+end
 vr = protocols_json_validate linelen
+if ne vr neg long 1
+if not protocols_text_ok linelen
+vr = neg long 1
+end
+end
 if eq vr neg long 1
 protocols_emit_jr_err neg long 32700 protocols_t_err_parse
 ret
