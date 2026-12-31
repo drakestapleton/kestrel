@@ -60,9 +60,9 @@ fn bk_remember fd int name view uchar * folder bool to bool
     if not tools_sha_of_fd fd
       ret false
     end
-    sbase = mul k 32
+    bk_sb = mul k 32
     for i ulong 32
-      put bk_made_sha add sbase i get tools_sha_out i
+      put bk_made_sha add bk_sb i get tools_sha_out i
     end
   end
   base = mul k 5
@@ -115,9 +115,9 @@ fn bk_take_back dir int leaf view uchar * k ulong to void
           same = tools_sha_of_fd fd
         end
         if same
-          sbase = mul k 32
+          bk_sb = mul k 32
           for i ulong 32
-            if ne get tools_sha_out i get bk_made_sha add sbase i
+            if ne get tools_sha_out i get bk_made_sha add bk_sb i
               same = false
             end
           end
