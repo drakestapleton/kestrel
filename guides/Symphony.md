@@ -105,7 +105,7 @@ A few commands work with a place or a program that you name yourself. These may 
 | --- | --- |
 | `kestrel --layout FILE`, `--snapshot FILE` | Reads and saves the layout, or saves the status |
 | `kestrel -e /full/path/program` | Runs the program |
-| `sym guide export FOLDER`, `sym guide open FOLDER` | Writes a copy of the guides. A name with `..` is refused. |
+| `sym guide export FOLDER`, `sym guide open FOLDER` | Writes a copy of the guides. It never replaces a different file. A name with `..` is refused. |
 | `sym enroll FOLDER` | Copies your history to and from the folder |
 | `SYM_HOME`, `SYM_SESSION_DIR`, `--session-dir FOLDER` | Stores history or chats. Must be a full path to a private folder. |
 | `sym convert --lang-spec FILE` | Reads a language description |
@@ -182,6 +182,8 @@ symphony guide search argview
 symphony guide show docs/omega/REFERENCE.md
 symphony guide export ./guides-copy
 ```
+
+`guide export` and `guide open` never replace your files. If the folder already holds a file with the same name as a guide, such as `contents.md`, and it is not exactly the same, the command names that file and stops before it writes anything. Choose an empty or new folder, or move that file away first. Exporting again over an unchanged copy is fine. After an update the guides may differ from an older copy, so export them to a new folder.
 
 ## Licenses
 

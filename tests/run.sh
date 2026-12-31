@@ -59,6 +59,7 @@ script rpc
 script sessions
 script join
 script offline
+script export
 script tools
 script hive
 

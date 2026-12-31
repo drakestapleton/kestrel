@@ -490,7 +490,16 @@ end
 fn bk_ensure_dir plen ulong to bool
 sr = lstat bk_pbuf 0 plen bk_st 0 128
 if eq sr 0
-ret eq and bk_st_mode 61440 16384
+if eq and bk_st_mode 61440 16384
+ret true
+end
+if gt plen get bk_dirlen 0
+put bk_clash 0 plen
+end
+ret false
+end
+if ne get bk_look 0 0
+ret eq sr -2
 end
 r = makedir bk_pbuf 0 plen bk_m_dir
 if and lt r 0 ne r -17
@@ -519,15 +528,82 @@ end
 ret add add dlen 1 nlen
 end
 
+note Read on from the current place in an open file and compare.
+fn bk_expect fd int want view uchar * to bool
+buf = new uchar 4096 0
+done = ulong 0
+while lt done len want bound 9223372036854775807
+room = sub len want done
+if gt room len buf
+room = len buf
+end
+r = read fd buf 0 room
+if eq r -4
+continue
+end
+if le r 0
+ret false
+end
+for i ulong ulong r
+if ne get buf i get want add done i
+ret false
+end
+end
+done = add done ulong r
+end
+ret true
+end
+
+fn bk_expect_all fd int data view uchar * bk_depth ulong add_foot bool to bool
+if not bk_expect fd data
+ret false
+end
+if add_foot
+if not bk_expect fd bk_foot1
+ret false
+end
+for k ulong bk_depth bound 16
+if not bk_expect fd bk_foot_up
+ret false
+end
+end
+if not bk_expect fd bk_foot2
+ret false
+end
+end
+last = new uchar 1 0
+r = read fd last 0 1
+while eq r -4 bound 1000000
+r = read fd last 0 1
+end
+ret eq r 0
+end
+
+note An existing file is never replaced. It may stay only if it already holds
+note exactly what would be written. Otherwise its name is kept for the message.
+fn bk_keep plen ulong data view uchar * bk_depth ulong add_foot bool to bool
+if eq and bk_st_mode 61440 32768
+fd = int fopen bk_pbuf 0 plen or tools_o_rdonly tools_o_nofol 0
+if ge fd 0
+same = bk_expect_all fd data bk_depth add_foot
+cl = fclose fd
+if same
+ret true
+end
+end
+put bk_errcode 0 73
+end
+put bk_clash 0 plen
+ret false
+end
+
 fn bk_write_ro_footer plen ulong data view uchar * bk_depth ulong add_foot bool to bool
 sr = lstat bk_pbuf 0 plen bk_st 0 128
 if eq sr 0
-if ne and bk_st_mode 61440 32768
-ret false
+ret bk_keep plen data bk_depth add_foot
 end
-if ne unlink bk_pbuf 0 plen 0
-ret false
-end
+if ne get bk_look 0 0
+ret eq sr -2
 end
 fd = int fopen bk_pbuf 0 plen bk_o_excl bk_m_rw
 if lt fd 0
@@ -674,7 +750,9 @@ if ne get bk_errcode 0 0
 ret
 end
 if not bk_export_one name data
-put bk_errcode 0 1
+if eq get bk_errcode 0 0
+put bk_errcode 0 74
+end
 ret
 end
 put bk_hits 0 add get bk_hits 0 1
@@ -894,6 +972,18 @@ end
 dlen = add add clen 1 dlen
 put bk_dirlen 0 dlen
 end
+note Look at every file first. Nothing is written unless all of them fit.
+put bk_clash 0 0
+put bk_look 0 1
+rc = bk_export_pass dlen
+put bk_look 0 0
+if ne rc 0
+ret rc
+end
+ret bk_export_pass dlen
+end
+
+fn bk_export_pass dlen ulong to int
 if not bk_ensure_dir dlen
 ret 74
 end
@@ -901,7 +991,10 @@ put bk_mode 0 9
 put bk_hits 0 0
 put bk_errcode 0 0
 bk_index
-if or ne get bk_errcode 0 0 eq get bk_hits 0 0
+if ne get bk_errcode 0 0
+ret int get bk_errcode 0
+end
+if eq get bk_hits 0 0
 ret 74
 end
 bk_out_reset
@@ -917,17 +1010,31 @@ if eq cplen 0
 ret 74
 end
 if not bk_write_ro_footer cplen view part bk_out 0 get bk_outlen 0 0 false
+if ne get bk_errcode 0 0
+ret int get bk_errcode 0
+end
 ret 74
 end
 ret 0
 end
 
-fn bk_export_run dir view uchar * to int
-rc = bk_export_silent dir
-if ne rc 0
+note 73 means a different file is in the way. A link or a folder there gives 74.
+fn bk_export_failed rc int to void
+if gt get bk_clash 0 0
+sx_write 2 bk_err_clash1
+sx_write 2 view part bk_pbuf 0 get bk_clash 0
+sx_write 2 bk_err_clash2
+ret
+end
 if eq rc 74
 sx_write 2 bk_err_exp
 end
+end
+
+fn bk_export_run dir view uchar * to int
+rc = bk_export_silent dir
+if ne rc 0
+bk_export_failed rc
 ret rc
 end
 cplen = bk_build_exp_path bk_contents_name
@@ -1426,9 +1533,7 @@ bk_set_title bk_contents_name
 end
 erc = bk_export_silent dir
 if ne erc 0
-if eq erc 74
-sx_write 2 bk_err_exp
-end
+bk_export_failed erc
 ret erc
 end
 fpath_len = bk_build_exp_path view part bk_title 0 get bk_titlelen 0
