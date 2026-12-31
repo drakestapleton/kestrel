@@ -12,8 +12,21 @@ if test "${1:-}" != inside; then
     exec unshare --user --map-auto --map-root-user --net --mount --pid --fork --kill-child sh "$here/account.sh" inside
   fi
   # Some systems do not allow that. A container without a network does as well.
-  image=${IMAGE:-ubuntu:24.04}
-  if docker image inspect "$image" > /dev/null 2>&1; then
+  # Prefer a native-architecture local image so QEMU user-mode emulation is never used.
+  image=${IMAGE:-}
+  if test -z "$image" && command -v docker > /dev/null 2>&1; then
+    want_arch=amd64; test "$(uname -m)" != aarch64 || want_arch=arm64
+    for cand in ubuntu:24.04 debian:12-slim golang:1.26-bookworm rigmark-quality-runtime:0.4 $(docker images --format '{{.Repository}}:{{.Tag}}' 2>/dev/null | grep -v '<none>' | head -n 12); do
+      arch=$(docker image inspect "$cand" --format '{{.Architecture}}' 2>/dev/null || true)
+      if test "$arch" = "$want_arch"; then
+        if docker run --rm --network none --entrypoint /bin/sh "$cand" -c 'command -v setpriv >/dev/null' 2>/dev/null; then
+          image=$cand; break
+        fi
+      fi
+    done
+    test -n "$image" || image=ubuntu:24.04
+  fi
+  if test -n "$image" && docker image inspect "$image" > /dev/null 2>&1; then
     exec docker run --rm --network none -v "$here:/test:ro" -v "$build:/build:ro" --tmpfs /mnt:exec \
       -e BUILD=/build -e "PROGRAMS=$PROGRAMS" -e "NOTES=${NOTES:-yes}" --entrypoint /bin/sh "$image" /test/account.sh inside
   fi
