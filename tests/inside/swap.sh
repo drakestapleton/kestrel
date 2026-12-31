@@ -26,7 +26,7 @@ waiting_for_lock() {
   for p in /proc/[0-9]*; do
     pid=${p#/proc/}
     test "$pid" != "${holder:-0}" || continue
-    readlink "$p"/fd/* 2>/dev/null | grep -qF "/$lock" && return 0
+    ls -l "$p"/fd 2>/dev/null | grep -qF "/$lock" && return 0
   done
   return 1
 }
