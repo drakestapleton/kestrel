@@ -130,23 +130,46 @@ fn at_rmdir dir int name view uchar * to long
   ret rmdir at_buf 0 n
 end
 
-note Both names are in the same held folder.
-fn at_rename dir int from view uchar * to_name view uchar * flags int to long
+note Both names are in the same held folder. 0 means they cannot be used.
+fn at_pair dir int from view uchar * to_name view uchar * pkt edit uchar * to long
   other = new uchar 320 0
   m = at_name dir to_name
   for i ulong m
     put other i get at_buf i
   end
-  pkt = new uchar 700 0
   n = at_name dir from
   if or eq n 0 eq m 0
-    ret at_bad
+    ret 0
   end
-  size = sync_pack_pair view part at_buf 0 n view part other 0 m pkt
+  ret sync_pack_pair view part at_buf 0 n view part other 0 m pkt
+end
+
+fn at_rename dir int from view uchar * to_name view uchar * flags int to long
+  pkt = new uchar 700 0
+  size = at_pair dir from to_name pkt
   if le size 0
     ret at_bad
   end
   ret renames pkt 0 ulong size flags
+end
+
+note Give a file its name without ever replacing anything. A file system that
+note cannot rename that way can still add a second name and drop the first.
+fn at_settle dir int from view uchar * to_name view uchar * to long
+  r = at_rename dir from to_name 1
+  if not or eq r -22 or eq r -95 eq r -38
+    ret r
+  end
+  pkt = new uchar 700 0
+  size = at_pair dir from to_name pkt
+  if le size 0
+    ret at_bad
+  end
+  r = link pkt 0 ulong size
+  if ne r 0
+    ret r
+  end
+  ret at_unlink dir from
 end
 
 fn at_same a int b int to bool

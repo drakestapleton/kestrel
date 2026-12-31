@@ -41,6 +41,12 @@ text tools_err_chg "tools: undo refused: file changed since edit\n"
 text tools_err_bak "tools: undo refused: backup integrity failed\n"
 text tools_err_conc "tools: write refused: file changed concurrently\n"
 text tools_err_arg "tools: invalid or oversized argument\n"
+text tools_err_moved "tools: the folder or file was moved while saving. Nothing was kept.\n"
+text tools_err_kept "tools: could not finish and could not put the file back. Its content is kept in "
+text tools_err_stays "tools: could not finish and could not remove the new file. It may still be in "
+text tools_aside ".sym-undo-aside"
+note The file being saved, open until its place is confirmed. Plus one.
+global tools_saved int 1
 global tools_path uchar 4096
 global tools_dir int 1
 global tools_sym int 1

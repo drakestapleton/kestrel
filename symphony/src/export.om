@@ -3,6 +3,13 @@ note Copyright (c) 2026 Drake Stapleton
 note Write the guides into a folder of the user's choice. Look at every name
 note first and replace nothing. Every file is reached through folders that are
 note held open. When the export fails, take back only what it made itself.
+note Each guide is written under NAME.sym-unfinished and gets its own name when
+note it is complete. A stopped export leaves at most one such file. The next one
+note removes it, but only if it holds the beginning of that very guide.
+text bk_unfinished ".sym-unfinished"
+text bk_err_busy "Not exported. Another export is writing to this folder right now. Try again when it is done.\n"
+global bk_short ulong 1
+global bk_busy ulong 1
 const bk_o_new int 193
 const bk_o_look int 2048
 text bk_err_clash1 "Not exported. This is already there and is not the same as the guide:\n  "
@@ -142,6 +149,9 @@ fn bk_expect fd int want view uchar * to bool
       continue
     end
     if le r 0
+      if eq r 0
+        put bk_short 0 1
+      end
       ret false
     end
     for i ulong ulong r
@@ -155,6 +165,7 @@ fn bk_expect fd int want view uchar * to bool
 end
 
 fn bk_expect_all fd int data view uchar * add_foot bool to bool
+  put bk_short 0 0
   if not bk_expect fd data
     ret false
   end
@@ -204,8 +215,85 @@ fn bk_keep dir int leaf view uchar * plen ulong data view uchar * add_foot bool 
   ret bk_in_the_way plen 73
 end
 
+note Look for what a stopped export left here. True when nothing is in the way.
+note It is ours when it is a plain file of this account that holds the beginning
+note of this guide. One that is being written now is locked by its writer.
+fn bk_leftover dir int name view uchar * plen ulong data view uchar * add_foot bool to bool
+  r = at_lstat dir name
+  if eq r -2
+    ret true
+  end
+  for i ulong len bk_unfinished
+    put bk_pbuf add plen i get bk_unfinished i
+  end
+  full = add plen len bk_unfinished
+  if or ne r 0 ne and at_u32 view part at_st 0 128 16 61440 32768
+    ret bk_in_the_way full 74
+  end
+  one = new uchar 128 0
+  fd = int at_open dir name bk_o_look 0
+  if lt fd 0
+    ret bk_in_the_way full 73
+  end
+  if ne flock fd 6 0
+    at_close fd
+    put bk_busy 0 1
+    ret false
+  end
+  ours = and eq fstat fd one 0 128 0 eq at_u32 one 24 ulong geteuid
+  if ours
+    ours = bk_expect_all fd data add_foot
+    if not ours
+      ours = ne get bk_short 0 0
+    end
+  end
+  if ours
+    note Still the same file?
+    ours = false
+    if eq at_lstat dir name 0
+      ours = at_id one view part at_st 0 128
+    end
+  end
+  if and ours eq get bk_look 0 0
+    ours = eq at_unlink dir name 0
+  end
+  at_close fd
+  if not ours
+    ret bk_in_the_way full 73
+  end
+  ret true
+end
+
+note The guide just written must be the file at the chosen place, and the folder
+note must not have been moved away meanwhile.
+fn bk_arrived fd int plen ulong to bool
+  one = new uchar 128 0
+  two = new uchar 128 0
+  if ne fstat fd one 0 128 0
+    ret false
+  end
+  if ne stat bk_pbuf 0 plen two 0 128 0
+    ret false
+  end
+  ret at_id one two
+end
+
 fn bk_write_ro_footer dir int leaf view uchar * name view uchar * data view uchar * add_foot bool to bool
   plen = add add get bk_dirlen 0 1 len name
+  temp = new uchar 255 0
+  tn = add len leaf len bk_unfinished
+  if or gt tn len temp gt add plen len bk_unfinished len bk_pbuf
+    ret false
+  end
+  for i ulong len leaf
+    put temp i get leaf i
+  end
+  for i ulong len bk_unfinished
+    put temp add len leaf i get bk_unfinished i
+  end
+  if not bk_leftover dir view part temp 0 tn plen data add_foot
+    ret false
+  end
   r = at_lstat dir leaf
   if eq r 0
     ret bk_keep dir leaf plen data add_foot
@@ -216,11 +304,14 @@ fn bk_write_ro_footer dir int leaf view uchar * name view uchar * data view ucha
   if ne get bk_look 0 0
     ret true
   end
-  fd = int at_open dir leaf bk_o_new bk_m_rw
-  if eq fd -17
-    ret bk_in_the_way plen 73
-  end
+  fd = int at_open dir view part temp 0 tn bk_o_new bk_m_rw
   if lt fd 0
+    ret false
+  end
+  if ne flock fd 6 0
+    note Another export found it first and removes it.
+    at_close fd
+    put bk_busy 0 1
     ret false
   end
   ok = bk_write_all fd data
@@ -232,12 +323,33 @@ fn bk_write_ro_footer dir int leaf view uchar * name view uchar * data view ucha
     ok = and ok bk_write_all fd bk_foot2
   end
   cm = fchmod fd bk_m_ro
-  known = bk_remember fd name false
-  if not known
+  ok = and ok ge cm 0
+  r = long -5
+  if ok
+    r = at_settle dir view part temp 0 tn leaf
+  end
+  if ne r 0
+    u = at_unlink dir view part temp 0 tn
+    at_close fd
+    if eq r -17
+      ret bk_in_the_way plen 73
+    end
+    ret false
+  end
+  ok = bk_remember fd name false
+  if not ok
     u = at_unlink dir leaf
   end
+  if ok
+    ok = bk_arrived fd plen
+    if not ok
+      note The way back may lead somewhere else now. Take this one back here.
+      bk_take_back dir leaf sub get bk_made 0 1
+      put bk_made 0 sub get bk_made 0 1
+    end
+  end
   cl = fclose fd
-  ret and and ok known and ge cm 0 ge cl 0
+  ret and ok ge cl 0
 end
 
 note One folder below the held one. -2 means it is not there yet, which is
@@ -369,6 +481,7 @@ end
 note First look at every file. Nothing is written unless all of them fit.
 fn bk_export_held dirlen ulong to int
   put bk_clash 0 0
+  put bk_busy 0 0
   put bk_made 0 0
   put bk_made_used 0 0
   put bk_undone 0 0
@@ -402,8 +515,12 @@ fn bk_export_failed rc int to void
     sx_write 2 view part bk_pbuf 0 get bk_clash 0
     sx_write 2 bk_err_clash2
   else
-    if eq rc 74
-      sx_write 2 bk_err_exp
+    if ne get bk_busy 0 0
+      sx_write 2 bk_err_busy
+    else
+      if eq rc 74
+        sx_write 2 bk_err_exp
+      end
     end
   end
   if gt get bk_left 0 0

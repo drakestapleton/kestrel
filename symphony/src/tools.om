@@ -1782,6 +1782,144 @@ end
 ret tools_write_all_new fdi post_len
 end
 
+note --- After a save: is it still in its place? ---
+note A folder can be moved in the instant between the last look and the save.
+note So look once more afterwards. A save that went somewhere else is taken
+note back through the same open file. The open file is in tools_saved, plus one.
+
+fn tools_in_place fdi int name view uchar * to bool
+one = new uchar 128 0
+if ne fstat fdi one 0 128 0
+ret false
+end
+if ne at_lstat tools_dir_fd name 0
+ret false
+end
+if not at_id one view part at_st 0 128
+ret false
+end
+ret and tools_still_there tools_sym_still
+end
+
+note Say where a folder that is held open is now, and a name in it.
+fn tools_say_place dir int name view uchar * to void
+way = new uchar 320 0
+place = new uchar 4096 0
+n = at_base dir way
+r = long 0
+if gt n 0
+r = readlnk way 0 n place 0 len place
+end
+if lt r 0
+r = 0
+end
+for i ulong ulong r
+if or lt get place i 32 eq get place i 127
+put place i 63
+end
+end
+sx_write 2 view part place 0 ulong r
+sx_write 2 at_top
+sx_write 2 name
+sx_write 2 sx_line
+end
+
+fn tools_say_kept text_a view uchar * dir int name view uchar * to void
+if ne get tools_reviewed 0 0
+ret
+end
+sx_write 2 text_a
+tools_say_place dir name
+end
+
+fn tools_say_moved moved bool to void
+if not moved
+tools_write_err_io
+ret
+end
+if ne get tools_reviewed 0 0
+put tools_changed 0 1
+end
+tools_report tools_err_moved
+end
+
+note Fill an open file with checked bytes. Write first and shorten last, so
+note that putting the old bytes back needs no new room on a full disk.
+fn tools_fill fdi int src_kind ulong cnt ulong to long
+r = fseek fdi 0 0
+if ne r 0
+ret r
+end
+if eq src_kind 2
+r = tools_write_all_orig fdi cnt
+else
+r = tools_write_buf_fd fdi src_kind cnt
+end
+if eq r 0
+r = ftrunc fdi long cnt
+end
+if eq r 0
+r = fsync fdi
+end
+if eq r 0
+r = fstat fdi tools_st 0 128
+end
+ret r
+end
+
+note A file that is back to its earlier bytes has a new time of change. Tell
+note the journal, or an earlier edit of it could no longer be undone.
+fn tools_know_again seq ulong cnt ulong sha view uchar * to void
+if eq seq 0
+ret
+end
+for i ulong 32
+put tools_meta add 80 i get sha i
+end
+tools_refresh_prev_stat seq cnt
+end
+
+fn tools_close_saved to void
+if ne get tools_saved 0 0
+tools_close_fd sub get tools_saved 0 1
+end
+put tools_saved 0 0
+end
+
+note Take a save back. Never remove a file that was not made here, and never
+note remove the backup before the old bytes are safely in the file again.
+fn tools_take_back seq ulong top ulong existed ulong moved bool to void
+fdi = sub get tools_saved 0 1
+one = new uchar 128 0
+ok = false
+if eq existed 0
+if and eq fstat fdi one 0 128 0 eq at_lstat tools_dir_fd view part tools_leaf 0 get tools_leaf_n 0 0
+if at_id one view part at_st 0 128
+ok = eq at_unlink tools_dir_fd view part tools_leaf 0 get tools_leaf_n 0 0
+end
+end
+tools_close_saved
+if ok
+tools_say_moved moved
+else
+tools_say_kept tools_err_stays tools_dir_fd view part tools_leaf 0 get tools_leaf_n 0
+end
+ret
+end
+ok = eq tools_fill fdi 2 get tools_lens 3 0
+if ok
+tools_know_again top get tools_lens 3 tools_sha_orig
+end
+tools_close_saved
+n = tools_build_sym_name 1 seq
+if ok
+tools_unlink_subp2 n
+tools_say_moved moved
+else
+tools_say_kept tools_err_kept tools_sym_fd view part tools_subp2 0 n
+end
+end
+
 fn tools_commit_new src_kind ulong post_len ulong to int
 if not tools_still_there
 tools_write_err_conc
@@ -1794,28 +1932,9 @@ tools_write_err_conc
 ret 1
 end
 fdi = int fd
-r = tools_write_buf_fd fdi src_kind post_len
-if eq r 0
-r = fsync fdi
-end
-if eq r 0
-r = fstat fdi tools_st 0 128
-end
-cr = fclose fdi
-if ne r 0
-u = at_unlink tools_dir_fd view part tools_leaf 0 get tools_leaf_n 0
-tools_write_err_io
-if lt u 0
-ret 1
-end
-ret 1
-end
-if ne cr 0
-u2 = at_unlink tools_dir_fd view part tools_leaf 0 get tools_leaf_n 0
-tools_write_err_io
-if lt u2 0
-ret 1
-end
+put tools_saved 0 add fdi 1
+if ne tools_fill fdi src_kind post_len 0
+tools_take_back 0 0 0 false
 ret 1
 end
 ret 0
@@ -1858,7 +1977,7 @@ end
 ret and eq tools_get_u32_st 20 1 tools_st_matches_snap
 end
 
-fn tools_commit_existing src_kind ulong post_len ulong seq ulong to int
+fn tools_commit_existing src_kind ulong post_len ulong seq ulong top ulong to int
 fd = tools_open_checked_reg tools_o_rdwr
 if lt fd 0
 tools_unlink_subp2 tools_build_sym_name 1 seq
@@ -1882,26 +2001,9 @@ tools_unlink_subp2 tools_build_sym_name 1 seq
 tools_write_err_conc
 ret 1
 end
-r = fseek fdi 0 0
-if eq r 0
-r = ftrunc fdi 0
-end
-if eq r 0
-r = tools_write_buf_fd fdi src_kind post_len
-end
-if eq r 0
-r = fsync fdi
-end
-if eq r 0
-r = fstat fdi tools_st 0 128
-end
-cr = fclose fdi
-if ne r 0
-tools_write_err_io
-ret 1
-end
-if ne cr 0
-tools_write_err_io
+put tools_saved 0 add fdi 1
+if ne tools_fill fdi src_kind post_len 0
+tools_take_back seq top 1 false
 ret 1
 end
 ret 0
@@ -1941,7 +2043,7 @@ tools_unlock_sym
 tools_write_err_io
 ret 1
 end
-rc = tools_commit_existing src_kind post_len seq
+rc = tools_commit_existing src_kind post_len seq ulong top
 if ne rc 0
 tools_unlock_sym
 ret rc
@@ -1953,6 +2055,11 @@ tools_unlock_sym
 ret rc
 end
 end
+if not tools_in_place sub get tools_saved 0 1 view part tools_leaf 0 get tools_leaf_n 0
+tools_take_back seq ulong top existed true
+tools_unlock_sym
+ret 1
+end
 if eq src_kind 0
 tools_sha_of_a1 post_len
 else
@@ -1961,19 +2068,21 @@ end
 tools_sha_save_post
 mlen = tools_pack_meta seq ulong top existed orig_len post_len
 if not tools_write_meta seq mlen
+tools_take_back seq ulong top existed false
 tools_unlock_sym
-tools_write_err_io
 ret 1
 end
 if not tools_write_head seq
+tools_unlink_subp2 tools_build_sym_name 0 seq
+tools_take_back seq ulong top existed false
 tools_unlock_sym
-tools_write_err_io
 ret 1
 end
 put tools_last_commit 0 seq
 for j ulong len tools_last_stamp
 put tools_last_stamp j get tools_meta add sub mlen len tools_last_stamp j
 end
+tools_close_saved
 tools_unlock_sym
 ret 0
 end
@@ -2307,6 +2416,19 @@ end
 
 fn tools_undo_restore_existing fdi int seq ulong prev_seq ulong to int
 orig_len = get tools_mf 3
+note Keep the present bytes at hand until the undo is known to be in place.
+now_len = get tools_lens 3
+if gt now_len len tools_new
+er = enlarge tools_new now_len
+if ne er 0
+tools_close_fd fdi
+tools_write_err_io
+ret 1
+end
+end
+for i ulong now_len
+put tools_new i get tools_orig i
+end
 if not tools_read_backup seq orig_len
 tools_close_fd fdi
 tools_write_err_bak
@@ -2317,37 +2439,31 @@ tools_close_fd fdi
 tools_write_err_chg
 ret 1
 end
-r = fseek fdi 0 0
-if eq r 0
-r = ftrunc fdi 0
-end
-if eq r 0
-if gt orig_len 0
-r = tools_write_all_orig fdi orig_len
-end
-end
-if eq r 0
-r = fsync fdi
-end
-if eq r 0
-r = fstat fdi tools_st 0 128
-end
-cr = fclose fdi
-if ne r 0
-tools_write_err_io
-ret 1
-end
-if ne cr 0
-tools_write_err_io
-ret 1
-end
+put tools_saved 0 add fdi 1
+done = eq tools_fill fdi 2 orig_len 0
+moved = false
+if done
+moved = not tools_in_place fdi view part tools_leaf 0 get tools_leaf_n 0
+if not moved
 if gt prev_seq 0
 tools_refresh_prev_stat prev_seq orig_len
 end
-if not tools_write_head prev_seq
-tools_write_err_io
+done = tools_write_head prev_seq
+end
+end
+if or moved not done
+if eq tools_fill fdi 1 now_len 0
+tools_know_again seq now_len view part tools_meta 112 32
+tools_close_saved
+tools_say_moved moved
+else
+tools_close_saved
+n = tools_build_sym_name 1 seq
+tools_say_kept tools_err_kept tools_sym_fd view part tools_subp2 0 n
+end
 ret 1
 end
+tools_close_saved
 tools_unlink_subp2 tools_build_sym_name 1 seq
 tools_unlink_subp2 tools_build_sym_name 0 seq
 ret 0
@@ -2365,6 +2481,33 @@ tools_close_fd fdi
 tools_write_err_chg
 ret 1
 end
+note Put it aside under another name first. That can still be taken back.
+aside = eq at_rename tools_dir_fd view part tools_leaf 0 get tools_leaf_n 0 tools_aside 1 0
+if aside
+moved = not tools_in_place fdi tools_aside
+done = false
+if not moved
+done = tools_write_head prev_seq
+if done
+if ne at_unlink tools_dir_fd tools_aside 0
+done = false
+back = tools_write_head seq
+end
+end
+end
+tools_close_fd fdi
+if not done
+if eq at_rename tools_dir_fd tools_aside view part tools_leaf 0 get tools_leaf_n 0 1 0
+tools_say_moved moved
+else
+tools_say_kept tools_err_kept tools_dir_fd tools_aside
+end
+ret 1
+end
+tools_unlink_subp2 tools_build_sym_name 0 seq
+ret 0
+end
+note Some file systems cannot rename without replacing.
 r = at_unlink tools_dir_fd view part tools_leaf 0 get tools_leaf_n 0
 tools_close_fd fdi
 if ne r 0

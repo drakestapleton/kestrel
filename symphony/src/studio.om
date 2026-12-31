@@ -343,6 +343,9 @@ fn ks_direct prompt view uchar * port ulong to int
   put ai_keep 0 1
   if not ks_discover
     ai_drop_held
+    if ne get ai_foreign 0 0
+      ret 77
+    end
     ret 69
   end
   idx = get ai_selected_arg 0
@@ -391,6 +394,10 @@ fn ks_models to int
     ret 69
   end
   rc = ai_models_port port
+  if ne get ai_foreign 0 0
+    ks_report 77
+    ret 77
+  end
   if ne rc 0
     sx_write 2 ks_connect_error
     sx_write 2 sx_line
@@ -587,6 +594,9 @@ fn ks_recheck carry bool to int
   end
   if not ks_discover
     ai_drop_held
+    if ne get ai_foreign 0 0
+      ret 77
+    end
     ret 69
   end
   if gt previous 0
@@ -842,6 +852,9 @@ fn ks_issue code int to void
   put ks_result_n 0 ks_result_put 0 ks_connect_error
   if eq code 65
     put ks_result_n 0 ks_result_put 0 ks_wrong_error
+  end
+  if eq code 77
+    put ks_result_n 0 ks_result_put 0 ks_account_error
   end
   if eq code 64
     put ks_result_n 0 ks_result_put 0 ks_size_error

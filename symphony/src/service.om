@@ -206,7 +206,148 @@ end
 ret true
 end
 
+note --- Whose program is this? ---
+note Another account on this computer can start a program on the port of an AI
+note service and give the same name. The kernel knows which account owns the
+note other end of this very connection. Ask it before a byte is sent.
+fn ai_ask_kernel q edit uchar * a edit uchar * to bool
+fd = int socknew 16 524291 4
+if lt fd 0
+ret false
+end
+n = send fd q 0 72 0
+if eq n 72
+n = long 0
+if gt waitio fd 1 2000000000 0
+n = recv fd a 0 len a 0
+end
+end
+z = fclose fd
+if lt n 88
+ret false
+end
+if or ne get a 4 20 ne get a 5 0
+ret false
+end
+ret and eq get a 20 get q 24 eq get a 21 get q 25
+end
+
+note The account that owns the far end of FD, or -1.
+fn ai_owner fd int port ulong to long
+here = new uchar 16 0
+q = new uchar 72 0
+a = new uchar 4096 0
+if lt sockname fd here 0 16 0
+ret -1
+end
+put q 0 72
+put q 4 20
+put q 6 1
+put q 8 1
+put q 16 2
+put q 17 6
+for i ulong 4
+put q add 20 i 255
+put q add 64 i 255
+put q add 68 i 255
+end
+put q 24 uchar and shr port 8 255
+put q 25 uchar and port 255
+put q 26 get here 2
+put q 27 get here 3
+put q 28 127
+put q 31 1
+put q 44 127
+put q 47 1
+if not ai_ask_kernel q a
+ret -1
+end
+uid = ai_u32 a 80
+if or ne uid 0 ne ai_u32 a 84 0
+ret long uid
+end
+note An older kernel names no account until the program accepts. Then ask who
+note is listening.
+for i ulong 2
+put q add 26 i 0
+end
+for i ulong 16
+put q add 44 i 0
+end
+if not ai_ask_kernel q a
+ret -1
+end
+ret long ai_u32 a 80
+end
+
+fn ai_u32 b view uchar * off ulong to ulong
+v = ulong 0
+for i ulong 4
+v = or v shl ulong get b add off i mul i 8
+end
+ret v
+end
+
+note The account number in SYM_AI_ACCOUNT, for a service that a different person
+note on this computer runs for you.
+fn ai_allowed uid ulong to bool
+e = new uchar 32 0
+for i ulong ulong envcnt
+k = envread i e 0 len e
+if le k long len ai_account
+continue
+end
+same = true
+for j ulong len ai_account
+if ne get e j get ai_account j
+same = false
+end
+end
+if not same
+continue
+end
+v = ulong 0
+for j ulong sub ulong k len ai_account
+c = get e add j len ai_account
+if or lt c 48 gt c 57
+ret false
+end
+v = add mul v 10 ulong sub c 48
+end
+ret eq v uid
+end
+ret false
+end
+
+note Your own account, the system and its service accounts may run the service.
+note 1000 and up are people. 61184 to 65519 are made by the system for services.
+note 65534 stands for an account that this sandbox cannot see.
+fn ai_other_person uid ulong to bool
+if or lt uid 1000 or eq uid ulong getuid eq uid ulong geteuid
+ret false
+end
+if or eq uid 65534 and ge uid 61184 le uid 65519
+ret false
+end
+ret not ai_allowed uid
+end
+
+note Close the connection when it leads to a program of another person.
+fn ai_known_account fd int port ulong to bool
+uid = ai_owner fd port
+if lt uid 0
+ret true
+end
+if not ai_other_person ulong uid
+ret true
+end
+z = fclose fd
+put ai_foreign 0 1
+ret false
+end
+
 fn ai_connect_loopback port ulong to long
+put ai_foreign 0 0
 sa = new uchar 16 0
 if or eq port ulong 0 gt port ulong 65535
 ret neg long 1
@@ -226,6 +367,9 @@ put sa ulong 7 uchar 1
 for tries ulong ulong 8 bound 8
 rc = connect int fd sa ulong 0 ulong 16
 if eq rc long 0
+if not ai_known_account int fd port
+ret neg long 1
+end
 ret fd
 end
 if ne rc neg long 4

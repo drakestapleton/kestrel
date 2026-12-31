@@ -192,6 +192,9 @@ fn oc_candidate repair bool to int
   end
   if or repair or looked eq get ai_held 0 0
     if ne ks_recheck true 0
+      if ne get ai_foreign 0 0
+        ret oc_fail ks_account_error 69
+      end
       ret oc_fail oc_decline 69
     end
   end
