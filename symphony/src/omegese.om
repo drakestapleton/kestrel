@@ -181,6 +181,7 @@ end
 
 fn oc_candidate repair bool to int
   buf = new uchar 262144 0
+  looked = ks_will_look
   encoded = oc_prompt repair
   if le encoded 0
     ret oc_fail oc_limit 64
@@ -189,12 +190,12 @@ fn oc_candidate repair bool to int
   if eq port 0
     ret oc_fail oc_decline 69
   end
-  if repair
-    if ne ks_recheck 0
+  if or repair or looked eq get ai_held 0 0
+    if ne ks_recheck true 0
       ret oc_fail oc_decline 69
     end
   end
-  fd = int ai_connect_loopback port
+  fd = ai_take_held
   if lt fd 0
     ret oc_fail oc_decline 69
   end

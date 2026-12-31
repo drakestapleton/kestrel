@@ -73,7 +73,7 @@ fn work_request rest view uchar * change bool create bool to int
       ui_message work_missing
       ret 66
     end
-    if ne lstat tools_path 0 space tools_st 0 128 tools_enoent
+    if ne tools_leaf_lstat tools_enoent
       ui_message work_missing
       ret 66
     end

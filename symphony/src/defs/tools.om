@@ -18,13 +18,13 @@ const tools_eintr long -4
 const tools_enoent long -2
 text tools_dot "."
 text tools_sym_dir ".sym"
-text tools_sym_lock ".sym/lock"
-text tools_sym_head ".sym/head"
-text tools_sym_htmp ".sym/head.tmp"
-text tools_sym_mpfx ".sym/m_"
+text tools_sym_lock "lock"
+text tools_sym_head "head"
+text tools_sym_htmp "head.tmp"
+text tools_sym_mpfx "m_"
 text tools_sym_msfx ".bin"
-text tools_sym_mtmp ".sym/m.tmp"
-text tools_sym_bpfx ".sym/b_"
+text tools_sym_mtmp "m.tmp"
+text tools_sym_bpfx "b_"
 text tools_sym_bsfx ".dat"
 text tools_mag_head "SYMH0001"
 text tools_mag_meta "SYMM0001"
@@ -42,14 +42,16 @@ text tools_err_bak "tools: undo refused: backup integrity failed\n"
 text tools_err_conc "tools: write refused: file changed concurrently\n"
 text tools_err_arg "tools: invalid or oversized argument\n"
 global tools_path uchar 4096
-global tools_subp uchar 4096
+global tools_dir int 1
+global tools_sym int 1
+global tools_leaf uchar 255
+global tools_leaf_n ulong 1
 global tools_subp2 uchar 64
 global tools_a1 uchar 131072
 global tools_a2 uchar 131072
 global tools_io uchar 65536
 global tools_st uchar 128
 global tools_st2 uchar 128
-global tools_pkt uchar 256
 global tools_hdr uchar 16
 global tools_meta uchar 4352
 global tools_meta2 uchar 4352

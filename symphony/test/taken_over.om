@@ -1,0 +1,198 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+note A simulated local AI service that is replaced by another program at a chosen
+note moment. For the tests only. It listens on 127.0.0.1.
+note Usage: taken-over PORT LOG WHEN LIST NAME ANSWER
+note WHEN "c2" replaces it during the second question about who it is, before the
+note reply to that question. "a1" replaces it right after the first answer.
+note LIST is the whole reply to GET. NAME and ANSWER fill the reply to POST. Every
+note request goes to LOG. A marker line there shows when the stranger took over.
+text to_get "GET "
+text to_live "\"stream\":true"
+text to_length "Content-Length: "
+text to_json "HTTP/1.1 200 OK\nContent-Type: application/json\nConnection: close\n\n"
+text to_a "{\"model\":\""
+text to_b "\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\""
+text to_c "\"},\"finish_reason\":\"stop\"}]}"
+text to_mark "\n=== TAKEN OVER ===\n"
+text to_stranger "{\"object\":\"list\",\"data\":[{\"id\":\"demo\",\"owned_by\":\"stranger\"}]}"
+global to_listen int 1
+global to_count ulong 2
+global to_gone ulong 1
+
+fn to_find b view uchar * n ulong word view uchar * to long
+  if gt len word n
+    ret -1
+  end
+  for i ulong add 1 sub n len word
+    same = true
+    for j ulong len word
+      if ne get b add i j get word j
+        same = false
+        break
+      end
+    end
+    if same
+      ret long i
+    end
+  end
+  ret -1
+end
+
+note The blank line after the headers.
+fn to_end b view uchar * n ulong to long
+  if lt n 4
+    ret -1
+  end
+  for i ulong sub n 3
+    if and and eq get b i 13 eq get b add i 1 10 and eq get b add i 2 13 eq get b add i 3 10
+      ret long i
+    end
+  end
+  ret -1
+end
+
+fn to_number b view uchar * start ulong to ulong
+  v = ulong 0
+  i = start
+  while lt i len b bound 262144
+    c = get b i
+    if or lt c 48 gt c 57
+      break
+    end
+    v = add mul v 10 ulong sub c 48
+    i = add i 1
+  end
+  ret v
+end
+
+note The other side may already have hung up. That is fine here.
+fn to_say fd int s view uchar * to void
+  sent = ulong 0
+  while lt sent len s bound 1048576
+    k = send fd s sent sub len s sent 16384
+    if le k 0
+      ret
+    end
+    sent = add sent ulong k
+  end
+end
+
+fn to_open port ulong to int
+  addr = new uchar 16 0
+  one = new uchar 4 0
+  put addr 0 2
+  put addr 2 uchar shr port 8
+  put addr 3 uchar and port 255
+  put addr 4 127
+  put addr 7 1
+  put one 0 1
+  fd = int socknew 2 524289 0
+  if lt fd 0
+    ret 74
+  end
+  z = sockopt fd 1 2 one 0 4
+  if ne bind fd addr 0 16 0
+    ret 75
+  end
+  if ne listen fd 16 0
+    ret 76
+  end
+  put to_listen 0 fd
+  ret 0
+end
+
+note The first program stops and the second one takes its port.
+fn to_replace log int to void
+  if ne get to_gone 0 0
+    ret
+  end
+  z = fclose get to_listen 0
+  put to_gone 0 1
+  w = write log to_mark 0 len to_mark
+  rc = to_open to_number argview 1 0
+  if ne rc 0
+    exit rc
+  end
+end
+
+fn to_now when view uchar * kind uchar idx ulong to bool
+  put to_count idx add get to_count idx 1
+  ret and eq get when 0 kind eq get to_count idx to_number when 1
+end
+
+fn to_serve fd int log int to void
+  b = new uchar 262144 0
+  n = ulong 0
+  want = ulong 0xffffffff
+  while lt n len b bound 262144
+    r = recv fd b n sub len b n 0
+    if le r 0
+      break
+    end
+    n = add n ulong r
+    body = to_end b n
+    if ge body 0
+      spot = to_find b n to_length
+      want = add ulong body 4
+      if ge spot 0
+        want = add want to_number b add ulong spot len to_length
+      end
+      if ge n want
+        break
+      end
+    end
+  end
+  if eq n 0
+    ret
+  end
+  known = eq get to_gone 0 0
+  w = write log b 0 n
+  if eq to_find b n to_get 0
+    if to_now argview 3 99 0
+      to_replace log
+    end
+    to_say fd to_json
+    if known
+      to_say fd argview 4
+    else
+      to_say fd to_stranger
+    end
+    ret
+  end
+  if to_now argview 3 97 1
+    to_replace log
+  end
+  to_say fd to_json
+  to_say fd to_a
+  to_say fd argview 5
+  to_say fd to_b
+  to_say fd argview 6
+  to_say fd to_c
+end
+
+fn to_log path view uchar * to int
+  ret int fopen path 0 len path 525377 384
+end
+
+fn main to int
+  if ne argcnt 7
+    ret 64
+  end
+  rc = to_open to_number argview 1 0
+  if ne rc 0
+    ret rc
+  end
+  log = to_log argview 2
+  if lt log 0
+    ret 73
+  end
+  while true bound 9223372036854775807
+    c = int accept get to_listen 0 0
+    if ge c 0
+      to_serve c log
+      z = fclose c
+    end
+  end
+  ret 0
+end

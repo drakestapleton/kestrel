@@ -6,7 +6,6 @@ const bk_cap_in ulong 16384
 const bk_cap_q ulong 1024
 const bk_cap_title ulong 256
 const bk_tsp_chunk ulong 48000
-const bk_o_excl int 557249
 const bk_m_dir int 448
 const bk_m_rw int 384
 const bk_m_ro int 292
@@ -57,8 +56,6 @@ text bk_open_ok "\"reply\":\"opened\""
 text bk_open_unrouted "\"unrouted\":true"
 text bk_hint "sym guide user [list] | agent [list] | list [filter] | search TERM | show PATH\nsym guide export DIR | open DIR [TARGET] | tsp [user|agent|tutorial|list|show PATH|search TERM] | tui [user|agent|tutorial|show PATH|search TERM]\nsym turing self-test | score | bits | split | stream\n"
 text bk_err "No matching entry in the embedded reference.\n"
-text bk_err_clash1 "Not exported. This is already there and is not the same as the guide:\n  "
-text bk_err_clash2 "\nYour files were not changed. Choose an empty or new folder, or move that file away first.\n"
 text bk_err_exp "Unable to export read-only guides safely to target directory.\n"
 text bk_err_open "Unable to open guide via Kestrel window or daemon socket.\n"
 text bk_err_unrouted "No Kestrel window accepts relayed opens on the daemon socket.\n"
@@ -129,8 +126,6 @@ global bk_scope ulong 1
 global bk_limit ulong 1
 global bk_offset ulong 1
 global bk_errcode ulong 1
-global bk_look ulong 1
-global bk_clash ulong 1
 global bk_qbuf uchar 1024
 global bk_qlen ulong 1
 global bk_dir uchar 4096

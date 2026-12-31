@@ -126,7 +126,12 @@ fn ui_info to int
   ret 0
 end
 
+note Close the folders a file command held open, whatever it decided.
 fn ui_command q view uchar * to int
+  ret tools_done ui_command_run q
+end
+
+fn ui_command_run q view uchar * to int
   put work_literal 0 0
   if or ne get work_staged 0 0 or sx_equal q work_apply sx_equal q work_cancel
     ret work_decide q

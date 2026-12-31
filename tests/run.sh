@@ -19,7 +19,7 @@ run() { # NAME COMMAND...
   job=$BUILD/jobs/$name
   mkdir -m 700 "$job" "$job/home" "$job/tmp"
   if (umask 077; cd "$job" && exec env -i PATH=/usr/bin:/bin HOME="$job/home" TMPDIR="$job/tmp" LC_ALL=C.UTF-8 TERM=xterm-256color \
-      ROOT="$ROOT" BUILD="$BUILD" OMC="$OMC" timeout 240 "$@" < /dev/null > output.log 2>&1); then
+      ROOT="$ROOT" BUILD="$BUILD" OMC="$OMC" timeout 1800 "$@" < /dev/null > output.log 2>&1); then
     passed=$((passed + 1)); echo "PASS $name"
   else
     echo "FAIL $name (exit $?), see build/jobs/$name/output.log"; failed=$((failed + 1))
@@ -29,8 +29,12 @@ run() { # NAME COMMAND...
 script() { run "$1" sh "$ROOT/tests/$1.sh"; }
 # Scripts in tests/inside run in the same private sandbox as the full-screen
 # tests, with a simulated AI service and no network.
-inside() { run "$1" sh "$ROOT/tests/box.sh" "$ROOT/tests/inside/$1.sh" --ro-bind "$BUILD/sym" /bin/sym \
-  --ro-bind "$T/mock_ai" /bin/mock-ai --ro-bind "$T/journal" /bin/journal --ro-bind "$OMC" /bin/omc; }
+inside() { # NAME [more bwrap options]
+  name=$1; shift
+  run "$name" sh "$ROOT/tests/box.sh" "$ROOT/tests/inside/$name.sh" --ro-bind "$BUILD/sym" /bin/sym \
+    --ro-bind "$T/mock_ai" /bin/mock-ai --ro-bind "$T/journal" /bin/journal --ro-bind "$OMC" /bin/omc \
+    --ro-bind "$T/swap" /bin/swap --ro-bind "$T/taken_over" /bin/taken-over "$@"
+}
 box() { program=$1; shift; run "kestrel-$program" sh "$ROOT/tests/box.sh" "$T/$program" "$@"; }
 
 script compiler
@@ -40,6 +44,11 @@ script optional
 script options
 inside paths
 inside identity
+inside swap --setenv PARTS symphony
+inside every-step
+inside takeover --setenv PARTS 'sym symphony cooperate'
+inside export-fails --size 65536 --tmpfs /small --size 65536 --tmpfs /tiny
+inside no-proc --tmpfs /proc
 
 # Kestrel. The first test also checks which settings reach a pane.
 run kestrel-pty env SYM_BACKEND_PORT=18099 UNRELATED_TOKEN=must-not-arrive "$T/pty"

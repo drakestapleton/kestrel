@@ -7,7 +7,8 @@ ret false
 end
 if and directory eq n 1
 if eq get protocols_str1 0 46
-ret true
+put tools_path 0 46
+ret tools_hold 1 true
 end
 end
 start = true
@@ -25,7 +26,7 @@ end
 if start
 ret false
 end
-ret tools_check_parents n
+ret tools_hold n directory
 end
 
 fn sx_forget_local to int

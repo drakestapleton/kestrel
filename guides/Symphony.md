@@ -112,7 +112,12 @@ A few commands work with a place or a program that you name yourself. These may 
 | `sym compare`, `sym lsp`, `sym debug`, `sym adapter`, `sym hive ... --adapter` and `--calibrate` | Run the programs you name. `--calibrate` also reads the example files you name. |
 | `OMC`, `SYM_OMC`, `SYMPHONY_FMT`, `SYM_STT`, `SYM_EXTENSIONS` | Name the compiler, the formatter, the speech recognizer or the extensions folder |
 
-These checks are not a sandbox. Another program running under your account can still change files at the same moment.
+These commands open each folder on the way once and keep it open until they are done, so a folder that is swapped for a link in the meantime is not followed. Right before saving, they look at the path again. If it no longer leads to the same folder, they refuse and save nothing. This needs the usual `/proc` of Linux. Without it every file command refuses.
+
+What this does not cover:
+
+- A folder moved to another place in the last instant, after that final look. The file is then saved in the folder you named, wherever it has gone.
+- Another program running under your account. It can still change the files themselves at the same moment. These checks are not a sandbox.
 
 Undo copies are in the `.sym` folder of the project. Undo refuses a file that changed after the edit. An interrupted write can leave a damaged file, so keep your own backups.
 
@@ -183,7 +188,7 @@ symphony guide show docs/omega/REFERENCE.md
 symphony guide export ./guides-copy
 ```
 
-`guide export` and `guide open` never replace your files. If the folder already holds a file with the same name as a guide, such as `contents.md`, and it is not exactly the same, the command names that file and stops before it writes anything. Choose an empty or new folder, or move that file away first. Exporting again over an unchanged copy is fine. After an update the guides may differ from an older copy, so export them to a new folder.
+`guide export` and `guide open` never replace your files. If the folder already holds a file with the same name as a guide, such as `contents.md`, and it is not exactly the same, the command names that file and stops before it writes anything. Choose an empty or new folder, or move that file away first. Exporting again over an unchanged copy is fine. If an export fails half-way, for example because the disk is full, it removes the files and folders it made itself and leaves everything else alone. If something of its own cannot be removed, the command says so. An export that is killed cannot clean up. After an update the guides may differ from an older copy, so export them to a new folder.
 
 ## Licenses
 

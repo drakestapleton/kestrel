@@ -19,6 +19,9 @@ text sx_active "/activity"
 global sx_entries uchar 8192
 global sx_path uchar 4096
 global sx_base ulong 1
+note The history folder and its events folder, held open. Descriptor plus one.
+global sx_held int 1
+global sx_saved int 1
 global sx_last uchar 32
 global sx_io uchar 8192
 global sx_envbuf uchar 2097152

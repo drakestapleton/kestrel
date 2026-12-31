@@ -91,6 +91,7 @@ fn co_probe port ulong large bool to int
   if ne get cx_tok_len 0 0
     ret 65
   end
+  put ai_keep 0 1
   r = cx_http_get port cx_get_health image
   if eq r -1
     ret 69
@@ -151,8 +152,10 @@ fn co_request large bool stage view uchar * encoded long to int
   sx_write 2 co_space
   sx_write 2 stage
   rc = co_probe port large
-  if eq rc 0
-    fd = int ai_connect_loopback port
+  if ne rc 0
+    ai_drop_held
+  else
+    fd = ai_take_held
     if lt fd 0
       rc = int 69
     else

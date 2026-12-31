@@ -68,6 +68,10 @@ ret sx_propose view part buf 0 add off n
 end
 
 fn sx_fix_run to int
+ret tools_done sx_fix_file
+end
+
+fn sx_fix_file to int
 if ne sx_ac 4
 ret 64
 end

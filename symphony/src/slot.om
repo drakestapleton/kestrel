@@ -167,10 +167,12 @@ ret true
 end
 
 fn slot_open_root root view uchar * rlen ulong st edit uchar 128 to int
-if not slot_no_sym root rlen
+held_fd = at_walk -1 view part root 0 rlen true
+if lt held_fd 0
 ret neg int 1
 end
-fdl = fopen root 0 rlen slot_o_dir 0
+fdl = at_open held_fd at_here slot_o_dir 0
+at_close held_fd
 if lt fdl 0
 ret neg int 1
 end
@@ -216,21 +218,14 @@ end
 ret true
 end
 
-fn slot_put_root buf edit uchar 4096 root view uchar * rlen ulong to ulong
-if or eq rlen 0 gt rlen slot_max_root
+note The lock files are named inside the folder that is held open.
+fn slot_put_held buf edit uchar 4096 dfd int to ulong
+n = at_base dfd buf
+if eq n 0
 ret ulong 0
 end
-i = ulong 0
-while lt i rlen bound 3800
-put buf i get root i
-i = add i 1
-end
-pos = rlen
-if ne get buf sub pos 1 47
-put buf pos 47
-pos = add pos 1
-end
-ret pos
+put buf n 47
+ret add n 1
 end
 
 fn slot_put_tail buf edit uchar 4096 off ulong parent view uchar * idx int to ulong
@@ -377,7 +372,7 @@ dfd = slot_open_root root rlen st_root
 if lt dfd 0
 ret neg int 1
 end
-off0 = slot_put_root pbuf root rlen
+off0 = slot_put_held pbuf dfd
 if eq off0 0
 slot_close dfd
 ret neg int 1
@@ -426,7 +421,7 @@ dfd = slot_open_root root rlen st_root
 if lt dfd 0
 ret neg int 1
 end
-off0 = slot_put_root pbuf root rlen
+off0 = slot_put_held pbuf dfd
 if eq off0 0
 slot_close dfd
 ret neg int 1

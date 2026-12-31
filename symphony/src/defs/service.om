@@ -23,3 +23,6 @@ text ai_k_id "id"
 text ai_reply "\"},{\"role\":\"assistant\",\"content\":\""
 text ai_next "\"},{\"role\":\"user\",\"content\":\""
 global ai_turn ulong 4
+note The connection a question will use, plus one, and the wish to open it.
+global ai_held int 1
+global ai_keep ulong 1

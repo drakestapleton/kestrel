@@ -22,7 +22,7 @@ endif
 
 PROGRAMS := $(B)/kestrel $(B)/symphony $(B)/sym
 KESTREL_TESTS := pty reports screen workspace layout progress reuse symphony accept restore
-SYM_TESTS := service browser rpc restart worker ws_mock dm_mock mock_ai journal
+SYM_TESTS := service browser rpc restart worker ws_mock dm_mock mock_ai journal swap taken_over
 TESTS := $(KESTREL_TESTS:%=$(B)/test/%) $(B)/test/refuse $(B)/test/studio $(SYM_TESTS:%=$(B)/test/%)
 
 .PHONY: all test pin clean
@@ -158,6 +158,8 @@ $(B)/test/rpc.om: $(FRONT) $(B)/sym-base.om symphony/test/rpc.om | $(B)/test
 	{ echo om2; cat $^; } > $@
 $(B)/test/restart.om: $(B)/test/%.om: $(B)/sym.om symphony/test/%.om | $(B)/test
 	{ echo om2; $(SPLIT_DECLS) symphony/test/$*.om; sed -e 1d -e '/^fn main to int$$/,$$d' $<; $(SPLIT_BODY) symphony/test/$*.om; } > $@
+$(B)/test/swap.om $(B)/test/taken_over.om: $(B)/test/%.om: symphony/test/%.om | $(B)/test
+	{ echo om2; cat $<; } > $@
 $(B)/test/worker.om: symphony/test/worker.om | $(B)/test
 	cp $< $@
 $(B)/test/ws_mock.om: symphony/test/window_sock_mock.om | $(B)/test

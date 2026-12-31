@@ -1,0 +1,96 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+note Swap a folder while a file command is at work. For the tests only.
+note Usage: swap race A B STOP    exchange two names until the file STOP exists,
+note                              then print how often that happened
+note        swap lock FILE READY GO    hold the lock FILE, create READY and let
+note                                   go once the file GO exists
+text sw_race "race"
+text sw_nl "\n"
+
+fn sw_same a view uchar * b view uchar * to bool
+  if ne len a len b
+    ret false
+  end
+  for i ulong len a
+    if ne get a i get b i
+      ret false
+    end
+  end
+  ret true
+end
+
+fn sw_here path view uchar * to bool
+  st = new uchar 128 0
+  ret eq lstat path 0 len path st 0 128 0
+end
+
+note One name in the packed list the rename call takes.
+fn sw_name pkt edit uchar * where ulong name view uchar * to ulong
+  put pkt where uchar and len name 255
+  put pkt add where 1 uchar shr len name 8
+  for i ulong len name
+    put pkt add add where 2 i get name i
+  end
+  ret add add where 2 len name
+end
+
+fn sw_race_until a view uchar * b view uchar * stop view uchar * to int
+  pkt = new uchar 1024 0
+  digits = new uchar 24 0
+  if gt add len a len b 900
+    ret 64
+  end
+  put pkt 0 2
+  where = ulong 2
+  where = sw_name pkt where a
+  size = sw_name pkt where b
+  count = ulong 0
+  while true bound 9223372036854775807
+    if ne renames pkt 0 size 2 0
+      ret 71
+    end
+    count = add count 1
+    if and eq rem count 64 0 sw_here stop
+      break
+    end
+  end
+  p = ulong 24
+  v = count
+  while or eq p 24 gt v 0 bound 24
+    p = sub p 1
+    put digits p uchar add 48 rem v 10
+    v = div v 10
+  end
+  w = write 1 digits p sub 24 p
+  w = write 1 sw_nl 0 1
+  ret 0
+end
+
+fn sw_hold path view uchar * ready view uchar * go view uchar * to int
+  fd = int fopen path 0 len path 524354 384
+  if lt fd 0
+    ret 74
+  end
+  if ne flock fd 2 0
+    ret 75
+  end
+  r = int fopen ready 0 len ready 524353 384
+  if lt r 0
+    ret 76
+  end
+  while not sw_here go bound 9223372036854775807
+    z = sleepns 1000000
+  end
+  ret 0
+end
+
+fn main to int
+  if ne argcnt 5
+    ret 64
+  end
+  if sw_same argview 1 sw_race
+    ret sw_race_until argview 2 argview 3 argview 4
+  end
+  ret sw_hold argview 2 argview 3 argview 4
+end

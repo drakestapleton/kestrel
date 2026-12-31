@@ -374,6 +374,23 @@ fn rt_catalog_reply data view uchar * to void
   slot_close fd
 end
 
+note The connection for a question is opened before the service is asked who it is.
+note When the answer is wrong, it must close without a single byte.
+fn rt_unused to void
+  one = new uchar 1 0
+  if le waitio get rt_server 0 1 60000000000 0
+    exit 112
+  end
+  fd = int accept get rt_server 0 0
+  if lt fd 0
+    exit 113
+  end
+  if ne recv fd one 0 1 0 0
+    exit 114
+  end
+  slot_close fd
+end
+
 fn rt_direct_checks to void
   put rt_direct 0 1
   rt_open false false false
@@ -394,6 +411,7 @@ fn rt_direct_checks to void
   end
   note A named model that disagrees with discovery gets no POST.
   rt_catalog_reply rt_catalog
+  rt_unused
   rt_close 0
 end
 
@@ -618,6 +636,7 @@ fn rt_acp_cases to void
   rt_frame rt_backend_error
   rt_ask_id rt_id rt_second
   rt_catalog_reply rt_wrong
+  rt_unused
   rt_frame rt_backend_error
   rt_create true
   if sx_equal rt_id rt_id2

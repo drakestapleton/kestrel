@@ -340,13 +340,16 @@ fn ks_direct prompt view uchar * port ulong to int
   if eq port 0
     ret 69
   end
+  put ai_keep 0 1
   if not ks_discover
+    ai_drop_held
     ret 69
   end
   idx = get ai_selected_arg 0
   if ne idx 0
     if not sx_equal argview idx ai_default
       if not sx_equal argview idx view part ks_model 0 get ks_model_n 0
+        ai_drop_held
         ret 65
       end
     end
@@ -355,9 +358,10 @@ fn ks_direct prompt view uchar * port ulong to int
   response = new uchar 262144 0
   n = ai_build_for request prompt port view part ks_model 0 get ks_model_n 0
   if le n 0
+    ai_drop_held
     ret 64
   end
-  r = ai_http_exchange port view part request 0 ulong n response
+  r = ai_held_exchange view part request 0 ulong n response
   if le r 0
     ret 69
   end
@@ -569,22 +573,34 @@ fn ks_transfer fd int n ulong port ulong resp edit uchar * to long
 end
 
 note Another program can take the port between two messages. Ask the service
-note who it is before every request that carries a question or a file.
-fn ks_recheck to int
+note who it is before every request that carries a question or a file. The
+note connection for that request is opened before the answer comes. CARRY is false
+note when no request follows right away.
+fn ks_recheck carry bool to int
   label = new uchar 256 0
   previous = get ks_model_n 0
   for i ulong previous
     put label i get ks_model i
   end
+  if carry
+    put ai_keep 0 1
+  end
   if not ks_discover
+    ai_drop_held
     ret 69
   end
   if gt previous 0
     if not sx_equal view part label 0 previous view part ks_model 0 get ks_model_n 0
+      ai_drop_held
       ret 65
     end
   end
   ret 0
+end
+
+note Looking up saved notes can take a while. Ask again who the service is then.
+fn ks_will_look to bool
+  ret and ge get br_session_fd 0 3 eq get br_context_read 0 0
 end
 
 note A private memfd carries a zero-padded model label and the reply.
@@ -593,7 +609,7 @@ note on a GET, including after cancellation when the server may still be busy.
 fn ks_network n ulong to int
   label = new uchar 256 0
   if or ne n 0 or eq get ks_model_n 0 0 ne get cp_enabled 0 0
-    same = ks_recheck
+    same = ks_recheck and gt n 0 not ks_will_look
     if ne same 0
       ret same
     end
@@ -610,7 +626,14 @@ fn ks_network n ulong to int
   if eq get oc_mode 0 1
     ret oc_network
   end
+  looked = ks_will_look
   n = br_attach n
+  if looked
+    same = ks_recheck true
+    if ne same 0
+      ret same
+    end
+  end
   if eq get oc_mode 0 2
     n = oc_teach n
   end
@@ -619,7 +642,7 @@ fn ks_network n ulong to int
   if eq port 0
     ret 69
   end
-  socket_fd = int ai_connect_loopback port
+  socket_fd = ai_take_held
   if lt socket_fd 0
     ret 69
   end

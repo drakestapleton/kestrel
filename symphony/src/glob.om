@@ -39,6 +39,12 @@ global glob_dir_buf uchar *
 global glob_dir_off ulong *
 global glob_dir_len ulong *
 global glob_dir_dep ulong *
+global glob_dir_par ulong *
+note Folders held open, plus one: the one being read, and the parent of the next.
+global glob_now int 1
+global glob_up int 1
+global glob_now_idx ulong 1
+global glob_up_idx ulong 1
 
 global glob_res_buf uchar *
 global glob_res_off ulong *
@@ -49,7 +55,6 @@ global glob_seg_off ulong *
 global glob_seg_len ulong *
 
 global glob_path_io uchar 4096
-global glob_stat_io uchar 128
 global glob_dent_io uchar 32768
 global glob_out_io uchar 65536
 global glob_meta ulong 16
@@ -119,7 +124,11 @@ fn glob_need_dent need ulong to bool
     ret false
   end
   r3 = enlarge glob_dir_dep cap
-  ret ge r3 long 0
+  if lt r3 long 0
+    ret false
+  end
+  r4 = enlarge glob_dir_par cap
+  ret ge r4 long 0
 end
 
 fn glob_need_rbuf need ulong to bool
@@ -518,7 +527,7 @@ fn glob_should_desc dep ulong name_pos ulong name_len ulong to bool
   ret true
 end
 
-fn glob_push_dir path_len ulong dep ulong to bool
+fn glob_push_dir path_len ulong dep ulong par ulong to bool
   dcnt = get glob_meta glob_M_DCNT
   if not glob_need_dent add dcnt ulong 1
     ret false
@@ -535,6 +544,7 @@ fn glob_push_dir path_len ulong dep ulong to bool
   put glob_dir_off dcnt boff
   put glob_dir_len dcnt path_len
   put glob_dir_dep dcnt dep
+  put glob_dir_par dcnt par
   put glob_meta glob_M_DBYTES add boff path_len
   put glob_meta glob_M_DCNT add dcnt ulong 1
   ret true
@@ -562,15 +572,15 @@ fn glob_push_res path_len ulong to bool
   ret true
 end
 
-fn glob_stat_kind path_len ulong to ulong
-  sr = lstat glob_path_io ulong 0 path_len glob_stat_io ulong 0 ulong 128
+fn glob_stat_kind path_len ulong nlen ulong to ulong
+  sr = at_lstat sub get glob_now 0 1 view part glob_path_io sub path_len nlen nlen
   if lt sr long 0
     ret ulong 0
   end
-  b0 = ulong get glob_stat_io ulong 16
-  b1 = shl ulong get glob_stat_io ulong 17 ulong 8
-  b2 = shl ulong get glob_stat_io ulong 18 ulong 16
-  b3 = shl ulong get glob_stat_io ulong 19 ulong 24
+  b0 = ulong get at_st ulong 16
+  b1 = shl ulong get at_st ulong 17 ulong 8
+  b2 = shl ulong get at_st ulong 18 ulong 16
+  b3 = shl ulong get at_st ulong 19 ulong 24
   mode = or or b0 b1 or b2 b3
   ft = and mode glob_S_IFMT
   if eq ft glob_S_IFREG
@@ -638,7 +648,7 @@ fn glob_handle_ent dir_idx ulong noff ulong nlen ulong dtype ulong to void
     ret
   end
   if eq kind ulong 0
-    kind = glob_stat_kind full_len
+    kind = glob_stat_kind full_len nlen
   end
   if eq kind ulong 0
     ret
@@ -647,7 +657,7 @@ fn glob_handle_ent dir_idx ulong noff ulong nlen ulong dtype ulong to void
     d_dep = get glob_dir_dep dir_idx
     name_pos = sub full_len nlen
     if glob_should_desc d_dep name_pos nlen
-      if not glob_push_dir full_len add d_dep ulong 1
+      if not glob_push_dir full_len add d_dep ulong 1 dir_idx
         put glob_meta glob_M_ERR ulong 1
       end
     end
@@ -701,25 +711,70 @@ fn glob_proc_dents dir_idx ulong unr ulong to void
   end
 end
 
+fn glob_drop_up to void
+  at_close sub get glob_up 0 1
+  put glob_up 0 0
+end
+
+fn glob_drop_now to void
+  at_close sub get glob_now 0 1
+  put glob_now 0 0
+end
+
+note Folders come in the order they were found, so siblings follow each other
+note and share the parent that is held open. Only a new parent needs a walk.
 fn glob_open_dir dir_idx ulong to long
   d_len = get glob_dir_len dir_idx
   if eq d_len ulong 0
-    ret fopen glob_dot ulong 0 ulong 1 glob_O_DIR_NF int 0
+    ret long at_walk -1 glob_dot true
   end
   if gt d_len glob_PATH_MAX
     ret long -36
   end
   d_off = get glob_dir_off dir_idx
-  i = ulong 0
-  while lt i d_len bound glob_MAX_BOUND
+  for i ulong d_len
     put glob_path_io i get glob_dir_buf add d_off i
-    i = add i ulong 1
   end
-  ret fopen glob_path_io ulong 0 d_len glob_O_DIR_NF int 0
+  par = get glob_dir_par dir_idx
+  p_len = get glob_dir_len par
+  leaf = ulong 0
+  if gt p_len ulong 0
+    leaf = add p_len ulong 1
+  end
+  if or eq get glob_up 0 0 ne get glob_up_idx 0 par
+    glob_drop_up
+    if and ne get glob_now 0 0 eq get glob_now_idx 0 par
+      put glob_up 0 get glob_now 0
+      put glob_now 0 0
+    else
+      fd = int -1
+      if eq p_len ulong 0
+        fd = at_walk -1 glob_dot true
+      else
+        fd = at_walk -1 view part glob_path_io 0 p_len true
+      end
+      if lt fd 0
+        ret long fd
+      end
+      put glob_up 0 add fd 1
+    end
+    put glob_up_idx 0 par
+  end
+  ret at_open sub get glob_up 0 1 view part glob_path_io leaf sub d_len leaf at_o_dir 0
 end
 
 fn glob_scan_dir dir_idx ulong to int
-  fd = glob_open_dir dir_idx
+  held_fd = glob_open_dir dir_idx
+  glob_drop_now
+  if lt held_fd long 0
+    if eq dir_idx ulong 0
+      ret int 1
+    end
+    ret int 0
+  end
+  put glob_now 0 add int held_fd 1
+  put glob_now_idx 0 dir_idx
+  fd = at_open int held_fd at_here glob_O_DIR_NF int 0
   if lt fd long 0
     if eq dir_idx ulong 0
       ret int 1
@@ -873,6 +928,13 @@ fn glob_emit_matches to bool
 end
 
 fn glob_run pattern view uchar * to int
+  rc = glob_search pattern
+  glob_drop_up
+  glob_drop_now
+  ret rc
+end
+
+fn glob_search pattern view uchar * to int
   glob_reset_state
   prc = glob_parse_pattern pattern
   if eq prc int 1
@@ -881,7 +943,7 @@ fn glob_run pattern view uchar * to int
   if eq prc int 2
     ret int 0
   end
-  if not glob_push_dir ulong 0 ulong 0
+  if not glob_push_dir ulong 0 ulong 0 ulong 0
     ret int 1
   end
   q_head = ulong 0

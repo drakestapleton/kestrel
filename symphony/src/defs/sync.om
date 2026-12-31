@@ -23,6 +23,7 @@ text sync_err_dir "sync: invalid peer directory\n"
 text sync_err_nopeer "sync: no enrolled peer\n"
 text sync_err_io "sync: reconciliation failed\n"
 global sync_seq ulong 1
+global sync_held int 4
 global sync_tmp_len ulong 1
 global sync_rdevino uchar 32
 global sync_iobuf uchar 65536

@@ -1,0 +1,416 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+note Write the guides into a folder of the user's choice. Look at every name
+note first and replace nothing. Every file is reached through folders that are
+note held open. When the export fails, take back only what it made itself.
+const bk_o_new int 193
+const bk_o_look int 2048
+text bk_err_clash1 "Not exported. This is already there and is not the same as the guide:\n  "
+text bk_err_clash2 "\nYour files were not changed. Choose an empty or new folder, or move that file away first.\n"
+text bk_err_undone "What it had already written was removed again. Your files were not changed.\n"
+text bk_err_left "Some of what it had already written is still there. Your files were not changed.\n"
+note The chosen folder and the folder it is in. Descriptor plus one.
+global bk_root int 1
+global bk_over int 1
+global bk_look ulong 1
+global bk_clash ulong 1
+note What this export made: five numbers and one name each.
+global bk_made_id ulong *
+global bk_made_at ulong *
+global bk_made_name uchar *
+global bk_made ulong 1
+global bk_made_used ulong 1
+global bk_undone ulong 1
+global bk_left ulong 1
+note How many folders deep the current file is, for its link back to the top.
+global bk_deep ulong 1
+
+fn bk_num off ulong to ulong
+  lo = ulong 0
+  for i ulong 8
+    lo = or lo shl ulong get bk_st add off i mul i 8
+  end
+  ret lo
+end
+
+note Device, inode, size and time of change identify a file. A folder's size and
+note time change with its contents, so only the first two count for it.
+fn bk_remember fd int name view uchar * folder bool to bool
+  if ne fstat fd bk_st 0 128 0
+    ret false
+  end
+  k = get bk_made 0
+  used = get bk_made_used 0
+  a = enlarge bk_made_id mul add k 1 5
+  b = enlarge bk_made_at mul add k 1 2
+  c = enlarge bk_made_name add add used len name 1
+  if or lt a 0 or lt b 0 lt c 0
+    ret false
+  end
+  base = mul k 5
+  put bk_made_id base bk_num 0
+  put bk_made_id add base 1 bk_num 8
+  put bk_made_id add base 2 bk_num 48
+  put bk_made_id add base 3 bk_num 88
+  put bk_made_id add base 4 bk_num 96
+  if folder
+    put bk_made_id add base 2 0xffffffffffffffff
+  end
+  put bk_made_at mul k 2 used
+  put bk_made_at add mul k 2 1 len name
+  for i ulong len name
+    put bk_made_name add used i get name i
+  end
+  put bk_made_used 0 add used len name
+  put bk_made 0 add k 1
+  ret true
+end
+
+note Remove one name if it is still exactly what this export made.
+fn bk_take_back dir int leaf view uchar * k ulong to void
+  r = at_lstat dir leaf
+  if eq r -2
+    ret
+  end
+  for i ulong 128
+    put bk_st i get at_st i
+  end
+  base = mul k 5
+  same = and eq r 0 and eq bk_num 0 get bk_made_id base eq bk_num 8 get bk_made_id add base 1
+  folder = eq get bk_made_id add base 2 0xffffffffffffffff
+  if and same not folder
+    same = and eq bk_num 48 get bk_made_id add base 2 and eq bk_num 88 get bk_made_id add base 3 eq bk_num 96 get bk_made_id add base 4
+  end
+  gone = false
+  if same
+    if folder
+      note A folder that is no longer empty holds something of the user's.
+      gone = eq at_rmdir dir leaf 0
+    else
+      gone = eq at_unlink dir leaf 0
+    end
+  end
+  if gone
+    put bk_undone 0 add get bk_undone 0 1
+  else
+    put bk_left 0 add get bk_left 0 1
+  end
+end
+
+fn bk_undo_export dirlen ulong to void
+  name = new uchar 4096 0
+  k = get bk_made 0
+  while gt k 0 bound 9223372036854775807
+    k = sub k 1
+    n = get bk_made_at add mul k 2 1
+    if gt n len name
+      ret
+    end
+    for i ulong n
+      put name i get bk_made_name add get bk_made_at mul k 2 i
+    end
+    if eq n 0
+      note The chosen folder itself.
+      leaf = bk_last_name dirlen
+      for i ulong sub dirlen leaf
+        put name i get bk_dir add leaf i
+      end
+      bk_take_back sub get bk_over 0 1 view part name 0 sub dirlen leaf k
+    else
+      dir = at_walk sub get bk_root 0 1 view part name 0 n false
+      if lt dir 0
+        put bk_left 0 add get bk_left 0 1
+      else
+        bk_take_back dir view part name get at_leaf 0 get at_leaf 1 k
+        at_close dir
+      end
+    end
+  end
+end
+
+note Read on from the current place in an open file and compare.
+fn bk_expect fd int want view uchar * to bool
+  buf = new uchar 4096 0
+  done = ulong 0
+  while lt done len want bound 9223372036854775807
+    room = sub len want done
+    if gt room len buf
+      room = len buf
+    end
+    r = read fd buf 0 room
+    if eq r -4
+      continue
+    end
+    if le r 0
+      ret false
+    end
+    for i ulong ulong r
+      if ne get buf i get want add done i
+        ret false
+      end
+    end
+    done = add done ulong r
+  end
+  ret true
+end
+
+fn bk_expect_all fd int data view uchar * add_foot bool to bool
+  if not bk_expect fd data
+    ret false
+  end
+  if add_foot
+    if not bk_expect fd bk_foot1
+      ret false
+    end
+    for k ulong get bk_deep 0 bound 16
+      if not bk_expect fd bk_foot_up
+        ret false
+      end
+    end
+    if not bk_expect fd bk_foot2
+      ret false
+    end
+  end
+  last = new uchar 1 0
+  r = read fd last 0 1
+  while eq r -4 bound 1000000
+    r = read fd last 0 1
+  end
+  ret eq r 0
+end
+
+note Keep the first name that is in the way for the message.
+fn bk_in_the_way plen ulong code ulong to bool
+  put bk_clash 0 plen
+  put bk_errcode 0 code
+  ret false
+end
+
+note An existing file is never replaced. It may stay only if it already holds
+note exactly what would be written.
+fn bk_keep dir int leaf view uchar * plen ulong data view uchar * add_foot bool to bool
+  if ne and at_u32 view part at_st 0 128 16 61440 32768
+    ret bk_in_the_way plen 74
+  end
+  fd = int at_open dir leaf bk_o_look 0
+  same = false
+  if ge fd 0
+    same = bk_expect_all fd data add_foot
+    at_close fd
+  end
+  if same
+    ret true
+  end
+  ret bk_in_the_way plen 73
+end
+
+fn bk_write_ro_footer dir int leaf view uchar * name view uchar * data view uchar * add_foot bool to bool
+  plen = add add get bk_dirlen 0 1 len name
+  r = at_lstat dir leaf
+  if eq r 0
+    ret bk_keep dir leaf plen data add_foot
+  end
+  if ne r -2
+    ret false
+  end
+  if ne get bk_look 0 0
+    ret true
+  end
+  fd = int at_open dir leaf bk_o_new bk_m_rw
+  if eq fd -17
+    ret bk_in_the_way plen 73
+  end
+  if lt fd 0
+    ret false
+  end
+  ok = bk_write_all fd data
+  if add_foot
+    ok = and ok bk_write_all fd bk_foot1
+    for k ulong get bk_deep 0 bound 16
+      ok = and ok bk_write_all fd bk_foot_up
+    end
+    ok = and ok bk_write_all fd bk_foot2
+  end
+  cm = fchmod fd bk_m_ro
+  known = bk_remember fd name false
+  if not known
+    u = at_unlink dir leaf
+  end
+  cl = fclose fd
+  ret and and ok known and ge cm 0 ge cl 0
+end
+
+note One folder below the held one. -2 means it is not there yet, which is
+note fine while only looking. Otherwise it is made and remembered.
+fn bk_enter dir int leaf view uchar * upto view uchar * to int
+  next = int at_open dir leaf at_o_dir 0
+  if ge next 0
+    ret next
+  end
+  if and eq next -2 ne get bk_look 0 0
+    ret -2
+  end
+  if eq next -2
+    r = at_makedir dir leaf bk_m_dir
+    if and lt r 0 ne r -17
+      ret -1
+    end
+    next = int at_open dir leaf at_o_dir 0
+    if lt next 0
+      ret -1
+    end
+    if eq r 0
+      if not bk_remember next upto true
+        u = at_rmdir dir leaf
+        at_close next
+        ret -1
+      end
+    end
+    ret next
+  end
+  note Something that is not a folder, or a link, is where a folder belongs.
+  if and or eq next -20 eq next -40 gt len upto 0
+    z = bk_in_the_way add add get bk_dirlen 0 1 len upto 74
+  end
+  ret -1
+end
+
+fn bk_export_one name view uchar * data view uchar * add_foot bool to bool
+  if or eq len name 0 bk_has_dotdot name
+    ret false
+  end
+  if or eq get name 0 47 eq bk_build_exp_path name 0
+    ret false
+  end
+  if eq get bk_root 0 0
+    note The chosen folder is not there yet, so nothing can be in the way.
+    ret ne get bk_look 0 0
+  end
+  dir = int at_open sub get bk_root 0 1 at_here at_o_dir 0
+  put bk_deep 0 0
+  from = ulong 0
+  for i ulong len name
+    if ne get name i 47
+      continue
+    end
+    if lt dir 0
+      ret false
+    end
+    next = bk_enter dir view part name from sub i from view part name 0 i
+    at_close dir
+    if eq next -2
+      ret true
+    end
+    dir = next
+    from = add i 1
+    put bk_deep 0 add get bk_deep 0 1
+  end
+  if lt dir 0
+    ret false
+  end
+  ok = bk_write_ro_footer dir view part name from sub len name from name data add_foot
+  at_close dir
+  ret ok
+end
+
+note The start of the last name in the chosen folder's path.
+fn bk_last_name dirlen ulong to ulong
+  n = dirlen
+  while gt n 0 bound 4096
+    if eq get bk_dir sub n 1 47
+      break
+    end
+    n = sub n 1
+  end
+  ret n
+end
+
+note Hold the folder the user chose. It may not be a link itself. The way there
+note is the user's own choice and may contain links.
+fn bk_open_root dirlen ulong to bool
+  leaf = bk_last_name dirlen
+  over = new uchar 4096 0
+  name = new uchar 4096 0
+  if eq leaf dirlen
+    top = int fopen at_top 0 1 at_o_dir 0
+    if lt top 0
+      ret false
+    end
+    put bk_root 0 add top 1
+    ret at_works top
+  end
+  for i ulong leaf
+    put over i get bk_dir i
+  end
+  for i ulong sub dirlen leaf
+    put name i get bk_dir add leaf i
+  end
+  if eq get bk_over 0 0
+    up = int fopen over 0 leaf 2637824 0
+    if lt up 0
+      ret false
+    end
+    put bk_over 0 add up 1
+    if not at_works up
+      ret false
+    end
+  end
+  root = bk_enter sub get bk_over 0 1 view part name 0 sub dirlen leaf view part name 0 0
+  if eq root -2
+    ret true
+  end
+  if lt root 0
+    ret false
+  end
+  put bk_root 0 add root 1
+  ret true
+end
+
+note First look at every file. Nothing is written unless all of them fit.
+fn bk_export_held dirlen ulong to int
+  put bk_clash 0 0
+  put bk_made 0 0
+  put bk_made_used 0 0
+  put bk_undone 0 0
+  put bk_left 0 0
+  put bk_look 0 1
+  rc = int 74
+  if bk_open_root dirlen
+    rc = bk_export_pass
+    put bk_look 0 0
+    if eq rc 0
+      rc = 74
+      if or ne get bk_root 0 0 bk_open_root dirlen
+        rc = bk_export_pass
+      end
+      if ne rc 0
+        bk_undo_export dirlen
+      end
+    end
+  end
+  at_close sub get bk_root 0 1
+  at_close sub get bk_over 0 1
+  put bk_root 0 0
+  put bk_over 0 0
+  ret rc
+end
+
+note 73 means a different file is in the way. A link or a folder there gives 74.
+fn bk_export_failed rc int to void
+  if gt get bk_clash 0 0
+    sx_write 2 bk_err_clash1
+    sx_write 2 view part bk_pbuf 0 get bk_clash 0
+    sx_write 2 bk_err_clash2
+  else
+    if eq rc 74
+      sx_write 2 bk_err_exp
+    end
+  end
+  if gt get bk_left 0 0
+    sx_write 2 bk_err_left
+    ret
+  end
+  if gt get bk_undone 0 0
+    sx_write 2 bk_err_undone
+  end
+end

@@ -1,0 +1,270 @@
+note SPDX-License-Identifier: MIT
+note Copyright (c) 2026 Drake Stapleton
+note Work inside a folder that is held open, never through its name again.
+note A folder can be swapped for a link between a check and the next use of
+note its name. So walk a path one folder at a time, refuse every link, keep the
+note last folder open and reach the file as /proc/self/fd/N/NAME. The kernel
+note then uses the folder that was checked, whatever its name points to now.
+note Without a real /proc nothing opens and every caller refuses.
+note O_PATH, O_DIRECTORY, O_NOFOLLOW and O_CLOEXEC. No read permission needed.
+const at_o_dir int 2670592
+note O_NOFOLLOW and O_CLOEXEC, added to every file that is opened.
+const at_o_safe int 557056
+const at_bad long -22
+text at_proc "/proc/self/fd/"
+text at_here "."
+text at_top "/"
+global at_buf uchar 320
+global at_st uchar 128
+note Offset and length of the last name in the path given to at_walk.
+global at_leaf ulong 2
+global at_proven ulong 1
+
+fn at_close fd int to void
+  if lt fd 0
+    ret
+  end
+  r = fclose fd
+end
+
+fn at_id st view uchar * other view uchar * to bool
+  for i ulong 16
+    if ne get st i get other i
+      ret false
+    end
+  end
+  ret true
+end
+
+fn at_u32 st view uchar * off ulong to ulong
+  lo = or ulong get st off shl ulong get st add off 1 8
+  hi = or ulong get st add off 2 shl ulong get st add off 3 8
+  ret or lo shl hi 16
+end
+
+note Write the way to one name in the held folder into at_buf. A path is not a
+note name. Zero means it cannot be used.
+fn at_name dir int name view uchar * to ulong
+  if or lt dir 0 or eq len name 0 gt len name 255
+    ret 0
+  end
+  for i ulong len name
+    if or eq get name i 47 eq get name i 0
+      ret 0
+    end
+  end
+  if and eq len name 2 and eq get name 0 46 eq get name sub len name 1 46
+    ret 0
+  end
+  for i ulong len at_proc
+    put at_buf i get at_proc i
+  end
+  n = len at_proc
+  unit = int 1
+  while ge div dir unit 10 bound 12
+    unit = mul unit 10
+  end
+  while gt unit 0 bound 12
+    put at_buf n uchar add 48 rem div dir unit 10
+    n = add n 1
+    unit = div unit 10
+  end
+  put at_buf n 47
+  n = add n 1
+  for i ulong len name
+    put at_buf add n i get name i
+  end
+  ret add n len name
+end
+
+note The held folder itself, as a path that names can be added to.
+fn at_base dir int dst edit uchar * to ulong
+  n = at_name dir at_here
+  if gt n len dst
+    ret 0
+  end
+  for i ulong n
+    put dst i get at_buf i
+  end
+  ret n
+end
+
+fn at_open dir int name view uchar * flags int mode int to long
+  n = at_name dir name
+  if eq n 0
+    ret at_bad
+  end
+  ret fopen at_buf 0 n or flags at_o_safe mode
+end
+
+note The answer is left in at_st.
+fn at_lstat dir int name view uchar * to long
+  n = at_name dir name
+  if eq n 0
+    ret at_bad
+  end
+  ret lstat at_buf 0 n at_st 0 128
+end
+
+fn at_unlink dir int name view uchar * to long
+  n = at_name dir name
+  if eq n 0
+    ret at_bad
+  end
+  ret unlink at_buf 0 n
+end
+
+fn at_makedir dir int name view uchar * mode int to long
+  n = at_name dir name
+  if eq n 0
+    ret at_bad
+  end
+  ret makedir at_buf 0 n mode
+end
+
+fn at_rmdir dir int name view uchar * to long
+  n = at_name dir name
+  if eq n 0
+    ret at_bad
+  end
+  ret rmdir at_buf 0 n
+end
+
+note Both names are in the same held folder.
+fn at_rename dir int from view uchar * to_name view uchar * flags int to long
+  other = new uchar 320 0
+  m = at_name dir to_name
+  for i ulong m
+    put other i get at_buf i
+  end
+  pkt = new uchar 700 0
+  n = at_name dir from
+  if or eq n 0 eq m 0
+    ret at_bad
+  end
+  size = sync_pack_pair view part at_buf 0 n view part other 0 m pkt
+  if le size 0
+    ret at_bad
+  end
+  ret renames pkt 0 ulong size flags
+end
+
+fn at_same a int b int to bool
+  one = new uchar 128 0
+  two = new uchar 128 0
+  if or ne fstat a one 0 128 0 ne fstat b two 0 128 0
+    ret false
+  end
+  ret at_id one two
+end
+
+note Check once that /proc/self/fd really leads to the folder held open.
+fn at_works dir int to bool
+  if ne get at_proven 0 0
+    ret true
+  end
+  one = new uchar 128 0
+  if or ne fstat dir one 0 128 0 ne at_lstat dir at_here 0
+    ret false
+  end
+  if not at_id one view part at_st 0 128
+    ret false
+  end
+  put at_proven 0 1
+  ret true
+end
+
+note Start in DIR, or in the current folder when DIR is -1. The caller owns
+note the descriptor it gets back and closes it. A negative result is an error.
+fn at_start dir int to int
+  if ge dir 0
+    ret int at_open dir at_here at_o_dir 0
+  end
+  fd = int fopen at_here 0 1 at_o_dir 0
+  if lt fd 0
+    ret fd
+  end
+  if not at_works fd
+    at_close fd
+    ret int at_bad
+  end
+  ret fd
+end
+
+fn at_step dir int name view uchar * to int
+  next = int at_open dir name at_o_dir 0
+  at_close dir
+  ret next
+end
+
+note Open the folder that holds the last name of PATH, or the folder PATH itself
+note when WHOLE is set. Empty names and "." are skipped. ".." is refused.
+note Only a path that starts in the current folder may begin with a slash.
+fn at_walk dir int path view uchar * whole bool to int
+  put at_leaf 0 0
+  put at_leaf 1 0
+  if eq len path 0
+    ret int at_bad
+  end
+  cur = at_start dir
+  if and ge cur 0 eq get path 0 47
+    at_close cur
+    if ge dir 0
+      ret int at_bad
+    end
+    cur = int fopen at_top 0 1 at_o_dir 0
+  end
+  s = ulong 0
+  have = false
+  while lt s len path bound 9223372036854775807
+    if lt cur 0
+      ret cur
+    end
+    e = s
+    while lt e len path bound 9223372036854775807
+      if eq get path e 47
+        break
+      end
+      e = add e 1
+    end
+    skip = eq e s
+    if eq sub e s 1
+      skip = eq get path s 46
+    end
+    if not skip
+      if have
+        cur = at_step cur view part path get at_leaf 0 get at_leaf 1
+      end
+      put at_leaf 0 s
+      put at_leaf 1 sub e s
+      have = true
+    end
+    s = add e 1
+  end
+  if lt cur 0
+    ret cur
+  end
+  if whole
+    if have
+      cur = at_step cur view part path get at_leaf 0 get at_leaf 1
+    end
+    ret cur
+  end
+  if not have
+    at_close cur
+    ret int at_bad
+  end
+  ret cur
+end
+
+note A folder can also be moved away, link or no link. Walk the path once more
+note and see whether it still leads to the folder that is held open.
+fn at_still dir int path view uchar * whole bool to bool
+  again = at_walk -1 path whole
+  if lt again 0
+    ret false
+  end
+  same = at_same dir again
+  at_close again
+  ret same
+end

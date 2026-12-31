@@ -9,6 +9,84 @@ note Symphony native local file tools with safe reversible edits.
 
 
 
+note --- Folders held open for the running command ---
+note tools_dir holds the folder of the checked file, tools_sym the .sym folder.
+note Both store the descriptor plus one, so zero means nothing is held.
+
+fn tools_dir_fd to int
+ret sub get tools_dir 0 1
+end
+
+fn tools_sym_fd to int
+ret sub get tools_sym 0 1
+end
+
+fn tools_drop_dir to void
+at_close tools_dir_fd
+put tools_dir 0 0
+put tools_leaf_n 0 0
+end
+
+fn tools_drop_sym to void
+at_close tools_sym_fd
+put tools_sym 0 0
+end
+
+note Every command ends here, on success and on every refusal.
+fn tools_done rc int to int
+tools_drop_dir
+tools_drop_sym
+ret rc
+end
+
+fn tools_leaf_lstat to long
+ret tools_lstat tools_dir_fd view part tools_leaf 0 get tools_leaf_n 0
+end
+
+fn tools_lstat dir int name view uchar * to long
+r = at_lstat dir name
+for i ulong len tools_st
+put tools_st i get at_st i
+end
+ret r
+end
+
+fn tools_lstat2 dir int name view uchar * to long
+r = at_lstat dir name
+for i ulong len tools_st2
+put tools_st2 i get at_st i
+end
+ret r
+end
+
+note Walk to the file's folder and keep it open. With WHOLE, keep the named
+note folder itself. The file is then only reached through this folder.
+fn tools_hold plen ulong whole bool to bool
+tools_drop_dir
+fd = at_walk -1 view part tools_path 0 plen whole
+if lt fd 0
+ret false
+end
+put tools_dir 0 add fd 1
+if whole
+ret true
+end
+n = get at_leaf 1
+if gt n len tools_leaf
+ret false
+end
+for i ulong n
+put tools_leaf i get tools_path add get at_leaf 0 i
+end
+put tools_leaf_n 0 n
+ret true
+end
+
+note Right before saving: does the path still lead to the folder held open?
+fn tools_still_there to bool
+ret at_still tools_dir_fd view part tools_path 0 get tools_lens 0 false
+end
+
 note --- Low-level byte, cleanup, and error helpers ---
 
 fn tools_close_fd fd int to void
@@ -19,21 +97,21 @@ end
 end
 
 fn tools_unlink_subp2 n ulong to void
-r = unlink tools_subp2 0 n
+r = at_unlink tools_sym_fd view part tools_subp2 0 n
 if lt r 0
 ret
 end
 end
 
 fn tools_unlink_htmp to void
-r = unlink tools_sym_htmp 0 len tools_sym_htmp
+r = at_unlink tools_sym_fd tools_sym_htmp
 if lt r 0
 ret
 end
 end
 
 fn tools_unlink_mtmp to void
-r = unlink tools_sym_mtmp 0 len tools_sym_mtmp
+r = at_unlink tools_sym_fd tools_sym_mtmp
 if lt r 0
 ret
 end
@@ -804,30 +882,6 @@ end
 ret true
 end
 
-fn tools_check_parents plen ulong to bool
-i = ulong 1
-while lt i plen bound 4096
-if eq get tools_path i 47
-if ne get tools_path sub i 1 47
-j = ulong 0
-while lt j i bound 4096
-put tools_subp j get tools_path j
-j = add j 1
-end
-r = lstat tools_subp 0 i tools_st 0 128
-if ne r 0
-ret false
-end
-if ne and tools_get_u32_st 16 tools_ifmt tools_ifdir
-ret false
-end
-end
-end
-i = add i 1
-end
-ret true
-end
-
 fn tools_strip_dir_slash plen ulong to ulong
 n = plen
 while gt n 1 bound 4096
@@ -848,10 +902,7 @@ end
 if not tools_check_path_syntax n is_dir forbid_sym
 ret false
 end
-if not tools_check_parents n
-ret false
-end
-ret true
+ret tools_hold n ne is_dir 0
 end
 
 note --- Private .sym directory and file safety ---
@@ -874,23 +925,27 @@ end
 ret true
 end
 
+fn tools_open_sym to int
+ret int fopen tools_sym_dir 0 len tools_sym_dir at_o_dir 0
+end
+
+note Open .sym itself, never a link, and keep it open for the whole command.
 fn tools_check_sym_dir create ulong to bool
-r = lstat tools_sym_dir 0 len tools_sym_dir tools_st 0 128
-if lt r 0
-if eq create 0
-ret false
-end
-if ne r tools_enoent
-ret false
-end
+tools_drop_sym
+fd = tools_open_sym
+if and eq fd int tools_enoent ne create 0
 r = makedir tools_sym_dir 0 len tools_sym_dir tools_mode_dir
-if ne r 0
+if and ne r 0 ne r -17
 ret false
 end
-r = lstat tools_sym_dir 0 len tools_sym_dir tools_st 0 128
-if ne r 0
+fd = tools_open_sym
+end
+if lt fd 0
 ret false
 end
+put tools_sym 0 add fd 1
+if or not at_works fd ne fstat fd tools_st 0 128 0
+ret false
 end
 mode = tools_get_u32_st 16
 if ne and mode tools_ifmt tools_ifdir
@@ -912,9 +967,20 @@ end
 ret true
 end
 
+note The wait for the lock can be long. Is .sym still the folder held open?
+fn tools_sym_still to bool
+fd = tools_open_sym
+if lt fd 0
+ret false
+end
+same = at_same tools_sym_fd fd
+at_close fd
+ret same
+end
+
 fn tools_lock_sym to bool
 fl = or or tools_o_rdwr tools_o_creat tools_o_nofol
-fd = fopen tools_sym_lock 0 len tools_sym_lock fl tools_mode_priv
+fd = at_open tools_sym_fd tools_sym_lock fl tools_mode_priv
 if lt fd 0
 ret false
 end
@@ -945,6 +1011,10 @@ end
 end
 end
 put tools_lock_fd 0 fd
+if not tools_sym_still
+tools_unlock_sym
+ret false
+end
 ret true
 end
 
@@ -1005,54 +1075,11 @@ ret p
 end
 
 fn tools_rename_head_pair to long
-put tools_pkt 0 2
-put tools_pkt 1 0
-off = ulong 2
-n = len tools_sym_htmp
-put tools_pkt off uchar and n 255
-put tools_pkt add off 1 uchar and shr n 8 255
-off = add off 2
-i = ulong 0
-while lt i n bound 64
-put tools_pkt add off i get tools_sym_htmp i
-i = add i 1
-end
-off = add off n
-n = len tools_sym_head
-put tools_pkt off uchar and n 255
-put tools_pkt add off 1 uchar and shr n 8 255
-off = add off 2
-i = ulong 0
-while lt i n bound 64
-put tools_pkt add off i get tools_sym_head i
-i = add i 1
-end
-ret renames tools_pkt 0 add off n 0
+ret at_rename tools_sym_fd tools_sym_htmp tools_sym_head 0
 end
 
 fn tools_rename_meta_pair dst_len ulong to long
-put tools_pkt 0 2
-put tools_pkt 1 0
-off = ulong 2
-n = len tools_sym_mtmp
-put tools_pkt off uchar and n 255
-put tools_pkt add off 1 uchar and shr n 8 255
-off = add off 2
-i = ulong 0
-while lt i n bound 64
-put tools_pkt add off i get tools_sym_mtmp i
-i = add i 1
-end
-off = add off n
-put tools_pkt off uchar and dst_len 255
-put tools_pkt add off 1 uchar and shr dst_len 8 255
-off = add off 2
-i = ulong 0
-while lt i dst_len bound 64
-put tools_pkt add off i get tools_subp2 i
-i = add i 1
-end
-ret renames tools_pkt 0 add off dst_len 0
+ret at_rename tools_sym_fd tools_sym_mtmp view part tools_subp2 0 dst_len 0
 end
 
 fn tools_read_exact_hdr fdi int to bool
@@ -1074,7 +1101,7 @@ ret eq got 16
 end
 
 fn tools_read_head to long
-r = lstat tools_sym_head 0 len tools_sym_head tools_st 0 128
+r = tools_lstat tools_sym_fd tools_sym_head
 if lt r 0
 if eq r tools_enoent
 ret 0
@@ -1084,7 +1111,7 @@ end
 if not tools_stat_is_priv_file
 ret neg long 1
 end
-fd = fopen tools_sym_head 0 len tools_sym_head tools_o_nofol 0
+fd = at_open tools_sym_fd tools_sym_head tools_o_rdonly 0
 if lt fd 0
 ret neg long 1
 end
@@ -1125,12 +1152,12 @@ ret long top
 end
 
 fn tools_write_head seq ulong to bool
-r = lstat tools_sym_htmp 0 len tools_sym_htmp tools_st 0 128
+r = tools_lstat tools_sym_fd tools_sym_htmp
 if eq r 0
 if not tools_stat_is_priv_file
 ret false
 end
-r = unlink tools_sym_htmp 0 len tools_sym_htmp
+r = at_unlink tools_sym_fd tools_sym_htmp
 if ne r 0
 ret false
 end
@@ -1146,7 +1173,7 @@ i = add i 1
 end
 tools_put_u64_hdr 8 seq
 fl = or or or tools_o_wronly tools_o_creat tools_o_excl tools_o_nofol
-fd = fopen tools_sym_htmp 0 len tools_sym_htmp fl tools_mode_priv
+fd = at_open tools_sym_fd tools_sym_htmp fl tools_mode_priv
 if lt fd 0
 ret false
 end
@@ -1174,7 +1201,7 @@ end
 
 fn tools_sym_slot_free kind ulong seq ulong to long
 nl = tools_build_sym_name kind seq
-r = lstat tools_subp2 0 nl tools_st 0 128
+r = tools_lstat tools_sym_fd view part tools_subp2 0 nl
 if eq r tools_enoent
 ret 1
 end
@@ -1246,14 +1273,10 @@ put tools_lens 3 total
 ret true
 end
 
-note Check the whole path again right before it is opened, so a caller cannot
-note forget to and a folder swapped for a link in the meantime is refused.
+note Open the checked file inside the folder tools_validate_path left open. When
+note no path was checked first, nothing is held and this refuses.
 fn tools_open_checked_reg flags int to long
-plen = get tools_lens 0
-if not tools_validate_path plen 0 0
-ret neg long 22
-end
-r = lstat tools_path 0 plen tools_st 0 128
+r = tools_leaf_lstat
 if ne r 0
 ret r
 end
@@ -1262,7 +1285,7 @@ ret neg long 22
 end
 put tools_lchk 0 tools_get_u64_st 0
 put tools_lchk 1 tools_get_u64_st 8
-fd = fopen tools_path 0 plen or flags tools_o_nofol 0
+fd = at_open tools_dir_fd view part tools_leaf 0 get tools_leaf_n 0 flags 0
 if lt fd 0
 ret fd
 end
@@ -1340,7 +1363,7 @@ note --- Metadata serialization and backup persistence ---
 fn tools_write_backup seq ulong orig_len ulong to bool
 bl = tools_build_sym_name 1 seq
 fl = or or or tools_o_wronly tools_o_creat tools_o_excl tools_o_nofol
-fd = fopen tools_subp2 0 bl fl tools_mode_priv
+fd = at_open tools_sym_fd view part tools_subp2 0 bl fl tools_mode_priv
 if lt fd 0
 ret false
 end
@@ -1405,7 +1428,7 @@ end
 fn tools_write_meta seq ulong total ulong to bool
 ml = tools_build_sym_name 0 seq
 fl = or or or tools_o_wronly tools_o_creat tools_o_excl tools_o_nofol
-fd = fopen tools_subp2 0 ml fl tools_mode_priv
+fd = at_open tools_sym_fd view part tools_subp2 0 ml fl tools_mode_priv
 if lt fd 0
 ret false
 end
@@ -1446,14 +1469,14 @@ end
 
 fn tools_read_meta_into_buf seq ulong to bool
 ml = tools_build_sym_name 0 seq
-r = lstat tools_subp2 0 ml tools_st 0 128
+r = tools_lstat tools_sym_fd view part tools_subp2 0 ml
 if ne r 0
 ret false
 end
 if not tools_stat_is_priv_file
 ret false
 end
-fd = fopen tools_subp2 0 ml tools_o_nofol 0
+fd = at_open tools_sym_fd view part tools_subp2 0 ml tools_o_rdonly 0
 if lt fd 0
 ret false
 end
@@ -1581,14 +1604,14 @@ end
 
 fn tools_read_meta2 seq ulong to ulong
 ml = tools_build_sym_name 0 seq
-r = lstat tools_subp2 0 ml tools_st2 0 128
+r = tools_lstat2 tools_sym_fd view part tools_subp2 0 ml
 if ne r 0
 ret 0
 end
 if not tools_st2_is_priv_file
 ret 0
 end
-fd = fopen tools_subp2 0 ml tools_o_nofol 0
+fd = at_open tools_sym_fd view part tools_subp2 0 ml tools_o_rdonly 0
 if lt fd 0
 ret 0
 end
@@ -1685,7 +1708,7 @@ while lt i 32 bound 32
 put tools_meta2 add body2 i get tools_sha_out i
 i = add i 1
 end
-r = lstat tools_sym_mtmp 0 len tools_sym_mtmp tools_st2 0 128
+r = tools_lstat2 tools_sym_fd tools_sym_mtmp
 if eq r 0
 if not tools_st2_is_priv_file
 ret
@@ -1697,7 +1720,7 @@ ret
 end
 end
 fl = or or or tools_o_wronly tools_o_creat tools_o_excl tools_o_nofol
-fd = fopen tools_sym_mtmp 0 len tools_sym_mtmp fl tools_mode_priv
+fd = at_open tools_sym_fd tools_sym_mtmp fl tools_mode_priv
 if lt fd 0
 ret
 end
@@ -1760,9 +1783,12 @@ ret tools_write_all_new fdi post_len
 end
 
 fn tools_commit_new src_kind ulong post_len ulong to int
-plen = get tools_lens 0
-fl = or or or tools_o_wronly tools_o_creat tools_o_excl tools_o_nofol
-fd = fopen tools_path 0 plen fl tools_mode_file
+if not tools_still_there
+tools_write_err_conc
+ret 1
+end
+fl = or or tools_o_wronly tools_o_creat tools_o_excl
+fd = at_open tools_dir_fd view part tools_leaf 0 get tools_leaf_n 0 fl tools_mode_file
 if lt fd 0
 tools_write_err_conc
 ret 1
@@ -1777,7 +1803,7 @@ r = fstat fdi tools_st 0 128
 end
 cr = fclose fdi
 if ne r 0
-u = unlink tools_path 0 plen
+u = at_unlink tools_dir_fd view part tools_leaf 0 get tools_leaf_n 0
 tools_write_err_io
 if lt u 0
 ret 1
@@ -1785,7 +1811,7 @@ end
 ret 1
 end
 if ne cr 0
-u2 = unlink tools_path 0 plen
+u2 = at_unlink tools_dir_fd view part tools_leaf 0 get tools_leaf_n 0
 tools_write_err_io
 if lt u2 0
 ret 1
@@ -1850,7 +1876,7 @@ tools_unlink_subp2 tools_build_sym_name 1 seq
 tools_write_err_conc
 ret 1
 end
-if not and tools_st_matches_snap tools_review_matches fdi
+if not and and tools_st_matches_snap tools_review_matches fdi tools_still_there
 tools_close_fd fdi
 tools_unlink_subp2 tools_build_sym_name 1 seq
 tools_write_err_conc
@@ -1955,6 +1981,10 @@ end
 note --- Subcommand: sym read FILE ---
 
 fn tools_do_read to int
+ret tools_done tools_run_read
+end
+
+fn tools_run_read to int
 if ne long sx_ac 3
 tools_write_err_usage
 ret 2
@@ -2011,6 +2041,10 @@ end
 note --- Subcommand: sym write FILE TEXT ---
 
 fn tools_do_write to int
+ret tools_done tools_run_write
+end
+
+fn tools_run_write to int
 if ne long sx_ac 4
 tools_write_err_usage
 ret 2
@@ -2031,7 +2065,7 @@ tools_write_err_arg
 ret 2
 end
 put tools_lens 1 ulong tlen
-r = lstat tools_path 0 ulong plen tools_st 0 128
+r = tools_leaf_lstat
 if eq r 0
 fd = tools_open_checked_reg tools_o_rdonly
 if lt fd 0
@@ -2140,6 +2174,10 @@ ret true
 end
 
 fn tools_do_edit to int
+ret tools_done tools_run_edit
+end
+
+fn tools_run_edit to int
 if ne long sx_ac 5
 tools_write_err_usage
 ret 2
@@ -2204,11 +2242,11 @@ note --- Subcommand: sym undo ---
 
 fn tools_read_backup seq ulong expect_len ulong to bool
 bl = tools_build_sym_name 1 seq
-r = lstat tools_subp2 0 bl tools_st2 0 128
+r = tools_lstat2 tools_sym_fd view part tools_subp2 0 bl
 if ne r 0
 ret false
 end
-fd = fopen tools_subp2 0 bl tools_o_nofol 0
+fd = at_open tools_sym_fd view part tools_subp2 0 bl tools_o_rdonly 0
 if lt fd 0
 ret false
 end
@@ -2274,6 +2312,11 @@ tools_close_fd fdi
 tools_write_err_bak
 ret 1
 end
+if not tools_still_there
+tools_close_fd fdi
+tools_write_err_chg
+ret 1
+end
 r = fseek fdi 0 0
 if eq r 0
 r = ftrunc fdi 0
@@ -2311,19 +2354,18 @@ ret 0
 end
 
 fn tools_undo_remove_created fdi int seq ulong prev_seq ulong to int
-plen = get tools_mf 9
-r = lstat tools_path 0 plen tools_st 0 128
+r = tools_leaf_lstat
 if ne r 0
 tools_close_fd fdi
 tools_write_err_chg
 ret 1
 end
-if not tools_st_matches_mf
+if not and tools_st_matches_mf tools_still_there
 tools_close_fd fdi
 tools_write_err_chg
 ret 1
 end
-r = unlink tools_path 0 plen
+r = at_unlink tools_dir_fd view part tools_leaf 0 get tools_leaf_n 0
 tools_close_fd fdi
 if ne r 0
 tools_write_err_io
@@ -2338,6 +2380,10 @@ ret 0
 end
 
 fn tools_do_undo to int
+ret tools_done tools_run_undo
+end
+
+fn tools_run_undo to int
 if ne long sx_ac 2
 tools_write_err_usage
 ret 2
@@ -2502,6 +2548,10 @@ ret 1
 end
 
 fn tools_do_grep to int
+ret tools_done tools_run_grep
+end
+
+fn tools_run_grep to int
 if ne long sx_ac 4
 tools_write_err_usage
 ret 2
@@ -2667,17 +2717,7 @@ end
 end
 
 fn tools_ls_open_dir to long
-dlen = get tools_lens 0
-r = lstat tools_path 0 dlen tools_st 0 128
-if ne r 0
-ret neg long 1
-end
-if ne and tools_get_u32_st 16 tools_ifmt tools_ifdir
-ret neg long 1
-end
-put tools_lchk 0 tools_get_u64_st 0
-put tools_lchk 1 tools_get_u64_st 8
-fd = fopen tools_path 0 dlen or tools_o_dir tools_o_nofol 0
+fd = at_open tools_dir_fd at_here tools_o_dir 0
 if lt fd 0
 ret neg long 2
 end
@@ -2688,14 +2728,6 @@ tools_close_fd fdi
 ret neg long 2
 end
 if ne and tools_get_u32_st 16 tools_ifmt tools_ifdir
-tools_close_fd fdi
-ret neg long 1
-end
-if ne tools_get_u64_st 0 get tools_lchk 0
-tools_close_fd fdi
-ret neg long 1
-end
-if ne tools_get_u64_st 8 get tools_lchk 1
 tools_close_fd fdi
 ret neg long 1
 end
@@ -2773,6 +2805,10 @@ ret 0
 end
 
 fn tools_do_ls to int
+ret tools_done tools_run_ls
+end
+
+fn tools_run_ls to int
 if ne long sx_ac 2
 if ne long sx_ac 3
 tools_write_err_usage

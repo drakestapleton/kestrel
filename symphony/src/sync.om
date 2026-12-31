@@ -328,6 +328,38 @@ end
 ret neg int 1
 end
 
+note The history folder, its events folder, the shared folder and its events
+note folder stay open while they are in use. Every file in them is reached through
+note the open folder, so a swapped folder cannot send a copy somewhere else.
+fn sync_let_go first ulong to void
+i = first
+while lt i len sync_held bound 8
+at_close sub get sync_held i 1
+put sync_held i 0
+i = add i 1
+end
+end
+
+note Keep an opened folder and write the path that leads to it. The parent of
+note the first folder is chosen by the user and may contain links.
+fn sync_hold idx ulong fd long st edit uchar * to int
+if lt fd 0
+ret int fd
+end
+if or not at_works int fd ne fstat int fd st 0 128 0
+at_close int fd
+ret -1
+end
+at_close sub get sync_held idx 1
+put sync_held idx add int fd 1
+ret 0
+end
+
+fn sync_place idx ulong dst edit uchar * out_len edit ulong 1 to void
+n = at_base sub get sync_held idx 1 dst
+put out_len 0 n
+end
+
 fn sync_check_root root view uchar * root_ev edit uchar * out_evlen edit ulong 1 to int
 st = new uchar 128 0
 if not sync_path_safe root
@@ -337,29 +369,19 @@ nr = len root
 if eq get root sub nr 1 uchar 47
 ret 1
 end
-if ne lstat root 0 nr st 0 128 0
-ret 1
-end
-if not sync_is_dir_mode sync_stat_mode st
+if ne sync_hold 0 fopen root 0 nr at_o_dir 0 st 0
 ret 1
 end
 for i ulong 16
 put sync_rdevino i get st i
 end
-el = sync_join_path root sync_sub_events root_ev
-if lt el 0
-ret 1
-end
-if ne lstat root_ev 0 ulong el st 0 128 0
-ret 1
-end
-if not sync_is_dir_mode sync_stat_mode st
+if ne sync_hold 1 at_open sub get sync_held 0 1 sync_sub_events at_o_dir 0 st 0
 ret 1
 end
 for i ulong 16
 put sync_rdevino add i 16 get st i
 end
-put out_evlen 0 ulong el
+sync_place 1 root_ev out_evlen
 ret 0
 end
 
@@ -605,36 +627,38 @@ end
 ret had_err
 end
 
-fn sync_ensure_peer_events peer_dir view uchar * peer_ev edit uchar * out_len edit ulong 1 to int
+fn sync_open_peer_events peer_ev edit uchar * out_len edit ulong 1 to int
 st = new uchar 128 0
-el = sync_join_path peer_dir sync_sub_events peer_ev
-if lt el 0
-ret 1
-end
-r = lstat peer_ev 0 ulong el st 0 128
-if eq r neg long 2
-mr = makedir peer_ev 0 ulong el sync_mode_dir
+peer = sub get sync_held 2 1
+fd = at_open peer sync_sub_events at_o_dir 0
+if eq fd neg long 2
+mr = at_makedir peer sync_sub_events sync_mode_dir
 if and ne mr 0 ne mr neg long 17
 ret 1
 end
-r = lstat peer_ev 0 ulong el st 0 128
+fd = at_open peer sync_sub_events at_o_dir 0
 end
-if ne r 0
-ret 1
-end
-if not sync_is_dir_mode sync_stat_mode st
+if ne sync_hold 3 fd st 0
 ret 1
 end
 if sync_matches_root_id st
 ret 1
 end
-put out_len 0 ulong el
+sync_place 3 peer_ev out_len
 ret 0
 end
 
 fn sync_with_peer root_ev view uchar * peer_dir view uchar * allow_missing int to int
+rc = sync_with_held root_ev peer_dir allow_missing
+sync_let_go 2
+ret rc
+end
+
+fn sync_with_held root_ev view uchar * peer_dir view uchar * allow_missing int to int
 st = new uchar 128 0
-peer_ev = new uchar 2048 0
+peer_at = new uchar 320 0
+pa_len = new ulong 1 0
+peer_ev = new uchar 320 0
 pe_len = new ulong 1 0
 if not sync_path_safe peer_dir
 ret 1
@@ -643,24 +667,22 @@ np = len peer_dir
 if eq get peer_dir sub np 1 uchar 47
 ret 1
 end
-rp = lstat peer_dir 0 np st 0 128
+rp = sync_hold 2 fopen peer_dir 0 np at_o_dir 0 st
 if ne rp 0
-if and eq allow_missing 1 eq rp neg long 2
+if and eq allow_missing 1 eq rp -2
 ret 0
 end
-ret 1
-end
-if not sync_is_dir_mode sync_stat_mode st
 ret 1
 end
 if sync_matches_root_id st
 ret 1
 end
-if ne sync_ensure_peer_events peer_dir peer_ev pe_len 0
+sync_place 2 peer_at pa_len
+if ne sync_open_peer_events peer_ev pe_len 0
 ret 1
 end
 err = int 0
-if ne sync_dir_oneway peer_dir root_ev 0
+if ne sync_dir_oneway part peer_at 0 get pa_len 0 root_ev 0
 err = int 1
 end
 if ne sync_dir_oneway part peer_ev 0 get pe_len 0 root_ev 0
@@ -936,10 +958,13 @@ end
 ret 0
 end
 
-fn sync_append_peer root view uchar * norm view uchar * to int
+fn sync_append_peer norm view uchar * to int
+root = new uchar 320 0
+root_n = new ulong 1 0
 cfg_p = new uchar 2048 0
 pbytes = new ulong 1 0
-cl = sync_join_path root sync_sub_peers cfg_p
+sync_place 0 root root_n
+cl = sync_join_path part root 0 get root_n 0 sync_sub_peers cfg_p
 if lt cl 0
 ret 1
 end
@@ -976,30 +1001,33 @@ end
 cur = add cur len norm
 put sync_peerfile cur uchar 10
 cur = add cur 1
-ret sync_write_peers_atomic root part cfg_p 0 ulong cl cur
+ret sync_write_peers_atomic part root 0 get root_n 0 part cfg_p 0 ulong cl cur
 end
 
 fn sync_validate_peer norm view uchar * to int
 st = new uchar 128 0
-peer_ev = new uchar 2048 0
+peer_ev = new uchar 320 0
 pe_len = new ulong 1 0
 if not sync_path_safe norm
 ret 1
 end
-if ne lstat norm 0 len norm st 0 128 0
-ret 1
-end
-if not sync_is_dir_mode sync_stat_mode st
+if ne sync_hold 2 fopen norm 0 len norm at_o_dir 0 st 0
 ret 1
 end
 if sync_matches_root_id st
 ret 1
 end
-ret sync_ensure_peer_events norm peer_ev pe_len
+ret sync_open_peer_events peer_ev pe_len
 end
 
 fn sync_do_enroll root view uchar * raw_dir view uchar * to int
-root_ev = new uchar 2048 0
+rc = sync_enroll_held root raw_dir
+sync_let_go 0
+ret rc
+end
+
+fn sync_enroll_held root view uchar * raw_dir view uchar * to int
+root_ev = new uchar 320 0
 ev_len = new ulong 1 0
 norm = new uchar 2048 0
 nlen = new ulong 1 0
@@ -1016,7 +1044,7 @@ if ne sync_validate_peer part norm 0 nul 0
 sync_err sync_err_dir
 ret 1
 end
-if ne sync_append_peer root part norm 0 nul 0
+if ne sync_append_peer part norm 0 nul 0
 sync_err sync_err_io
 ret 1
 end
@@ -1068,7 +1096,15 @@ ret had_err
 end
 
 fn sync_reconcile root view uchar * is_auto int to int
-root_ev = new uchar 2048 0
+rc = sync_reconcile_held root is_auto
+sync_let_go 0
+ret rc
+end
+
+fn sync_reconcile_held root view uchar * is_auto int to int
+root_at = new uchar 320 0
+root_n = new ulong 1 0
+root_ev = new uchar 320 0
 ev_len = new ulong 1 0
 cfg_p = new uchar 2048 0
 pbytes = new ulong 1 0
@@ -1078,7 +1114,8 @@ sync_err sync_err_root
 end
 ret 1
 end
-cl = sync_join_path root sync_sub_peers cfg_p
+sync_place 0 root_at root_n
+cl = sync_join_path part root_at 0 get root_n 0 sync_sub_peers cfg_p
 if lt cl 0
 if eq is_auto 0
 sync_err sync_err_root

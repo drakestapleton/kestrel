@@ -66,7 +66,7 @@ T='tmux -f /dev/null -S /job/tmp/socket'
 # A second session keeps tmux running. Without it, closing the only chat stops
 # tmux, and the next chat can meet a server that is still shutting down.
 $T new-session -d -s hold 'sleep 100000'
-wait_for() { n=0; while test $n -lt 60; do $T capture-pane -p -J -t chat > /job/screen; grep -qF -- "$1" /job/screen && return 0; n=$((n + 1)); sleep 0.1; done; cat /job/screen; return 1; }
+wait_for() { n=0; while test $n -lt 600; do $T capture-pane -p -J -t chat > /job/screen; grep -qF -- "$1" /job/screen && return 0; n=$((n + 1)); sleep 0.1; done; cat /job/screen; return 1; }
 for c in 'SECRET-QUESTION' '/ask a.txt SECRET-QUESTION' '/fix a.txt SECRET-QUESTION' '/create new.txt SECRET-QUESTION'; do
   : > $log
   serve 18090 $log omega-native

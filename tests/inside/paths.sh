@@ -22,6 +22,8 @@ unchanged() { # LABEL
   test "$(cat $out/secret.txt 2>/dev/null)" = 'outside secret' && test "$(ls -A $out)" = secret.txt && return
   fail "$1 changed files outside the project"; reset_outside
 }
+# "sym fix" has shown its proposal and waits for an answer.
+until_asked() { n=0; until grep -q 'Type apply' /job/text || test $n = 600; do n=$((n + 1)); sleep 0.1; done; }
 reset_outside
 cd /job/project
 echo inside > a.txt; echo inside > real/b.txt; ln -s $out link; ln -s $out/secret.txt file-link
@@ -94,8 +96,8 @@ T='tmux -f /dev/null -S /job/tmp/socket'
 # tmux, and the next chat can meet a server that is still shutting down.
 $T new-session -d -s hold 'sleep 100000'
 screen() { $T capture-pane -p -J -t chat; }
-wait_for() { # TEXT
-  n=0; while test $n -lt 60; do screen > /job/screen; grep -qF -- "$1" /job/screen && return 0; n=$((n + 1)); sleep 0.1; done; return 1
+wait_for() { # TEXT... any one of them, for up to a minute
+  n=0; while test $n -lt 600; do screen > /job/screen; for text in "$@"; do ! grep -qF -- "$text" /job/screen || return 0; done; n=$((n + 1)); sleep 0.1; done; return 1
 }
 say() { $T send-keys -t chat -l -- "$1"; $T send-keys -t chat Enter; }
 open_chat() {
@@ -152,7 +154,7 @@ done
 # Swap a folder for a link while the proposal is on screen.
 mkdir swap; echo 'outside secret' > swap/secret.txt
 open_chat; say '/fix swap/secret.txt change-it'; wait_for 'Type /apply' || fail 'no proposal for swap/secret.txt'
-mv swap kept; ln -s $out swap; say /apply; wait_for 'Could not confirm' || wait_for 'Nothing was written' || fail 'apply followed a swapped folder'
+mv swap kept; ln -s $out swap; say /apply; wait_for 'Could not confirm' 'Nothing was written' || fail 'apply followed a swapped folder'
 unchanged 'apply after a folder swap'
 rm swap; mkdir swap
 open_chat; say '/create swap/new.txt make-it'; wait_for 'Type /apply' || fail 'no proposal for swap/new.txt'
@@ -162,12 +164,12 @@ rm swap
 # Swap the file itself for a link.
 echo 'outside secret' > one.txt
 open_chat; say '/fix one.txt change-it'; wait_for 'Type /apply' || fail 'no proposal for one.txt'
-rm one.txt; ln -s $out/secret.txt one.txt; say /apply; wait_for 'Could not confirm' || wait_for 'Nothing was written' || fail 'apply followed a swapped file'
+rm one.txt; ln -s $out/secret.txt one.txt; say /apply; wait_for 'Could not confirm' 'Nothing was written' || fail 'apply followed a swapped file'
 unchanged 'apply after a file swap'
 rm one.txt
 # sym fix asks before saving. Swap the folder during that pause.
 mkdir swap; echo 'outside secret' > swap/secret.txt
-( sleep 1; mv swap kept2; ln -s $out swap; echo apply ) | sym fix swap/secret.txt 'change it' > /job/text 2>&1 && fail 'sym fix followed a swapped folder'
+: > /job/text; ( until_asked; mv swap kept2; ln -s $out swap; echo apply ) | sym fix swap/secret.txt 'change it' > /job/text 2>&1 && fail 'sym fix followed a swapped folder'
 unchanged 'sym fix after a folder swap'
 rm swap
 
@@ -178,12 +180,12 @@ moved_away() { # LABEL
   rm swap; reset_outside
 }
 mkdir swap; echo 'outside secret' > swap/secret.txt
-( sleep 1; mv swap $out/moved; ln -s $out/moved swap; echo apply ) | sym fix swap/secret.txt 'change it' > /job/text 2>&1 && fail 'sym fix followed a moved folder'
+: > /job/text; ( until_asked; mv swap $out/moved; ln -s $out/moved swap; echo apply ) | sym fix swap/secret.txt 'change it' > /job/text 2>&1 && fail 'sym fix followed a moved folder'
 grep -q 'apply' /job/text || fail 'sym fix did not ask before saving'
 moved_away 'sym fix'
 mkdir swap; echo 'outside secret' > swap/secret.txt
 open_chat; say '/fix swap/secret.txt change-it'; wait_for 'Type /apply' || fail 'no proposal for swap/secret.txt'
-mv swap $out/moved; ln -s $out/moved swap; say /apply; wait_for 'Could not confirm' || wait_for 'Nothing was written' || fail 'apply followed a moved folder'
+mv swap $out/moved; ln -s $out/moved swap; say /apply; wait_for 'Could not confirm' 'Nothing was written' || fail 'apply followed a moved folder'
 moved_away 'chat /apply'
 
 # The folder for undo copies may not be a link either.

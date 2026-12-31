@@ -211,7 +211,7 @@ sa = new uchar 16 0
 if or eq port ulong 0 gt port ulong 65535
 ret neg long 1
 end
-fd = socknew int 2 int 1 int 0
+fd = socknew int 2 int 524289 int 0
 if lt fd long 0
 ret neg long 1
 end
@@ -298,10 +298,52 @@ end
 ret neg long 1
 end
 
+note Two connections for one question. The second one is opened before the
+note service is asked who it is, and only that one carries the text. A program
+note that takes the port after that never gets it, and nothing connects again
+note without a new check. ai_keep asks the next exchange to open it.
+fn ai_drop_held to void
+if ne get ai_held 0 0
+z = fclose sub get ai_held 0 1
+put ai_held 0 0
+end
+put ai_keep 0 0
+end
+
+note Hand over the waiting connection once. The caller closes it.
+fn ai_take_held to int
+fd = sub get ai_held 0 1
+put ai_held 0 0
+ret fd
+end
+
+fn ai_held_exchange req view uchar * resp edit uchar * to long
+fd = ai_take_held
+if lt fd 0
+ret neg long 1
+end
+rlen = neg long 1
+if ai_send_all fd req len req
+rlen = ai_recv_all fd resp
+end
+z = fclose fd
+ret rlen
+end
+
 fn ai_http_exchange port ulong req view uchar * resp edit uchar * to long
+keep = get ai_keep 0
+ai_drop_held
 fd = ai_connect_loopback port
 if lt fd long 0
 ret neg long 1
+end
+if ne keep 0
+other = ai_connect_loopback port
+if lt other long 0
+z2 = fclose int fd
+ret neg long 1
+end
+put ai_held 0 add int other 1
 end
 if not ai_send_all int fd req len req
 z0 = fclose int fd

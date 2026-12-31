@@ -119,11 +119,12 @@ It is made for the inference engine of the Omega project. **Common local AI serv
 1. `GET /v1/models` returns a JSON list in the OpenAI style. It must contain exactly one model with `"owned_by"` set to `omega-native` or `omega-universal`. The model `qwen4-35b-a3b-nvfp4` owned by `omega-gb10-gpu` is also accepted.
 2. `POST /v1/chat/completions` accepts OpenAI style messages, with and without `"stream": true`.
 3. Every reply names the same model as the list. For `qwen4-35b-a3b-nvfp4` the reply must say `qwen4_moe_text`.
-4. A streamed reply uses `Content-Type: text/event-stream` without chunked transfer encoding. Each `chat.completion.chunk` record holds one choice with only text in `delta.content`. The last record has an empty `delta` and `"finish_reason": "stop"`, followed by `data: [DONE]`.
+4. It accepts a second connection while the first one is still being answered. That connection may stay silent for a moment.
+5. A streamed reply uses `Content-Type: text/event-stream` without chunked transfer encoding. Each `chat.completion.chunk` record holds one choice with only text in `delta.content`. The last record has an empty `delta` and `"finish_reason": "stop"`, followed by `data: [DONE]`.
 
 A service that cannot meet these rules needs a small adapter in front of it.
 
-Symphony asks for the list in rule 1 before every question, on every port, and sends nothing else if the answer is wrong. This protects you from reaching the wrong service by mistake. It is a check of names, not a password, so a program that copies those names would pass.
+Symphony asks for the list in rule 1 before every question, on every port, and sends nothing else if the answer is wrong. It opens the connection for the question before it asks, and uses only that one. A program that takes the port after that gets nothing. This protects you from reaching the wrong service by mistake. It is a check of names, not a password, so a program that copies those names would pass.
 
 ## More about Kestrel
 
@@ -152,7 +153,7 @@ Run `kestrel --help` for every option.
 ## Privacy and safety
 
 - A chat in a Kestrel pane is kept in memory only and is gone when you close it. Copies of edited files, used for undo, are saved in a `.sym` folder in your project. The `sym` program keeps its history in `~/.symphony`. Other windows that connect to Symphony may store chats in `.symphony-sessions` in your project. All of it is ordinary unencrypted text. Leave these folders out of anything you publish.
-- File commands in Symphony and `sym` accept only names inside the current folder. They refuse full paths, `..` and symbolic links, also when undoing an edit. Settings where you choose a place yourself, such as `--layout FILE` or `sym guide export FOLDER`, can point anywhere. The [manual](guides/Symphony.md#names-and-full-paths) lists them all.
+- File commands in Symphony and `sym` accept only names inside the current folder. They refuse full paths, `..` and symbolic links, also when undoing an edit and when a folder is swapped for a link while the command runs. Settings where you choose a place yourself, such as `--layout FILE` or `sym guide export FOLDER`, can point anywhere. The [manual](guides/Symphony.md#names-and-full-paths) lists them all.
 - This is a set of checks, not a sandbox. Use Symphony in folders you trust.
 - The AI and connected programs can send and receive text. They cannot run a file command or approve an edit.
 - Kestrel and Symphony open no network ports.

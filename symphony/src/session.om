@@ -41,35 +41,65 @@ end
 ret -1
 end
 
+note Both private folders stay open for the life of the program and every saved
+note turn is reached through them. A name under /events goes to that folder.
 fn sx_join chunk view uchar * to ulong
 n = get sx_base 0
-for i ulong len chunk
-put sx_path add n i get chunk i
+from = ulong 0
+if and gt get sx_saved 0 0 ge len chunk len sx_events
+if sx_equal view part chunk 0 len sx_events sx_events
+n = sx_through sub get sx_saved 0 1
+from = len sx_events
+ret sx_join_at n view part chunk from sub len chunk from
 end
-ret add n len chunk
+end
+if gt get sx_held 0 0
+n = sx_through sub get sx_held 0 1
+end
+ret sx_join_at n chunk
 end
 
-fn sx_mkdir n ulong to bool
+fn sx_through dir int to ulong
+n = at_name dir at_here
+for i ulong n
+put sx_path i get at_buf i
+end
+ret n
+end
+
+fn sx_join_at n ulong rest view uchar * to ulong
+for i ulong len rest
+put sx_path add n i get rest i
+end
+ret add n len rest
+end
+
+note Create the private folder if needed and keep it open. -1 means unusable.
+fn sx_mkdir n ulong to int
 r = makedir sx_path 0 n 448
 if and lt r 0 ne r -17
-ret false
+ret -1
 end
-d = int fopen sx_path 0 n 49152 0
+d = int fopen sx_path 0 n 573440 0
 if lt d 0
-ret false
+ret -1
 end
 st = new uchar 144 0
 s = fstat d st 0 len st
-c = fclose d
-if lt s 0
-ret false
-end
 note Linux ARM64 st_mode and st_uid. Reject any group or other access.
 uid = uint 0
 for i ulong 4
 uid = or uid shl uint get st add i 24 mul i 8
 end
-ret and eq uid uint geteuid eq and get st 16 63 0
+if or lt s 0 or ne uid uint geteuid ne and get st 16 63 0
+at_close d
+ret -1
+end
+if not at_works d
+at_close d
+ret -1
+end
+ret d
 end
 
 fn sx_init root edit uchar * to bool
@@ -90,14 +120,25 @@ end
 if eq get root sub n 1 47
 ret false
 end
+at_close sub get sx_saved 0 1
+at_close sub get sx_held 0 1
+put sx_saved 0 0
+put sx_held 0 0
 put sx_base 0 n
 for i ulong n
 put sx_path i get root i
 end
-if not sx_mkdir n
+d = sx_mkdir n
+if lt d 0
 ret false
 end
-ret sx_mkdir sx_join sx_events
+put sx_held 0 add d 1
+e = sx_mkdir sx_join sx_events
+if lt e 0
+ret false
+end
+put sx_saved 0 add e 1
+ret true
 end
 
 fn sx_activity probe bool to int

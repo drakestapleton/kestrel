@@ -1257,7 +1257,8 @@ if not sx_public_path ulong plen false
 protocols_emit_mcp_err_text protocols_t_te_open
 ret
 end
-fd = fopen protocols_str1 0 ulong plen int 34816 int 0
+fd = at_open tools_dir_fd view part tools_leaf 0 get tools_leaf_n 0 int 34816 int 0
+tools_drop_dir
 if lt fd 0
 protocols_emit_mcp_err_text protocols_t_te_open
 ret
@@ -1332,7 +1333,8 @@ if not sx_public_path plen true
 protocols_emit_mcp_err_text protocols_t_te_dir
 ret
 end
-fd = fopen protocols_str1 0 plen int 49152 int 0
+fd = at_open tools_dir_fd at_here int 49152 int 0
+tools_drop_dir
 if lt fd 0
 protocols_emit_mcp_err_text protocols_t_te_dir
 ret
@@ -1370,7 +1372,11 @@ if not sx_public_path ulong plen false
 protocols_emit_mcp_err_text protocols_t_te_stat
 ret
 end
-sr = lstat protocols_str1 0 ulong plen protocols_stbuf 0 128
+sr = at_lstat tools_dir_fd view part tools_leaf 0 get tools_leaf_n 0
+for i ulong len protocols_stbuf bound 256
+put protocols_stbuf i get at_st i
+end
+tools_drop_dir
 if ne sr 0
 protocols_emit_mcp_err_text protocols_t_te_stat
 ret

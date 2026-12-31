@@ -26,9 +26,9 @@ text todo_t_add "add"
 text todo_t_list "list"
 text todo_t_done "done"
 text todo_t_dir ".sym"
-text todo_t_lock ".sym/todo.lock"
-text todo_t_store ".sym/todo.tsv"
-text todo_t_tpfx ".sym/.todo.tmp."
+text todo_t_lock "todo.lock"
+text todo_t_store "todo.tsv"
+text todo_t_tpfx ".todo.tmp."
 text todo_t_magic "SYMTODO1\n"
 text todo_t_hex "0123456789abcdef"
 text todo_t_open " [ ] "
@@ -50,7 +50,6 @@ global todo_out uchar 262144
 global todo_arg uchar 4096
 global todo_line uchar 4200
 global todo_tmp uchar 64
-global todo_pkt uchar 160
 global todo_st uchar 128
 global todo_num uchar 32
 global todo_rnd uchar 8
@@ -320,6 +319,19 @@ put todo_meta 6 n
 ret true
 end
 
+note Everything below .sym goes through the folder that is held open.
+fn todo_sym_fd to int
+ret int get todo_fds 0
+end
+
+fn todo_lstat name view uchar * to long
+r = at_lstat todo_sym_fd name
+for i ulong len todo_st
+put todo_st i get at_st i
+end
+ret r
+end
+
 fn todo_open_sym create ulong to long
 r = lstat todo_t_dir 0 len todo_t_dir todo_st 0 128
 if lt r 0
@@ -372,6 +384,9 @@ todo_close_quiet int fd
 ret neg long 1
 end
 put todo_fds 0 fd
+if not at_works int fd
+ret neg long 1
+end
 put todo_meta 0 dev0
 put todo_meta 1 ino0
 ret 0
@@ -410,7 +425,7 @@ ret ok
 end
 
 fn todo_lock_ex to bool
-lr = lstat todo_t_lock 0 len todo_t_lock todo_st 0 128
+lr = todo_lstat todo_t_lock
 if eq lr 0
 if not todo_st_is_priv_file
 ret false
@@ -420,7 +435,7 @@ if ne lr todo_enoent
 ret false
 end
 end
-fd = fopen todo_t_lock 0 len todo_t_lock todo_o_lock todo_mode_priv
+fd = at_open todo_sym_fd todo_t_lock todo_o_lock todo_mode_priv
 if lt fd 0
 ret false
 end
@@ -451,7 +466,7 @@ put todo_meta 3 lino
 if not todo_recheck_sym
 ret false
 end
-vr = lstat todo_t_lock 0 len todo_t_lock todo_st 0 128
+vr = todo_lstat todo_t_lock
 if ne vr 0
 ret false
 end
@@ -468,7 +483,7 @@ ret true
 end
 
 fn todo_lock_sh_opt to bool
-lr = lstat todo_t_lock 0 len todo_t_lock todo_st 0 128
+lr = todo_lstat todo_t_lock
 if lt lr 0
 if eq lr todo_enoent
 ret true
@@ -478,7 +493,7 @@ end
 if not todo_st_is_priv_file
 ret false
 end
-fd = fopen todo_t_lock 0 len todo_t_lock todo_o_rd 0
+fd = at_open todo_sym_fd todo_t_lock todo_o_rd 0
 if lt fd 0
 if eq fd todo_enoent
 ret true
@@ -509,7 +524,7 @@ ret todo_recheck_sym
 end
 
 fn todo_read_store to long
-fd = fopen todo_t_store 0 len todo_t_store todo_o_rd 0
+fd = at_open todo_sym_fd todo_t_store todo_o_rd 0
 if lt fd 0
 if eq fd todo_enoent
 put todo_meta 4 0
@@ -785,32 +800,10 @@ tlen = get todo_meta 7
 if eq tlen 0
 ret
 end
-r = unlink todo_tmp 0 tlen
+r = at_unlink todo_sym_fd view part todo_tmp 0 tlen
 if lt r 0
 ret
 end
-end
-
-fn todo_build_rename_pkt to ulong
-tlen = get todo_meta 7
-slen = len todo_t_store
-put todo_pkt 0 2
-put todo_pkt 1 0
-off = ulong 2
-put todo_pkt off uchar and tlen 255
-put todo_pkt add off 1 uchar and shr tlen 8 255
-off = add off 2
-for i ulong tlen
-put todo_pkt add off i get todo_tmp i
-end
-off = add off tlen
-put todo_pkt off uchar and slen 255
-put todo_pkt add off 1 uchar and shr slen 8 255
-off = add off 2
-for i ulong slen
-put todo_pkt add off i get todo_t_store i
-end
-ret add off slen
 end
 
 fn todo_write_atomic to bool
@@ -821,7 +814,7 @@ if not todo_make_tmp_path
 ret false
 end
 tlen = get todo_meta 7
-fd = fopen todo_tmp 0 tlen todo_o_tmp todo_mode_priv
+fd = at_open todo_sym_fd view part todo_tmp 0 tlen todo_o_tmp todo_mode_priv
 if ge fd 0
 break
 end
@@ -869,7 +862,7 @@ if lt fclose fdi 0
 todo_unlink_tmp
 ret false
 end
-lr = lstat todo_t_store 0 len todo_t_store todo_st 0 128
+lr = todo_lstat todo_t_store
 if eq lr 0
 if not todo_st_is_priv_file
 todo_unlink_tmp
@@ -885,8 +878,7 @@ if not todo_recheck_sym
 todo_unlink_tmp
 ret false
 end
-plen = todo_build_rename_pkt
-if ne renames todo_pkt 0 plen 0 0
+if ne at_rename todo_sym_fd view part todo_tmp 0 get todo_meta 7 todo_t_store 0 0
 todo_unlink_tmp
 ret false
 end
@@ -1151,7 +1143,7 @@ todo_cleanup
 todo_err todo_e_sym
 ret 1
 end
-lr = lstat todo_t_store 0 len todo_t_store todo_st 0 128
+lr = todo_lstat todo_t_store
 if lt lr 0
 todo_cleanup
 if eq lr todo_enoent
